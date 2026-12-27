@@ -14,6 +14,7 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 local WaveState = require(Shared:WaitForChild("WaveState"))
 
 local remotes = Remotes.ensureAll()
+local Assets = ReplicatedStorage:FindFirstChild("Assets")
 
 type EnemyEntity = {
 	model: Model,
@@ -329,8 +330,16 @@ local function buildWorld(): BasePart
 	organ.Color = Color3.fromRGB(218, 56, 82)
 	organ.Material = Enum.Material.SmoothPlastic
 	organ.Parent = arena
+	local organTemplate = Assets and Assets:FindFirstChild("OrganModel")
+	if organTemplate and organTemplate:IsA("Model") then
+		organ.Transparency = 1
+		local visual = organTemplate:Clone()
+		visual.Name = "OrganVisual"
+		visual:PivotTo(CFrame.new(0, 1.0, 0))
+		visual.Parent = arena
+	end
 	heartLight.Parent = organ
-	makeLabel(organ, WaveState.ORGAN_NAME, 5.8, 220)
+	makeLabel(organ, WaveState.ORGAN_NAME, 8.0, 220)
 
 	-- Enclosed physical Class Hub room with step-on class & DEPLOY pads (no menu!).
 	local hubFloor = Instance.new("Part")
@@ -697,6 +706,25 @@ local function spawnEnemy(enemyId: string)
 	end
 	body.CFrame = CFrame.lookAt(spawnPos, Vector3.new(ORGAN_POS.X, spawnPos.Y, ORGAN_POS.Z))
 	body.Parent = model
+
+	local templateName = if def.id == "EColi" then "EColiModel" else "StaphModel"
+	local template = Assets and Assets:FindFirstChild(templateName)
+	local visual: Model? = nil
+	if template and template:IsA("Model") then
+		body.Transparency = 1
+		local clone = template:Clone()
+		clone.Name = "Visual"
+		clone:PivotTo(body.CFrame)
+		for _, d in clone:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.CanQuery = true
+				d.CanCollide = false
+				d.Anchored = true
+			end
+		end
+		clone.Parent = model
+		visual = clone
+	end
 
 	local weakpoint = Instance.new("Part")
 	weakpoint.Name = "Weakpoint"
@@ -1330,6 +1358,10 @@ RunService.Heartbeat:Connect(function(dt)
 				end
 				local cf = CFrame.lookAt(nextPos, nextPos + flatOffset.Unit)
 				enemy.primary.CFrame = cf
+				local vis = enemy.model:FindFirstChild("Visual")
+				if vis and vis:IsA("Model") then
+					vis:PivotTo(cf)
+				end
 				local ox = (enemy.weakpoint:GetAttribute("OffsetX") or 0) :: number
 				local oy = (enemy.weakpoint:GetAttribute("OffsetY") or 0) :: number
 				local oz = (enemy.weakpoint:GetAttribute("OffsetZ") or 0) :: number

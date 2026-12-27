@@ -98,9 +98,31 @@ local prevAmmoAction =
 local nextAmmoAction =
 	makeAction("NextAmmo", Enum.InputActionType.Bool, { Enum.KeyCode.E, Enum.KeyCode.ButtonR1 })
 
--- Tactile FPS placeholder weapon viewmodel (chamber color reflects active ammo mode).
+-- Tactile FPS weapon viewmodel (uses imported Sculta MacrophageGunModel when available).
+local Assets = ReplicatedStorage:FindFirstChild("Assets")
+local gunTemplate = Assets and Assets:FindFirstChild("MacrophageGunModel")
+local customVm: Model? = nil
+local customChamber: BasePart? = nil
+if gunTemplate and gunTemplate:IsA("Model") then
+	local clone = gunTemplate:Clone()
+	clone.Name = "ImmuneViewModel"
+	for _, d in clone:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanQuery = false
+		end
+	end
+	local ch = clone:FindFirstChild("chamber", true)
+	if ch and ch:IsA("BasePart") then
+		customChamber = ch
+	end
+	clone.Parent = camera
+	customVm = clone
+end
+
 local viewModel = Instance.new("Model")
-viewModel.Name = "ImmuneViewModel"
+viewModel.Name = "ImmuneViewModelFallback"
 
 local function vmPart(size: Vector3, color: Color3, material: Enum.Material): Part
 	local p = Instance.new("Part")
@@ -126,6 +148,11 @@ local vmChamber =
 local vmMuzzleFlash =
 	vmPart(Vector3.new(0.28, 0.28, 0.28), Color3.fromRGB(255, 236, 150), Enum.Material.Neon)
 vmMuzzleFlash.Transparency = 1
+if customVm then
+	vmReceiver.Transparency = 1
+	vmBarrel.Transparency = 1
+	vmChamber.Transparency = 1
+end
 viewModel.Parent = camera
 
 local screenGui = Instance.new("ScreenGui")
@@ -181,8 +208,8 @@ bottomLabel.Text = ""
 bottomLabel.Parent = screenGui
 
 local ammoLabel = Instance.new("TextLabel")
-ammoLabel.Size = UDim2.fromOffset(180, 56)
-ammoLabel.Position = UDim2.new(1, -196, 1, -72)
+ammoLabel.Size = UDim2.fromOffset(136, 56)
+ammoLabel.Position = UDim2.new(1, -152, 1, -72)
 ammoLabel.BackgroundColor3 = Color3.fromRGB(18, 12, 16)
 ammoLabel.BackgroundTransparency = 0.22
 ammoLabel.TextColor3 = Color3.new(1, 1, 1)
@@ -211,8 +238,8 @@ local function rebuildHotbar(classId: string, activeModeId: string)
 		return
 	end
 	local count = #def.modeOrder
-	local slotW = 152
-	local gap = 10
+	local slotW = 128
+	local gap = 8
 	local totalW = count * slotW + math.max(0, count - 1) * gap
 	hotbarFrame.Size = UDim2.fromOffset(totalW, 64)
 	hotbarFrame.Position = UDim2.new(0.5, -totalW / 2, 1, -78)
@@ -396,9 +423,17 @@ local function syncCameraLock()
 	ammoLabel.Visible = not inHub
 
 	local vmTrans = if inHub then 1 else 0
-	vmReceiver.Transparency = vmTrans
-	vmBarrel.Transparency = vmTrans
-	vmChamber.Transparency = vmTrans
+	if customVm then
+		for _, d in customVm:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Transparency = vmTrans
+			end
+		end
+	else
+		vmReceiver.Transparency = vmTrans
+		vmBarrel.Transparency = vmTrans
+		vmChamber.Transparency = vmTrans
+	end
 	if inHub then
 		vmMuzzleFlash.Transparency = 1
 	end
@@ -461,7 +496,11 @@ local function refreshHud()
 	local modeId = tostring(player:GetAttribute("AmmoMode") or "Phagocyte")
 	local mode = Classes.getMode(classId, modeId)
 	if mode then
-		vmChamber.Color = Color3.new(mode.color[1], mode.color[2], mode.color[3])
+		local mc = Color3.new(mode.color[1], mode.color[2], mode.color[3])
+		vmChamber.Color = mc
+		if customChamber then
+			customChamber.Color = mc
+		end
 	end
 	local extra = if classDef and classDef.apoptosisDrain > 0 then " [DRAINING]" else ""
 	bottomLabel.Text = `{classLabel}{extra}\n{updateSwitchHint()}`
@@ -610,9 +649,13 @@ RunService.RenderStepped:Connect(function(dt)
 	local vmCf = cf
 		* CFrame.new(vmOffset)
 		* CFrame.Angles(recoilOffset * 0.65 - sprintTilt * 0.3, sprintTilt, -sprintTilt * 0.4)
-	vmReceiver.CFrame = vmCf
-	vmBarrel.CFrame = vmCf * CFrame.new(0, 0.04, -0.82)
-	vmChamber.CFrame = vmCf * CFrame.new(0, 0.18, -0.1)
+	if customVm then
+		customVm:PivotTo(vmCf * CFrame.Angles(0, math.rad(180), 0))
+	else
+		vmReceiver.CFrame = vmCf
+		vmBarrel.CFrame = vmCf * CFrame.new(0, 0.04, -0.82)
+		vmChamber.CFrame = vmCf * CFrame.new(0, 0.18, -0.1)
+	end
 	vmMuzzleFlash.CFrame = vmCf * CFrame.new(0, 0.04, -1.25)
 
 	if localFireCooldown > 0 then
