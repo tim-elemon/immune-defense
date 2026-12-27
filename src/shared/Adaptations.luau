@@ -9,25 +9,26 @@ export type Adaptation = {
 
 local Adaptations = {}
 
+-- 12 behavioral adaptations per class (24 total). Zero flat stat filler, zero death triggers.
 Adaptations.POOL = {
-	-- Macrophage adaptations
+	-- Macrophage (12)
 	{
 		id = "sticky_pseudopods",
 		classId = "Macrophage",
 		name = "Sticky Pseudopods",
-		description = "Cytokine hits briefly pin the first enemy in place.",
+		description = "Cytokine hits briefly pin the first pathogen struck.",
 	},
 	{
 		id = "triage_splash",
 		classId = "Macrophage",
 		name = "Triage Splash",
-		description = "Repair hits on a teammate pulse healing to other nearby allies.",
+		description = "Repair hits on a teammate pulse healing to nearby allies.",
 	},
 	{
 		id = "phagocytic_chain",
 		classId = "Macrophage",
 		name = "Phagocytic Chain",
-		description = "Phagocyte kills split into 2 mini-globs targeting nearby foes.",
+		description = "Phagocyte kills split into 2 mini-globs hitting nearby foes.",
 	},
 	{
 		id = "cross_presentation",
@@ -47,7 +48,44 @@ Adaptations.POOL = {
 		name = "Mucus Trap",
 		description = "Cytokine splashes leave a lingering slow puddle on the floor.",
 	},
-	-- Neutrophil adaptations
+	{
+		id = "vortex_engulf",
+		classId = "Macrophage",
+		name = "Vortex Engulf",
+		description = "Phagocytic Pull deals impact damage & refunds 4 rounds if pulling 2+ foes.",
+	},
+	{
+		id = "cytokine_echo",
+		classId = "Macrophage",
+		name = "Cytokine Echo",
+		description = "Every 3rd consecutive Cytokine shot triggers a bonus slow ripple.",
+	},
+	{
+		id = "repair_conduit",
+		classId = "Macrophage",
+		name = "Repair Conduit",
+		description = "Healing a teammate trims 3s off your Phagocytic Pull cooldown.",
+	},
+	{
+		id = "antigen_tag",
+		classId = "Macrophage",
+		name = "Antigen Tag",
+		description = "Phagocyte weakpoint hits tag targets for bonus burst on the next hit.",
+	},
+	{
+		id = "engulfment_dash",
+		classId = "Macrophage",
+		name = "Engulfment Dash",
+		description = "Using Phagocytic Pull shoves you backward to create spacing.",
+	},
+	{
+		id = "complement_cascade",
+		classId = "Macrophage",
+		name = "Complement Cascade",
+		description = "Killing a slowed or tagged pathogen unleashes a short shockwave.",
+	},
+
+	-- Neutrophil (12 — no death triggers, no sprint-contingent cards)
 	{
 		id = "oxidative_burst",
 		classId = "Neutrophil",
@@ -58,7 +96,7 @@ Adaptations.POOL = {
 		id = "netosis_anchor",
 		classId = "Neutrophil",
 		name = "NETosis Anchor",
-		description = "NETosis traps pin struck pathogens in place briefly.",
+		description = "NETosis Traps yank nearby pathogens inward when triggered.",
 	},
 	{
 		id = "degranulation",
@@ -67,16 +105,58 @@ Adaptations.POOL = {
 		description = "Reloading blasts toxic granules around you, damaging close foes.",
 	},
 	{
-		id = "apoptosis_bomb",
-		classId = "Neutrophil",
-		name = "Apoptosis Bomb",
-		description = "Dying triggers a massive final blast around your cell.",
-	},
-	{
 		id = "rapid_phagocytosis",
 		classId = "Neutrophil",
 		name = "Rapid Phagocytosis",
 		description = "Kills refund 6 rounds straight back into your magazine.",
+	},
+	{
+		id = "chloride_lance",
+		classId = "Neutrophil",
+		name = "Chloride Lance",
+		description = "Every 5th shot pierces straight through pathogens in a line.",
+	},
+	{
+		id = "trap_overcharge",
+		classId = "Neutrophil",
+		name = "Trap Overcharge",
+		description = "Pathogens stunned in a NETosis Trap take shock damage when released.",
+	},
+	{
+		id = "myeloperoxidase",
+		classId = "Neutrophil",
+		name = "Myeloperoxidase",
+		description = "Weakpoint hits ignite a stacking burn tick on the pathogen.",
+	},
+	{
+		id = "bloodlust_momentum",
+		classId = "Neutrophil",
+		name = "Bloodlust Momentum",
+		description = "3 kills within 4s grant 2.5s of bottomless magazine firing.",
+	},
+	{
+		id = "sticky_webbing",
+		classId = "Neutrophil",
+		name = "Sticky Webbing",
+		description = "Pathogens caught in a NETosis Trap stay slowed longer afterward.",
+	},
+	{
+		id = "catalytic_reload",
+		classId = "Neutrophil",
+		name = "Catalytic Reload",
+		description = "Reloading under 50% HP finishes faster & knocks nearby foes back.",
+	},
+	{
+		id = "chain_snare",
+		classId = "Neutrophil",
+		name = "Chain Snare",
+		description = "Having 2 active NETosis Traps links them with a slowing tether.",
+	},
+	{
+		id = "adrenal_siphon",
+		classId = "Neutrophil",
+		name = "Adrenal Siphon",
+		description = "Weakpoint hits restore +2 HP directly without waiting for a kill.",
 	},
 } :: { Adaptation }
 
@@ -89,7 +169,16 @@ function Adaptations.getById(id: string): Adaptation?
 	return BY_ID[id]
 end
 
--- Returns up to 3 distinct unowned adaptations for classId (defaults to Macrophage).
+function Adaptations.getForClass(classId: string): { Adaptation }
+	local out: { Adaptation } = {}
+	for _, item in Adaptations.POOL do
+		if item.classId == classId then
+			table.insert(out, item)
+		end
+	end
+	return out
+end
+
 function Adaptations.pickThree(
 	ownedSet: { [string]: boolean },
 	rng: (() -> number)?,

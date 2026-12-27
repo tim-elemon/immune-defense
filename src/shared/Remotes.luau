@@ -9,11 +9,17 @@ local NAMES = {
 	"FireShot",
 	"SwitchAmmo",
 	"Reload",
+	"UseAbility",
 	"PickAdaptation",
 	"OfferAdaptations",
 	"ShotFeedback",
 	"SelectClass",
+	"SelectStage",
 	"DeployToLevel",
+	"EnterTestingLab",
+	"LabSetClass",
+	"LabToggleAdaptation",
+	"LabSpawnDummy",
 	"ReturnToHub",
 }
 

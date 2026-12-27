@@ -1,6 +1,8 @@
 --!strict
 
-export type Phase = "Hub" | "Waiting" | "Wave" | "Adaptation" | "Victory" | "Defeat"
+local Stages = require("./Stages")
+
+export type Phase = "Hub" | "Testing" | "Waiting" | "Wave" | "Adaptation" | "Victory" | "Defeat"
 
 export type EnemyDef = {
 	id: string,
@@ -21,6 +23,7 @@ export type WaveDef = {
 
 export type State = {
 	phase: Phase,
+	stageId: string,
 	waveIndex: number,
 	totalWaves: number,
 	organHp: number,
@@ -40,7 +43,7 @@ WaveState.ADAPTATION_EVERY_WAVES = 2
 WaveState.ORGAN_NAME = "HEART (MYOCARDIUM)"
 WaveState.ORGAN_MAX_HP = 220
 
--- Scientifically accurate bacterial species causing systemic heart/tissue infection.
+-- Scientifically accurate pathogens mapped across Heart, Lungs, and Liver stages.
 WaveState.ENEMIES = {
 	EColi = {
 		id = "EColi",
@@ -64,26 +67,74 @@ WaveState.ENEMIES = {
 		attackCooldown = 1.15,
 		color = { 0.88, 0.70, 0.18 },
 	},
+	Streptococcus = {
+		id = "Streptococcus",
+		label = "STREPTOCOCCUS",
+		species = "Streptococcus pneumoniae (diplococci)",
+		hp = 46,
+		speed = 9.0,
+		organDamage = 15,
+		playerDamage = 11,
+		attackCooldown = 0.95,
+		color = { 0.36, 0.68, 0.86 },
+	},
+	Tuberculosis = {
+		id = "Tuberculosis",
+		label = "TUBERCULOSIS",
+		species = "Mycobacterium tuberculosis (waxy rod)",
+		hp = 96,
+		speed = 5.4,
+		organDamage = 26,
+		playerDamage = 15,
+		attackCooldown = 1.3,
+		color = { 0.72, 0.84, 0.76 },
+	},
+	Salmonella = {
+		id = "Salmonella",
+		label = "SALMONELLA",
+		species = "Salmonella enterica (fast rod)",
+		hp = 48,
+		speed = 10.2,
+		organDamage = 17,
+		playerDamage = 12,
+		attackCooldown = 0.9,
+		color = { 0.88, 0.42, 0.24 },
+	},
+	Klebsiella = {
+		id = "Klebsiella",
+		label = "KLEBSIELLA",
+		species = "Klebsiella pneumoniae (encapsulated rod)",
+		hp = 88,
+		speed = 6.4,
+		organDamage = 24,
+		playerDamage = 15,
+		attackCooldown = 1.2,
+		color = { 0.62, 0.76, 0.32 },
+	},
 } :: { [string]: EnemyDef }
 
-WaveState.WAVES = {
-	{
-		spawns = { { enemyId = "EColi", count = 5 } },
-		spawnInterval = 1.7,
-	},
-	{
-		spawns = { { enemyId = "EColi", count = 4 }, { enemyId = "Staphylococcus", count = 4 } },
-		spawnInterval = 1.35,
-	},
-	{
-		spawns = { { enemyId = "EColi", count = 6 }, { enemyId = "Staphylococcus", count = 6 } },
-		spawnInterval = 1.05,
-	},
-	{
-		spawns = { { enemyId = "EColi", count = 8 }, { enemyId = "Staphylococcus", count = 8 } },
-		spawnInterval = 0.85,
-	},
-} :: { WaveDef }
+local function buildWavesForStage(stageId: string): { WaveDef }
+	local st = Stages.getById(stageId)
+	local e1 = st.enemies[1]
+	local e2 = st.enemies[2]
+	return {
+		{ spawns = { { enemyId = e1, count = 5 } }, spawnInterval = 1.7 },
+		{
+			spawns = { { enemyId = e1, count = 4 }, { enemyId = e2, count = 4 } },
+			spawnInterval = 1.35,
+		},
+		{
+			spawns = { { enemyId = e1, count = 6 }, { enemyId = e2, count = 6 } },
+			spawnInterval = 1.05,
+		},
+		{
+			spawns = { { enemyId = e1, count = 8 }, { enemyId = e2, count = 8 } },
+			spawnInterval = 0.85,
+		},
+	}
+end
+
+WaveState.WAVES = buildWavesForStage("heart")
 
 function WaveState.scaleCount(baseCount: number, squadSize: number): number
 	local clamped = math.clamp(squadSize, 1, 4)
@@ -93,8 +144,9 @@ end
 function WaveState.new(squadSize: number): State
 	return {
 		phase = "Hub",
+		stageId = "heart",
 		waveIndex = 0,
-		totalWaves = #WaveState.WAVES,
+		totalWaves = 4,
 		organHp = WaveState.ORGAN_MAX_HP,
 		organMaxHp = WaveState.ORGAN_MAX_HP,
 		squadSize = math.clamp(squadSize, 1, 4),
@@ -106,10 +158,19 @@ function WaveState.new(squadSize: number): State
 	}
 end
 
+function WaveState.setStage(state: State, stageId: string)
+	local def = Stages.getById(stageId)
+	state.stageId = def.id
+	state.organMaxHp = def.organMaxHp
+	state.organHp = def.organMaxHp
+end
+
 function WaveState.resetToHub(state: State, squadSize: number)
+	local def = Stages.getById(state.stageId)
 	state.phase = "Hub"
 	state.waveIndex = 0
-	state.organHp = WaveState.ORGAN_MAX_HP
+	state.organMaxHp = def.organMaxHp
+	state.organHp = def.organMaxHp
 	state.squadSize = math.clamp(squadSize, 1, 4)
 	state.remainingSpawns = {}
 	state.activeEnemies = 0
@@ -117,12 +178,26 @@ function WaveState.resetToHub(state: State, squadSize: number)
 	state.adaptationTimer = 0
 end
 
-function WaveState.startNextWave(state: State, squadSize: number): boolean
+function WaveState.enterTesting(state: State)
+	state.phase = "Testing"
+	state.waveIndex = 0
+	state.remainingSpawns = {}
+	state.activeEnemies = 0
+	state.pendingPicks = {}
+	state.adaptationTimer = 0
+end
+
+function WaveState.startNextWave(state: State, squadSize: number, stageId: string?): boolean
 	if state.phase == "Victory" or state.phase == "Defeat" then
 		return false
 	end
+	if stageId then
+		WaveState.setStage(state, stageId)
+	end
+	local waves = buildWavesForStage(state.stageId)
+	state.totalWaves = #waves
 	local nextIndex = state.waveIndex + 1
-	local waveDef = WaveState.WAVES[nextIndex]
+	local waveDef = waves[nextIndex]
 	if not waveDef then
 		return false
 	end
@@ -165,7 +240,7 @@ function WaveState.popSpawn(state: State): string?
 end
 
 function WaveState.damageOrgan(state: State, amount: number)
-	if state.phase == "Defeat" or state.phase == "Victory" then
+	if state.phase == "Defeat" or state.phase == "Victory" or state.phase == "Testing" then
 		return
 	end
 	state.organHp = math.max(0, state.organHp - math.max(0, amount))

@@ -1,6 +1,5 @@
 local Adaptations = require("../src/shared/Adaptations")
 
--- Deterministic sequence helper.
 local function seq(values)
 	local i = 0
 	return function()
@@ -9,36 +8,36 @@ local function seq(values)
 	end
 end
 
+-- Verify 12 adaptations per class (24 total) and zero death-contingent cards.
+local mList = Adaptations.getForClass("Macrophage")
+local nList = Adaptations.getForClass("Neutrophil")
+assert(#mList == 12, "expected 12 Macrophage adaptations, got " .. #mList)
+assert(#nList == 12, "expected 12 Neutrophil adaptations, got " .. #nList)
+assert(Adaptations.getById("apoptosis_bomb") == nil, "apoptosis_bomb must be removed")
+for _, a in Adaptations.POOL do
+	local lower = string.lower(a.description)
+	assert(not string.find(lower, "dying"), "no death-contingent adaptations: " .. a.id)
+end
+
 local owned = {}
-local picks = Adaptations.pickThree(owned, seq({ 0.1, 0.5, 0.9 }))
+local picks = Adaptations.pickThree(owned, seq({ 0.1, 0.5, 0.9 }), "Macrophage")
 assert(#picks == 3, "expected 3 picks")
 local seen = {}
 for _, a in picks do
 	assert(not seen[a.id], "duplicate adaptation picked: " .. a.id)
+	assert(a.classId == "Macrophage")
 	seen[a.id] = true
 end
 
--- Excludes owned cards.
-owned.sticky_pseudopods = true
-owned.triage_splash = true
-owned.phagocytic_chain = true
-owned.cross_presentation = true
-local remaining = Adaptations.pickThree(owned, seq({ 0.0 }))
-assert(#remaining == 2, "expected 2 remaining picks, got " .. #remaining)
-for _, a in remaining do
-	assert(not owned[a.id], "picked already-owned adaptation: " .. a.id)
+for _, a in mList do
+	owned[a.id] = true
 end
+assert(#Adaptations.pickThree(owned, nil, "Macrophage") == 0)
 
--- Exhausted pool returns empty list cleanly.
-owned.overclocked_golgi = true
-owned.mucus_trap = true
-assert(#Adaptations.pickThree(owned) == 0, "expected 0 picks when Macrophage pool exhausted")
-
--- Neutrophil returns its own adaptation pool.
 local nPicks = Adaptations.pickThree({}, seq({ 0.1, 0.5, 0.9 }), "Neutrophil")
-assert(#nPicks == 3, "expected 3 Neutrophil picks")
+assert(#nPicks == 3)
 for _, a in nPicks do
-	assert(a.classId == "Neutrophil", "expected Neutrophil adaptation, got " .. a.classId)
+	assert(a.classId == "Neutrophil")
 end
 
 print("test_adaptations ok")

@@ -19,6 +19,13 @@ export type AmmoMode = {
 	adsFov: number,
 }
 
+export type AbilityDef = {
+	id: string,
+	name: string,
+	cooldown: number,
+	description: string,
+}
+
 export type ClassDef = {
 	id: string,
 	displayName: string,
@@ -27,6 +34,7 @@ export type ClassDef = {
 	apoptosisDrain: number,
 	killHeal: number,
 	aggroBonus: number,
+	ability: AbilityDef?,
 	modeOrder: { string },
 	modes: { [string]: AmmoMode },
 }
@@ -36,11 +44,17 @@ local Classes = {}
 Classes.MACROPHAGE = {
 	id = "Macrophage",
 	displayName = "MACROPHAGE",
-	summary = "Versatile rifle. Cycles Damage, CC, and Ally Heal ammo.",
+	summary = "Versatile rifle. [1] Damage [2] CC [3] Heal. [F] Phagocytic Pull.",
 	unlocked = true,
 	apoptosisDrain = 0,
 	killHeal = 0,
 	aggroBonus = 0,
+	ability = {
+		id = "phagocytic_pull",
+		name = "PHAGOCYTIC PULL",
+		cooldown = 10.0,
+		description = "Drag & slow pathogens in a forward cone toward you.",
+	},
 	modeOrder = { "Phagocyte", "Cytokine", "Repair" },
 	modes = {
 		Phagocyte = {
@@ -100,51 +114,41 @@ Classes.MACROPHAGE = {
 	},
 } :: ClassDef
 
+-- Neutrophil: aggressive rapid-fire SMG, short lifespan drain, strong kill-heal, pulls aggro.
+-- NET crowd control is now a deployable active stun trap [F].
 Classes.NEUTROPHIL = {
 	id = "Neutrophil",
 	displayName = "NEUTROPHIL",
-	summary = "Short-lived aggressor. Fast drain, big kill-heal, pulls enemy aggro. SMG + NET.",
+	summary = "Short-lived aggressor. Fast drain, big kill-heal, pulls aggro. [F] NETosis Trap.",
 	unlocked = true,
 	apoptosisDrain = 4.0,
 	killHeal = 22,
 	aggroBonus = 18,
-	modeOrder = { "Burst", "NET" },
+	ability = {
+		id = "netosis_trap",
+		name = "NETOSIS TRAP",
+		cooldown = 8.0,
+		description = "Deploy a floor snare that stuns & slows pathogens (max 2).",
+	},
+	modeOrder = { "Burst" },
 	modes = {
 		Burst = {
 			id = "Burst",
 			label = "OXIDATIVE SMG",
 			role = "Aggression",
 			color = { 1.0, 0.68, 0.22 },
-			fireCooldown = 0.075,
-			magSize = 32,
+			fireCooldown = 0.07,
+			magSize = 36,
 			reloadTime = 1.0,
-			range = 180,
+			range = 185,
 			damage = 14,
 			heal = 0,
 			slowDuration = 0,
 			slowFactor = 1,
 			splashRadius = 0,
-			recoilPitch = 0.015,
-			recoilKick = 0.11,
+			recoilPitch = 0.014,
+			recoilKick = 0.1,
 			adsFov = 58,
-		},
-		NET = {
-			id = "NET",
-			label = "NETOSIS TRAP",
-			role = "Snare",
-			color = { 0.92, 0.92, 0.72 },
-			fireCooldown = 0.55,
-			magSize = 6,
-			reloadTime = 1.35,
-			range = 140,
-			damage = 12,
-			heal = 0,
-			slowDuration = 3.5,
-			slowFactor = 0.35,
-			splashRadius = 11,
-			recoilPitch = 0.026,
-			recoilKick = 0.24,
-			adsFov = 60,
 		},
 	},
 } :: ClassDef
@@ -160,6 +164,7 @@ Classes.ROSTER = {
 		apoptosisDrain = 0,
 		killHeal = 0,
 		aggroBonus = 0,
+		ability = nil,
 		modeOrder = {},
 		modes = {},
 	},
@@ -189,6 +194,14 @@ end
 
 function Classes.isValidMode(classId: string, modeId: string): boolean
 	return Classes.getMode(classId, modeId) ~= nil
+end
+
+function Classes.getModeBySlot(classId: string, slotIndex: number): string?
+	local def = BY_ID[classId]
+	if not def then
+		return nil
+	end
+	return def.modeOrder[slotIndex]
 end
 
 function Classes.cycleMode(classId: string, currentModeId: string, delta: number): string
