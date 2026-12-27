@@ -9,7 +9,6 @@ export type TargetState = {
 	slowed: boolean?,
 	killed: boolean?,
 	weakpoint: boolean?,
-	sprinting: boolean?,
 }
 
 export type HitResult = {
@@ -37,7 +36,6 @@ CombatMath.NET_ROOT_DURATION = 2.0
 CombatMath.PUDDLE_DURATION = 4.0
 CombatMath.TRIAGE_HEAL = 10
 CombatMath.MARK_BONUS_DAMAGE = 22
-CombatMath.CHEMOTAXIS_BONUS = 14
 CombatMath.OXIDATIVE_DAMAGE = 28
 CombatMath.OXIDATIVE_RADIUS = 13
 CombatMath.DEGRANULATION_DAMAGE = 24
@@ -77,9 +75,6 @@ function CombatMath.resolveHit(
 		if target.weakpoint then
 			dmg = math.floor(dmg * CombatMath.WEAKPOINT_MULT + 0.5)
 			result.weakpoint = true
-		end
-		if target.sprinting and owned.chemotaxis_surge then
-			dmg += CombatMath.CHEMOTAXIS_BONUS
 		end
 		result.damage = dmg
 		if mode.slowDuration > 0 then
@@ -137,19 +132,21 @@ function CombatMath.canFireSwitchPulse(
 	return (now - lastPulseTime) >= CombatMath.GOLGI_COOLDOWN
 end
 
+-- Returns ("player", index) if a living player is within their effective aggro range.
 function CombatMath.pickEnemyTarget(
 	enemyX: number,
 	enemyZ: number,
-	players: { { x: number, z: number } },
-	aggroRange: number
+	players: { { x: number, z: number, aggroRange: number? } },
+	defaultAggroRange: number
 ): ("player" | "organ", number?)
 	local bestIdx: number? = nil
-	local bestDistSq = aggroRange * aggroRange
+	local bestDistSq = math.huge
 	for i, p in players do
+		local range = p.aggroRange or defaultAggroRange
 		local dx = p.x - enemyX
 		local dz = p.z - enemyZ
 		local dSq = dx * dx + dz * dz
-		if dSq <= bestDistSq then
+		if dSq <= range * range and dSq < bestDistSq then
 			bestDistSq = dSq
 			bestIdx = i
 		end

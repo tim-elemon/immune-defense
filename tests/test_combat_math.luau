@@ -76,32 +76,33 @@ local sx, sz = CombatMath.sampleSpawnRing(0.25, 0.5, 60, 80)
 local dist = math.sqrt(sx * sx + sz * sz)
 assert(dist >= 69.9 and dist <= 70.1, "expected radius ~70, got " .. dist)
 
--- Neutrophil modes & adaptations.
+-- Neutrophil modes, aggro passive, & adaptations.
 local burst = Classes.getMode("Neutrophil", "Burst")
 local net = Classes.getMode("Neutrophil", "NET")
 assert(burst and net, "missing Neutrophil modes")
 assert(Classes.isUnlocked("Neutrophil") == true)
+assert(Classes.NEUTROPHIL.aggroBonus > 0, "Neutrophil must have aggro range passive")
+assert(Classes.NEUTROPHIL.apoptosisDrain > 1.5 and Classes.NEUTROPHIL.killHeal > 12)
 local nOwned = {
 	oxidative_burst = true,
 	netosis_anchor = true,
-	chemotaxis_surge = true,
 	rapid_phagocytosis = true,
 }
-local nHit = CombatMath.resolveHit(
-	burst,
-	nOwned,
-	{ kind = "enemy", weakpoint = true, killed = true, sprinting = true }
-)
+local nHit =
+	CombatMath.resolveHit(burst, nOwned, { kind = "enemy", weakpoint = true, killed = true })
 assert(nHit.oxidativeBurst == true and nHit.ammoRefund == CombatMath.AMMO_REFUND)
-assert(
-	nHit.damage
-		== math.floor(burst.damage * CombatMath.WEAKPOINT_MULT + 0.5)
-			+ CombatMath.CHEMOTAXIS_BONUS
-)
+assert(nHit.damage == math.floor(burst.damage * CombatMath.WEAKPOINT_MULT + 0.5))
 local netHit = CombatMath.resolveHit(net, nOwned, { kind = "enemy" })
 assert(netHit.rootDuration == CombatMath.NET_ROOT_DURATION)
-assert(CombatMath.applyApoptosis(100, 1.5, 2) == 97)
-assert(CombatMath.applyApoptosis(1, 1.5, 2) == 0)
+local ak, ai = CombatMath.pickEnemyTarget(
+	0,
+	0,
+	{ { x = 30, z = 0, aggroRange = 24 }, { x = 35, z = 0, aggroRange = 42 } },
+	24
+)
+assert(ak == "player" and ai == 2)
+assert(CombatMath.applyApoptosis(100, 4.0, 2) == 92)
+assert(CombatMath.applyApoptosis(1, 4.0, 2) == 0)
 
 local aHeal = CombatMath.resolveHit(repair, all, { kind = "ally" })
 assert(aHeal.heal == repair.heal and aHeal.triageHeal == CombatMath.TRIAGE_HEAL)

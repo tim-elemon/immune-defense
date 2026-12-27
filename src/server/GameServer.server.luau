@@ -46,6 +46,11 @@ type FxEntity = {
 	expiresAt: number,
 }
 
+type CoverObstacle = {
+	pos: Vector3,
+	radius: number,
+}
+
 type PlayerData = {
 	classId: string,
 	ammoMode: string,
@@ -62,17 +67,21 @@ local playerData: { [Player]: PlayerData } = {}
 local enemies: { EnemyEntity } = {}
 local puddles: { PuddleEntity } = {}
 local fxParts: { FxEntity } = {}
+local obstacles: { CoverObstacle } = {}
+local classPads: { [string]: BasePart } = {}
 local state = WaveState.new(1)
 local spawnCooldown = 0
 local betweenWaveTimer = 0
+local deployDebounce = 0
 local BETWEEN_WAVE_DELAY = 3.0
-local ORGAN_POS = Vector3.new(0, 3.8, 0)
-local ORGAN_RADIUS = 6.5
-local ARENA_RADIUS = 100
-local SPAWN_MIN_R = 58
-local SPAWN_MAX_R = 82
-local ARENA_SPAWN_POS = Vector3.new(0, 4, 24)
-local HUB_SPAWN_POS = Vector3.new(0, 4, 260)
+local ORGAN_POS = Vector3.new(0, 4.0, 0)
+local ORGAN_RADIUS = 7.0
+local ARENA_RADIUS = 190
+local SPAWN_MIN_R = 115
+local SPAWN_MAX_R = 165
+local ARENA_SPAWN_POS = Vector3.new(0, 4, 28)
+local HUB_CENTER = Vector3.new(0, 0, 310)
+local HUB_SPAWN_POS = Vector3.new(0, 4, 326)
 
 local function color3FromRgb(c: { number }): Color3
 	return Color3.new(c[1], c[2], c[3])
@@ -97,8 +106,13 @@ local function makeLabel(parent: BasePart, text: string, offsetY: number, width:
 	return label
 end
 
--- Enclosed "Pathogenic"-inspired organic chamber (zero sky visible) + enclosed Hub.
+local selectClass: (player: Player, classId: string) -> ()
+local deploySquad: (player: Player) -> ()
+
+-- Large enclosed "Pathogenic"-inspired organic chamber with cover pillars + physical Hub pads.
 local function buildWorld(): BasePart
+	table.clear(obstacles)
+	table.clear(classPads)
 	local old = Workspace:FindFirstChild("ImmuneArena")
 	if old then
 		old:Destroy()
@@ -114,14 +128,13 @@ local function buildWorld(): BasePart
 		baseplate.CanCollide = false
 	end
 
-	-- Atmospheric deep-tissue Lighting so the interior feels organic and claustrophobic.
 	Lighting.ClockTime = 0
-	Lighting.Brightness = 1.6
-	Lighting.Ambient = Color3.fromRGB(72, 34, 44)
-	Lighting.OutdoorAmbient = Color3.fromRGB(48, 20, 28)
-	Lighting.FogColor = Color3.fromRGB(44, 14, 24)
-	Lighting.FogStart = 40
-	Lighting.FogEnd = 165
+	Lighting.Brightness = 1.65
+	Lighting.Ambient = Color3.fromRGB(78, 36, 48)
+	Lighting.OutdoorAmbient = Color3.fromRGB(50, 22, 30)
+	Lighting.FogColor = Color3.fromRGB(46, 14, 24)
+	Lighting.FogStart = 70
+	Lighting.FogEnd = 300
 
 	local arena = Instance.new("Folder")
 	arena.Name = "ImmuneArena"
@@ -137,78 +150,123 @@ local function buildWorld(): BasePart
 	floor.Material = Enum.Material.SmoothPlastic
 	floor.Parent = arena
 
-	-- Enclosed curved tissue walls & rib arches (16 segments, zero sky gaps).
-	local segs = 16
-	local wallWidth = (2 * math.pi * ARENA_RADIUS / segs) + 8
+	-- 20-segment enclosed curved tissue walls + overhead ribs + solid ceiling (zero sky visible).
+	local segs = 20
+	local wallWidth = (2 * math.pi * ARENA_RADIUS / segs) + 10
 	for i = 0, segs - 1 do
 		local theta = (i / segs) * math.pi * 2
 		local x = math.cos(theta) * (ARENA_RADIUS - 2)
 		local z = math.sin(theta) * (ARENA_RADIUS - 2)
 		local wall = Instance.new("Part")
 		wall.Name = `MembraneWall_{i}`
-		wall.Size = Vector3.new(wallWidth, 56, 8)
-		wall.CFrame = CFrame.lookAt(Vector3.new(x, 26, z), Vector3.new(0, 26, 0))
+		wall.Size = Vector3.new(wallWidth, 88, 10)
+		wall.CFrame = CFrame.lookAt(Vector3.new(x, 42, z), Vector3.new(0, 42, 0))
 		wall.Anchored = true
-		wall.Color = if i % 2 == 0 then Color3.fromRGB(82, 26, 38) else Color3.fromRGB(68, 22, 34)
+		wall.Color = if i % 2 == 0 then Color3.fromRGB(80, 25, 38) else Color3.fromRGB(66, 20, 32)
 		wall.Material = Enum.Material.SmoothPlastic
 		wall.Parent = arena
 
 		local rib = Instance.new("Part")
 		rib.Name = `TissueRib_{i}`
-		rib.Size = Vector3.new(5, 62, 12)
-		rib.CFrame = CFrame.lookAt(Vector3.new(x * 0.92, 28, z * 0.92), Vector3.new(0, 28, 0))
-			* CFrame.Angles(math.rad(-14), 0, 0)
+		rib.Size = Vector3.new(8, 94, 16)
+		rib.CFrame = CFrame.lookAt(Vector3.new(x * 0.94, 44, z * 0.94), Vector3.new(0, 44, 0))
+			* CFrame.Angles(math.rad(-12), 0, 0)
 		rib.Anchored = true
 		rib.Color = Color3.fromRGB(112, 38, 52)
 		rib.Material = Enum.Material.SmoothPlastic
 		rib.Parent = arena
 	end
 
-	-- Solid overhead ceiling cap closing off the sky completely.
 	local ceiling = Instance.new("Part")
 	ceiling.Name = "ChamberCeiling"
 	ceiling.Shape = Enum.PartType.Cylinder
-	ceiling.Size = Vector3.new(4, (ARENA_RADIUS + 14) * 2, (ARENA_RADIUS + 14) * 2)
-	ceiling.CFrame = CFrame.new(0, 52, 0) * CFrame.Angles(0, 0, math.rad(90))
+	ceiling.Size = Vector3.new(6, (ARENA_RADIUS + 20) * 2, (ARENA_RADIUS + 20) * 2)
+	ceiling.CFrame = CFrame.new(0, 84, 0) * CFrame.Angles(0, 0, math.rad(90))
 	ceiling.Anchored = true
 	ceiling.Color = Color3.fromRGB(48, 16, 26)
 	ceiling.Material = Enum.Material.SmoothPlastic
 	ceiling.Parent = arena
 
-	-- Soft tissue-chamber illumination from above the Heart.
+	-- Organic interior cover: inner low myocardium ridges, mid tall trabeculae pillars, outer barriers.
+	for i = 0, 3 do
+		local theta = (i / 4) * math.pi * 2 + math.pi / 4
+		local pos = Vector3.new(math.cos(theta) * 48, 3.5, math.sin(theta) * 48)
+		local wall = Instance.new("Part")
+		wall.Name = `MyocardiumCover_{i}`
+		wall.Size = Vector3.new(24, 7, 5)
+		wall.CFrame = CFrame.lookAt(pos, Vector3.new(0, 3.5, 0))
+		wall.Anchored = true
+		wall.Color = Color3.fromRGB(118, 42, 56)
+		wall.Material = Enum.Material.SmoothPlastic
+		wall.Parent = arena
+		table.insert(obstacles, { pos = Vector3.new(pos.X, 0, pos.Z), radius = 8.5 })
+	end
+
+	for i = 0, 5 do
+		local theta = (i / 6) * math.pi * 2
+		local pos = Vector3.new(math.cos(theta) * 90, 42, math.sin(theta) * 90)
+		local pillar = Instance.new("Part")
+		pillar.Name = `TrabeculaePillar_{i}`
+		pillar.Size = Vector3.new(12, 86, 12)
+		pillar.CFrame = CFrame.lookAt(pos, Vector3.new(0, 42, 0))
+		pillar.Anchored = true
+		pillar.Color = Color3.fromRGB(98, 30, 44)
+		pillar.Material = Enum.Material.SmoothPlastic
+		pillar.Parent = arena
+		local glow = Instance.new("PointLight")
+		glow.Color = Color3.fromRGB(220, 95, 115)
+		glow.Brightness = 1.1
+		glow.Range = 50
+		glow.Parent = pillar
+		table.insert(obstacles, { pos = Vector3.new(pos.X, 0, pos.Z), radius = 9.0 })
+	end
+
+	for i = 0, 5 do
+		local theta = (i / 6) * math.pi * 2 + math.pi / 6
+		local pos = Vector3.new(math.cos(theta) * 134, 4, math.sin(theta) * 134)
+		local ridge = Instance.new("Part")
+		ridge.Name = `ValveBarrier_{i}`
+		ridge.Size = Vector3.new(22, 8, 6)
+		ridge.CFrame = CFrame.lookAt(pos, Vector3.new(0, 4, 0))
+		ridge.Anchored = true
+		ridge.Color = Color3.fromRGB(88, 28, 42)
+		ridge.Material = Enum.Material.SmoothPlastic
+		ridge.Parent = arena
+		table.insert(obstacles, { pos = Vector3.new(pos.X, 0, pos.Z), radius = 8.0 })
+	end
+
 	local heartLight = Instance.new("PointLight")
-	heartLight.Color = Color3.fromRGB(255, 165, 175)
-	heartLight.Brightness = 3.2
-	heartLight.Range = 95
+	heartLight.Color = Color3.fromRGB(255, 175, 185)
+	heartLight.Brightness = 3.8
+	heartLight.Range = 130
 
 	local pedestal = Instance.new("Part")
 	pedestal.Name = "OrganPedestal"
 	pedestal.Shape = Enum.PartType.Cylinder
-	pedestal.Size = Vector3.new(2, 12, 12)
-	pedestal.CFrame = CFrame.new(0, 1, 0) * CFrame.Angles(0, 0, math.rad(90))
+	pedestal.Size = Vector3.new(2.2, 13, 13)
+	pedestal.CFrame = CFrame.new(0, 1.1, 0) * CFrame.Angles(0, 0, math.rad(90))
 	pedestal.Anchored = true
-	pedestal.Color = Color3.fromRGB(132, 48, 66)
+	pedestal.Color = Color3.fromRGB(136, 48, 68)
 	pedestal.Material = Enum.Material.SmoothPlastic
 	pedestal.Parent = arena
 
 	local organ = Instance.new("Part")
 	organ.Name = "OrganCore"
 	organ.Shape = Enum.PartType.Ball
-	organ.Size = Vector3.new(6.4, 7.6, 5.8)
+	organ.Size = Vector3.new(6.8, 8.0, 6.2)
 	organ.Position = ORGAN_POS
 	organ.Anchored = true
 	organ.Color = Color3.fromRGB(218, 56, 82)
 	organ.Material = Enum.Material.SmoothPlastic
 	organ.Parent = arena
 	heartLight.Parent = organ
-	makeLabel(organ, WaveState.ORGAN_NAME, 5.4, 210)
+	makeLabel(organ, WaveState.ORGAN_NAME, 5.8, 220)
 
-	-- Enclosed Hub room separated from the arena.
-	local hubCenter = Vector3.new(0, 0, HUB_SPAWN_POS.Z)
+	-- Enclosed physical Class Hub room with step-on class & DEPLOY pads (no menu!).
 	local hubFloor = Instance.new("Part")
 	hubFloor.Name = "HubFloor"
-	hubFloor.Size = Vector3.new(64, 2, 48)
-	hubFloor.Position = hubCenter + Vector3.new(0, -1, 0)
+	hubFloor.Size = Vector3.new(80, 2, 60)
+	hubFloor.Position = HUB_CENTER + Vector3.new(0, -1, 0)
 	hubFloor.Anchored = true
 	hubFloor.Color = Color3.fromRGB(36, 42, 54)
 	hubFloor.Material = Enum.Material.SmoothPlastic
@@ -216,39 +274,114 @@ local function buildWorld(): BasePart
 
 	local hubCeil = hubFloor:Clone()
 	hubCeil.Name = "HubCeiling"
-	hubCeil.Position = hubCenter + Vector3.new(0, 22, 0)
-	hubCeil.Color = Color3.fromRGB(26, 30, 40)
+	hubCeil.Position = HUB_CENTER + Vector3.new(0, 24, 0)
+	hubCeil.Color = Color3.fromRGB(24, 28, 38)
 	hubCeil.Parent = arena
 
 	local function hubWall(name: string, size: Vector3, offset: Vector3)
 		local w = Instance.new("Part")
 		w.Name = name
 		w.Size = size
-		w.Position = hubCenter + offset
+		w.Position = HUB_CENTER + offset
 		w.Anchored = true
-		w.Color = Color3.fromRGB(44, 52, 66)
+		w.Color = Color3.fromRGB(48, 56, 70)
 		w.Material = Enum.Material.SmoothPlastic
 		w.Parent = arena
 		return w
 	end
-	hubWall("HubWallN", Vector3.new(64, 24, 2), Vector3.new(0, 11, -24))
-	hubWall("HubWallS", Vector3.new(64, 24, 2), Vector3.new(0, 11, 24))
-	hubWall("HubWallE", Vector3.new(2, 24, 48), Vector3.new(32, 11, 0))
-	hubWall("HubWallW", Vector3.new(2, 24, 48), Vector3.new(-32, 11, 0))
+	hubWall("HubWallN", Vector3.new(80, 26, 2), Vector3.new(0, 12, -30))
+	hubWall("HubWallS", Vector3.new(80, 26, 2), Vector3.new(0, 12, 30))
+	hubWall("HubWallE", Vector3.new(2, 26, 60), Vector3.new(40, 12, 0))
+	hubWall("HubWallW", Vector3.new(2, 26, 60), Vector3.new(-40, 12, 0))
 
 	local hubSpawn = Instance.new("SpawnLocation")
 	hubSpawn.Name = "HubSpawn"
 	hubSpawn.Size = Vector3.new(12, 1, 12)
-	hubSpawn.Position = hubCenter + Vector3.new(0, 0.5, 0)
+	hubSpawn.Position = Vector3.new(0, 0.5, HUB_SPAWN_POS.Z)
 	hubSpawn.Anchored = true
 	hubSpawn.Neutral = true
-	hubSpawn.Color = Color3.fromRGB(96, 118, 146)
+	hubSpawn.Color = Color3.fromRGB(92, 114, 142)
 	hubSpawn.Parent = arena
 	local hubLight = Instance.new("PointLight")
-	hubLight.Color = Color3.fromRGB(190, 215, 255)
-	hubLight.Brightness = 2.4
-	hubLight.Range = 60
+	hubLight.Color = Color3.fromRGB(200, 222, 255)
+	hubLight.Brightness = 3.0
+	hubLight.Range = 85
 	hubLight.Parent = hubSpawn
+
+	local padOffsets = {
+		{ def = Classes.ROSTER[1], x = -18, z = -4, color = Color3.fromRGB(64, 178, 220) },
+		{ def = Classes.ROSTER[2], x = 0, z = -4, color = Color3.fromRGB(238, 168, 58) },
+		{ def = Classes.ROSTER[3], x = 18, z = -4, color = Color3.fromRGB(64, 64, 72) },
+	}
+	for _, info in padOffsets do
+		local def = info.def
+		local pad = Instance.new("Part")
+		pad.Name = `Pad_{def.id}`
+		pad.Size = Vector3.new(12, 1.0, 12)
+		pad.Position = HUB_CENTER + Vector3.new(info.x, 0.5, info.z)
+		pad.Anchored = true
+		pad.Color = info.color
+		pad.Material = if def.unlocked then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		pad.Transparency = if def.unlocked then 0.25 else 0
+		pad.Parent = arena
+		local tag = if def.unlocked then def.displayName else `{def.displayName}\n[LOCKED]`
+		makeLabel(pad, tag, 4.5, 190)
+		local sg = Instance.new("SurfaceGui")
+		sg.Face = Enum.NormalId.Top
+		sg.Parent = pad
+		local sl = Instance.new("TextLabel")
+		sl.Size = UDim2.fromScale(1, 1)
+		sl.BackgroundTransparency = 1
+		sl.TextColor3 = Color3.new(1, 1, 1)
+		sl.TextScaled = true
+		sl.Font = Enum.Font.GothamBold
+		sl.Text = tag
+		sl.Parent = sg
+		classPads[def.id] = pad
+		if def.unlocked then
+			pad.Touched:Connect(function(hit)
+				if state.phase ~= "Hub" then
+					return
+				end
+				local plr = Players:GetPlayerFromCharacter(hit.Parent)
+				if plr then
+					selectClass(plr, def.id)
+				end
+			end)
+		end
+	end
+
+	local deployPad = Instance.new("Part")
+	deployPad.Name = "Pad_DEPLOY"
+	deployPad.Size = Vector3.new(16, 1.2, 10)
+	deployPad.Position = HUB_CENTER + Vector3.new(0, 0.6, -20)
+	deployPad.Anchored = true
+	deployPad.Color = Color3.fromRGB(52, 210, 104)
+	deployPad.Material = Enum.Material.Neon
+	deployPad.Transparency = 0.2
+	deployPad.Parent = arena
+	makeLabel(deployPad, "STEP TO DEPLOY", 4.5, 200)
+	local dsg = Instance.new("SurfaceGui")
+	dsg.Face = Enum.NormalId.Top
+	dsg.Parent = deployPad
+	local dsl = Instance.new("TextLabel")
+	dsl.Size = UDim2.fromScale(1, 1)
+	dsl.BackgroundTransparency = 1
+	dsl.TextColor3 = Color3.new(1, 1, 1)
+	dsl.TextScaled = true
+	dsl.Font = Enum.Font.GothamBold
+	dsl.Text = "DEPLOY"
+	dsl.Parent = dsg
+	deployPad.Touched:Connect(function(hit)
+		if state.phase ~= "Hub" or (time() - deployDebounce) < 1.5 then
+			return
+		end
+		local plr = Players:GetPlayerFromCharacter(hit.Parent)
+		if plr then
+			deployDebounce = time()
+			deploySquad(plr)
+		end
+	end)
 
 	return organ
 end
@@ -376,6 +509,42 @@ local function startWaveIfReady()
 	syncAttributes()
 end
 
+selectClass = function(player: Player, classId: string)
+	local data = playerData[player]
+	if not data or state.phase ~= "Hub" or not Classes.isUnlocked(classId) then
+		return
+	end
+	if data.classId == classId then
+		return
+	end
+	data.classId = classId
+	local def = Classes.getClass(classId) :: Classes.ClassDef
+	data.ammoMode = def.modeOrder[1]
+	data.magAmmo = initMagazines(classId)
+	data.reloadingUntil = 0
+	player:SetAttribute("ClassId", classId)
+	syncPlayerAmmo(player, data)
+end
+
+deploySquad = function(player: Player)
+	if not playerData[player] or state.phase ~= "Hub" then
+		return
+	end
+	clearEntities()
+	for _, p in getConnectedPlayers() do
+		local d = playerData[p]
+		d.owned = {}
+		d.offered = {}
+		d.offeredList = {}
+		d.magAmmo = initMagazines(d.classId)
+		d.reloadingUntil = 0
+		updateOwnedAttribute(p, d)
+		syncPlayerAmmo(p, d)
+	end
+	teleportSquad(ARENA_SPAWN_POS)
+	startWaveIfReady()
+end
+
 local function spawnTracer(a: Vector3, b: Vector3, color: Color3)
 	local dist = (b - a).Magnitude
 	if dist < 0.1 then
@@ -449,7 +618,6 @@ local function spawnEnemy(enemyId: string)
 		weakOffset = Vector3.new(0, 0.25, -2.1)
 		weakSize = Vector3.new(1.45, 1.45, 1.45)
 	else
-		-- Staphylococcus aureus cluster silhouette placeholder.
 		body.Shape = Enum.PartType.Ball
 		body.Size = Vector3.new(3.2, 3.2, 3.2)
 		weakOffset = Vector3.new(0, 1.45, 0)
@@ -532,9 +700,7 @@ local function applyAreaBlast(
 	radius: number,
 	damage: number,
 	color: Color3,
-	owner: Player,
-	mode: Classes.AmmoMode,
-	now: number
+	owner: Player
 )
 	spawnBlastFx(center, radius, color)
 	for i = #enemies, 1, -1 do
@@ -590,7 +756,6 @@ local function applyEnemyDamage(
 		destroyEnemyAt(index)
 		local data = playerData[owner]
 		if data then
-			-- Neutrophil lifespan reward: killing restores HP.
 			local cDef = Classes.getClass(data.classId)
 			if cDef and cDef.killHeal > 0 and owner.Character then
 				local hum = owner.Character:FindFirstChildOfClass("Humanoid")
@@ -611,9 +776,7 @@ local function applyEnemyDamage(
 					CombatMath.OXIDATIVE_RADIUS,
 					CombatMath.OXIDATIVE_DAMAGE,
 					Color3.fromRGB(255, 190, 64),
-					owner,
-					mode,
-					now
+					owner
 				)
 			end
 			if not isChain and mode.id == "Phagocyte" and data.owned.phagocytic_chain then
@@ -672,16 +835,12 @@ local function beginReload(player: Player, data: PlayerData)
 		return
 	end
 	local now = time()
-	if now < data.reloadingUntil then
-		return
-	end
-	if (data.magAmmo[data.ammoMode] or 0) >= mode.magSize then
+	if now < data.reloadingUntil or (data.magAmmo[data.ammoMode] or 0) >= mode.magSize then
 		return
 	end
 	data.reloadingUntil = now + mode.reloadTime
 	syncPlayerAmmo(player, data)
 
-	-- Neutrophil Degranulation adaptation: reloading blasts toxic granules around you.
 	if data.owned.degranulation and player.Character then
 		local root = player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if root then
@@ -690,9 +849,7 @@ local function beginReload(player: Player, data: PlayerData)
 				CombatMath.DEGRANULATION_RADIUS,
 				CombatMath.DEGRANULATION_DAMAGE,
 				Color3.fromRGB(255, 130, 64),
-				player,
-				mode,
-				now
+				player
 			)
 		end
 	end
@@ -704,18 +861,13 @@ local function bindCharacter(player: Player, char: Model)
 		local data = playerData[player]
 		local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if data and root and data.owned.apoptosis_bomb then
-			local mode = Classes.getMode(data.classId, data.ammoMode)
-			if mode then
-				applyAreaBlast(
-					root.Position,
-					CombatMath.APOPTOSIS_RADIUS,
-					CombatMath.APOPTOSIS_DAMAGE,
-					Color3.fromRGB(255, 84, 64),
-					player,
-					mode,
-					time()
-				)
-			end
+			applyAreaBlast(
+				root.Position,
+				CombatMath.APOPTOSIS_RADIUS,
+				CombatMath.APOPTOSIS_DAMAGE,
+				Color3.fromRGB(255, 84, 64),
+				player
+			)
 		end
 	end)
 end
@@ -782,39 +934,13 @@ Players.PlayerRemoving:Connect(function(player)
 end)
 
 remotes.SelectClass.OnServerEvent:Connect(function(player, classId)
-	local data = playerData[player]
-	if not data or state.phase ~= "Hub" or typeof(classId) ~= "string" then
-		return
+	if typeof(classId) == "string" then
+		selectClass(player, classId)
 	end
-	if not Classes.isUnlocked(classId) then
-		return
-	end
-	data.classId = classId
-	local def = Classes.getClass(classId) :: Classes.ClassDef
-	data.ammoMode = def.modeOrder[1]
-	data.magAmmo = initMagazines(classId)
-	data.reloadingUntil = 0
-	player:SetAttribute("ClassId", classId)
-	syncPlayerAmmo(player, data)
 end)
 
 remotes.DeployToLevel.OnServerEvent:Connect(function(player)
-	if not playerData[player] or state.phase ~= "Hub" then
-		return
-	end
-	clearEntities()
-	for _, p in getConnectedPlayers() do
-		local d = playerData[p]
-		d.owned = {}
-		d.offered = {}
-		d.offeredList = {}
-		d.magAmmo = initMagazines(d.classId)
-		d.reloadingUntil = 0
-		updateOwnedAttribute(p, d)
-		syncPlayerAmmo(p, d)
-	end
-	teleportSquad(ARENA_SPAWN_POS)
-	startWaveIfReady()
+	deploySquad(player)
 end)
 
 remotes.ReturnToHub.OnServerEvent:Connect(function(player)
@@ -857,7 +983,7 @@ remotes.Reload.OnServerEvent:Connect(function(player)
 	end
 end)
 
-remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir, isSprinting)
+remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	local data = playerData[player]
 	if not data or (state.phase ~= "Wave" and state.phase ~= "Waiting") then
 		return
@@ -951,7 +1077,6 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir, isSprinting
 				kind = "enemy",
 				slowed = enemy.slowUntil > now,
 				weakpoint = isWeak,
-				sprinting = (isSprinting == true),
 			})
 			local killed = false
 			if hit.splashRadius > 0 then
@@ -962,7 +1087,6 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir, isSprinting
 							kind = "enemy",
 							slowed = other.slowUntil > now,
 							weakpoint = (si == ei) and isWeak,
-							sprinting = (isSprinting == true),
 						})
 						if si ~= ei then
 							sHit.rootDuration = 0
@@ -1020,7 +1144,6 @@ RunService.Heartbeat:Connect(function(dt)
 			syncPlayerAmmo(player, data)
 		end
 
-		-- Neutrophil short-lifespan apoptosis drain during active waves.
 		if state.phase == "Wave" then
 			local cDef = Classes.getClass(data.classId)
 			if cDef and cDef.apoptosisDrain > 0 and player.Character then
@@ -1076,14 +1199,20 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
-	local aliveCoords: { { x: number, z: number } } = {}
+	local aliveCoords: { { x: number, z: number, aggroRange: number? } } = {}
 	local alivePlayers: { Player } = {}
 	for _, p in getConnectedPlayers() do
 		local char = p.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		if root and hum and hum.Health > 0 then
-			table.insert(aliveCoords, { x = root.Position.X, z = root.Position.Z })
+			local data = playerData[p]
+			local cDef = data and Classes.getClass(data.classId)
+			local effRange = CombatMath.AGGRO_RANGE + (if cDef then cDef.aggroBonus else 0)
+			table.insert(
+				aliveCoords,
+				{ x = root.Position.X, z = root.Position.Z, aggroRange = effRange }
+			)
 			table.insert(alivePlayers, p)
 		end
 	end
@@ -1123,6 +1252,14 @@ RunService.Heartbeat:Connect(function(dt)
 			local flatOffset = Vector3.new(targetPos.X - ePos.X, 0, targetPos.Z - ePos.Z)
 			if flatOffset.Magnitude > 3.2 then
 				local nextPos = ePos + flatOffset.Unit * speed * dt
+				-- Soft push-out around interior cover obstacles so enemies never clip through walls.
+				for _, obs in obstacles do
+					local away = Vector3.new(nextPos.X - obs.pos.X, 0, nextPos.Z - obs.pos.Z)
+					local d = away.Magnitude
+					if d > 0.01 and d < obs.radius then
+						nextPos += away.Unit * (obs.radius - d)
+					end
+				end
 				local cf = CFrame.lookAt(nextPos, nextPos + flatOffset.Unit)
 				enemy.primary.CFrame = cf
 				local ox = (enemy.weakpoint:GetAttribute("OffsetX") or 0) :: number

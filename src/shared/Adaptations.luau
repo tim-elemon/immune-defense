@@ -67,12 +67,6 @@ Adaptations.POOL = {
 		description = "Reloading blasts toxic granules around you, damaging close foes.",
 	},
 	{
-		id = "chemotaxis_surge",
-		classId = "Neutrophil",
-		name = "Chemotaxis Surge",
-		description = "Hits landed while sprinting trigger a bonus burst shock.",
-	},
-	{
 		id = "apoptosis_bomb",
 		classId = "Neutrophil",
 		name = "Apoptosis Bomb",

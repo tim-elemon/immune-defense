@@ -18,19 +18,20 @@ local reloadRemote = Remotes.waitFor("Reload")
 local pickRemote = Remotes.waitFor("PickAdaptation")
 local offerRemote = Remotes.waitFor("OfferAdaptations")
 local feedbackRemote = Remotes.waitFor("ShotFeedback")
-local selectClassRemote = Remotes.waitFor("SelectClass")
-local deployRemote = Remotes.waitFor("DeployToLevel")
 local returnHubRemote = Remotes.waitFor("ReturnToHub")
 
--- Modern Audio API (AudioPlayer -> Wire -> AudioDeviceOutput) with organic SFX.
+-- Modern Audio API (AudioPlayer -> Wire -> AudioDeviceOutput) with squishy/organic SFX.
 local audioOut = Instance.new("AudioDeviceOutput")
 audioOut.Parent = Workspace
 
-local function makeSfx(name: string, assetId: string, volume: number): AudioPlayer
+local function makeSfx(name: string, assetId: string, volume: number, speed: number?): AudioPlayer
 	local ap = Instance.new("AudioPlayer")
 	ap.Name = name
 	ap.Asset = assetId
 	ap.Volume = volume
+	if speed then
+		ap.PlaybackSpeed = speed
+	end
 	ap.Parent = Workspace
 	local wire = Instance.new("Wire")
 	wire.SourceInstance = ap
@@ -39,11 +40,11 @@ local function makeSfx(name: string, assetId: string, volume: number): AudioPlay
 	return ap
 end
 
-local sfxShoot = makeSfx("ShootSfx", "rbxassetid://5295594679", 0.35) -- Alien/bio weapon fire
-local sfxHit = makeSfx("HitSfx", "rbxassetid://9114635920", 0.55) -- Organic wet thud (ProSoundEffects)
-local sfxWeak = makeSfx("WeakpointSfx", "rbxassetid://89379271486236", 0.65) -- Critical flesh hit
-local sfxKill = makeSfx("KillSfx", "rbxassetid://9114540316", 0.6) -- Organic wet pop (ProSoundEffects)
-local sfxReload = makeSfx("ReloadSfx", "rbxassetid://114352839378110", 0.5) -- Crunchy mag reload
+local sfxShoot = makeSfx("ShootSfx", "rbxassetid://9113663566", 0.55, 1.65) -- Wet squishy splat/pop (ProSoundEffects)
+local sfxHit = makeSfx("HitSfx", "rbxassetid://9114635920", 0.55, 1.2) -- Organic wet impact
+local sfxWeak = makeSfx("WeakpointSfx", "rbxassetid://89379271486236", 0.65, 1.1) -- Critical flesh hit
+local sfxKill = makeSfx("KillSfx", "rbxassetid://9114540316", 0.62, 1.0) -- User-approved organic pop kill SFX
+local sfxReload = makeSfx("ReloadSfx", "rbxassetid://114352839378110", 0.5, 1.0) -- Crunchy mag reload
 
 local function playSfx(ap: AudioPlayer)
 	pcall(function()
@@ -132,7 +133,7 @@ screenGui.Name = "ImmuneHud"
 screenGui.ResetOnSpawn = false
 screenGui.Parent = player:WaitForChild("PlayerGui")
 
--- Invisible Modal = true button unlocks the mouse cursor reliably inside LockFirstPerson!
+-- Invisible Modal = true button unlocks the mouse cursor reliably inside LockFirstPerson.
 local modalUnlock = Instance.new("TextButton")
 modalUnlock.Name = "ModalCursorUnlock"
 modalUnlock.Size = UDim2.fromScale(1, 1)
@@ -155,14 +156,26 @@ topLabel.TextSize = 18
 topLabel.Text = "HUB"
 topLabel.Parent = screenGui
 
+local hubHint = Instance.new("TextLabel")
+hubHint.Size = UDim2.fromOffset(540, 48)
+hubHint.Position = UDim2.new(0.5, -270, 1, -66)
+hubHint.BackgroundColor3 = Color3.fromRGB(18, 22, 30)
+hubHint.BackgroundTransparency = 0.2
+hubHint.TextColor3 = Color3.new(1, 1, 1)
+hubHint.Font = Enum.Font.GothamBold
+hubHint.TextSize = 16
+hubHint.Text = ""
+hubHint.Visible = false
+hubHint.Parent = screenGui
+
 local bottomLabel = Instance.new("TextLabel")
-bottomLabel.Size = UDim2.fromOffset(420, 72)
-bottomLabel.Position = UDim2.new(0, 16, 1, -88)
+bottomLabel.Size = UDim2.fromOffset(320, 48)
+bottomLabel.Position = UDim2.new(0.5, -160, 1, -132)
 bottomLabel.BackgroundColor3 = Color3.fromRGB(18, 12, 16)
-bottomLabel.BackgroundTransparency = 0.22
+bottomLabel.BackgroundTransparency = 0.35
 bottomLabel.TextColor3 = Color3.new(1, 1, 1)
 bottomLabel.Font = Enum.Font.GothamBold
-bottomLabel.TextSize = 15
+bottomLabel.TextSize = 13
 bottomLabel.TextWrapped = true
 bottomLabel.Text = ""
 bottomLabel.Parent = screenGui
@@ -177,6 +190,70 @@ ammoLabel.Font = Enum.Font.GothamBold
 ammoLabel.TextSize = 24
 ammoLabel.Text = "24 / 24"
 ammoLabel.Parent = screenGui
+
+-- Bottom-center weapon/ammo hotbar showing all available modes and the active selection.
+local hotbarFrame = Instance.new("Frame")
+hotbarFrame.Name = "WeaponHotbar"
+hotbarFrame.Size = UDim2.fromOffset(500, 62)
+hotbarFrame.Position = UDim2.new(0.5, -250, 1, -76)
+hotbarFrame.BackgroundTransparency = 1
+hotbarFrame.Visible = false
+hotbarFrame.Parent = screenGui
+
+local hotbarSlots: { Frame } = {}
+local function rebuildHotbar(classId: string, activeModeId: string)
+	for _, slot in hotbarSlots do
+		slot:Destroy()
+	end
+	table.clear(hotbarSlots)
+	local def = Classes.getClass(classId)
+	if not def then
+		return
+	end
+	local count = #def.modeOrder
+	local slotW = 152
+	local gap = 10
+	local totalW = count * slotW + math.max(0, count - 1) * gap
+	hotbarFrame.Size = UDim2.fromOffset(totalW, 64)
+	hotbarFrame.Position = UDim2.new(0.5, -totalW / 2, 1, -78)
+	for i, modeId in def.modeOrder do
+		local mode = def.modes[modeId]
+		local isActive = (modeId == activeModeId)
+		local accent = Color3.new(mode.color[1], mode.color[2], mode.color[3])
+
+		local slot = Instance.new("Frame")
+		slot.Size = UDim2.fromOffset(slotW, if isActive then 62 else 52)
+		slot.Position = UDim2.fromOffset((i - 1) * (slotW + gap), if isActive then 0 else 10)
+		slot.BackgroundColor3 = if isActive
+			then Color3.fromRGB(32, 34, 42)
+			else Color3.fromRGB(16, 16, 22)
+		slot.BackgroundTransparency = if isActive then 0.08 else 0.3
+		slot.BorderSizePixel = if isActive then 3 else 1
+		slot.BorderColor3 = if isActive then accent else Color3.fromRGB(70, 74, 86)
+		slot.Parent = hotbarFrame
+
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.new(1, 0, 0, 5)
+		bar.BackgroundColor3 = accent
+		bar.BorderSizePixel = 0
+		bar.Parent = slot
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -8, 1, -8)
+		lbl.Position = UDim2.fromOffset(4, 6)
+		lbl.BackgroundTransparency = 1
+		lbl.TextColor3 = if isActive then Color3.new(1, 1, 1) else Color3.fromRGB(175, 178, 188)
+		lbl.Font = Enum.Font.GothamBold
+		lbl.TextSize = 13
+		lbl.TextWrapped = true
+		lbl.Text = if isActive
+			then `[{i}] {mode.label}\n{mode.role} • ACTIVE`
+			else `[{i}] {mode.label}\n{mode.role}`
+		lbl.Parent = slot
+
+		table.insert(hotbarSlots, slot)
+	end
+end
 
 local crosshair = Instance.new("TextLabel")
 crosshair.Size = UDim2.fromOffset(24, 24)
@@ -198,75 +275,6 @@ hitmarker.TextSize = 28
 hitmarker.Text = "X"
 hitmarker.Visible = false
 hitmarker.Parent = screenGui
-
--- Hub Class Select Panel (Macrophage & Neutrophil unlocked, B-Cell locked placeholder).
-local hubFrame = Instance.new("Frame")
-hubFrame.Size = UDim2.fromOffset(660, 300)
-hubFrame.Position = UDim2.new(0.5, -330, 0.5, -150)
-hubFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
-hubFrame.BackgroundTransparency = 0.08
-hubFrame.Visible = false
-hubFrame.ZIndex = 2
-hubFrame.Parent = screenGui
-
-local hubTitle = Instance.new("TextLabel")
-hubTitle.Size = UDim2.new(1, -20, 0, 38)
-hubTitle.Position = UDim2.fromOffset(10, 10)
-hubTitle.BackgroundTransparency = 1
-hubTitle.TextColor3 = Color3.fromRGB(140, 220, 255)
-hubTitle.Font = Enum.Font.GothamBold
-hubTitle.TextSize = 22
-hubTitle.Text = "SELECT YOUR CLASS — TARGET: HEART (MYOCARDIUM)"
-hubTitle.ZIndex = 3
-hubTitle.Parent = hubFrame
-
-local selectedClassId = Classes.MACROPHAGE.id
-local classButtons: { [string]: TextButton } = {}
-for i, def in Classes.ROSTER do
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.fromOffset(200, 155)
-	btn.Position = UDim2.fromOffset(18 + (i - 1) * 212, 60)
-	btn.BackgroundColor3 = if def.id == selectedClassId
-		then Color3.fromRGB(54, 112, 138)
-		elseif def.unlocked then Color3.fromRGB(42, 66, 86)
-		else Color3.fromRGB(34, 34, 40)
-	btn.TextColor3 = if def.unlocked then Color3.new(1, 1, 1) else Color3.fromRGB(150, 150, 160)
-	btn.Font = Enum.Font.GothamBold
-	btn.TextSize = 14
-	btn.TextWrapped = true
-	btn.Text = if def.unlocked
-		then `{def.displayName}\n\n{def.summary}`
-		else `{def.displayName}\n[LOCKED]\n\n{def.summary}`
-	btn.AutoButtonColor = def.unlocked
-	btn.ZIndex = 3
-	btn.Parent = hubFrame
-	if def.unlocked then
-		btn.Activated:Connect(function()
-			selectedClassId = def.id
-			selectClassRemote:FireServer(def.id)
-			for cid, b in classButtons do
-				b.BackgroundColor3 = if cid == selectedClassId
-					then Color3.fromRGB(54, 112, 138)
-					else Color3.fromRGB(42, 66, 86)
-			end
-		end)
-		classButtons[def.id] = btn
-	end
-end
-
-local deployBtn = Instance.new("TextButton")
-deployBtn.Size = UDim2.fromOffset(220, 48)
-deployBtn.Position = UDim2.new(0.5, -110, 1, -64)
-deployBtn.BackgroundColor3 = Color3.fromRGB(46, 178, 92)
-deployBtn.TextColor3 = Color3.new(1, 1, 1)
-deployBtn.Font = Enum.Font.GothamBold
-deployBtn.TextSize = 20
-deployBtn.Text = "DEPLOY"
-deployBtn.ZIndex = 3
-deployBtn.Parent = hubFrame
-deployBtn.Activated:Connect(function()
-	deployRemote:FireServer()
-end)
 
 -- Adaptation Modal with explicit select -> CONFIRM flow.
 local adaptFrame = Instance.new("Frame")
@@ -370,29 +378,32 @@ end)
 
 local function isModalOpen(): boolean
 	local phase = Workspace:GetAttribute("Phase") or "Hub"
-	return (phase == "Hub")
-		or (phase == "Adaptation" and adaptFrame.Visible)
+	return (phase == "Adaptation" and adaptFrame.Visible)
 		or (phase == "Victory")
 		or (phase == "Defeat")
 end
 
 local function syncCameraLock()
 	local phase = Workspace:GetAttribute("Phase") or "Hub"
+	local inHub = (phase == "Hub")
 	local modalOpen = isModalOpen()
-	hubFrame.Visible = (phase == "Hub")
 	endBtn.Visible = (phase == "Victory" or phase == "Defeat")
 	modalUnlock.Visible = modalOpen
-	crosshair.Visible = not modalOpen
-	bottomLabel.Visible = (phase ~= "Hub")
-	ammoLabel.Visible = (phase ~= "Hub")
-	local vmTrans = if phase == "Hub" then 1 else 0
+	hubHint.Visible = inHub
+	hotbarFrame.Visible = not inHub
+	crosshair.Visible = (not inHub and not modalOpen)
+	bottomLabel.Visible = not inHub
+	ammoLabel.Visible = not inHub
+
+	local vmTrans = if inHub then 1 else 0
 	vmReceiver.Transparency = vmTrans
 	vmBarrel.Transparency = vmTrans
 	vmChamber.Transparency = vmTrans
-	if phase == "Hub" then
+	if inHub then
 		vmMuzzleFlash.Transparency = 1
 	end
-	if modalOpen then
+
+	if inHub or modalOpen then
 		player.CameraMode = Enum.CameraMode.Classic
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		UserInputService.MouseIconEnabled = true
@@ -431,8 +442,13 @@ local function refreshHud()
 	local maxHp = Workspace:GetAttribute("OrganMaxHp") or 220
 	local timer = Workspace:GetAttribute("AdaptationTimer") or 0
 
+	local classId = tostring(player:GetAttribute("ClassId") or "Macrophage")
+	local classDef = Classes.getClass(classId)
+	local classLabel = if classDef then classDef.displayName else string.upper(classId)
+
 	if phase == "Hub" then
-		topLabel.Text = "IMMUNE DEFENSE — HUB"
+		topLabel.Text = `CLASS HUB — {organName}`
+		hubHint.Text = `SELECTED: {classLabel}  |  Step on a class pad, then DEPLOY`
 	elseif phase == "Adaptation" then
 		topLabel.Text = `ADAPTATION PICK ({timer}s) | {organName} {hp}/{maxHp}`
 	elseif phase == "Wave" then
@@ -442,18 +458,14 @@ local function refreshHud()
 			`WAVE {wave}/{total} | {string.upper(tostring(phase))} | {organName} {hp}/{maxHp}`
 	end
 
-	local classId = tostring(player:GetAttribute("ClassId") or "Macrophage")
-	local classDef = Classes.getClass(classId)
 	local modeId = tostring(player:GetAttribute("AmmoMode") or "Phagocyte")
 	local mode = Classes.getMode(classId, modeId)
-	local classLabel = if classDef then classDef.displayName else string.upper(classId)
-	local label = if mode then mode.label else modeId
-	local role = if mode then mode.role else ""
 	if mode then
 		vmChamber.Color = Color3.new(mode.color[1], mode.color[2], mode.color[3])
 	end
 	local extra = if classDef and classDef.apoptosisDrain > 0 then " [DRAINING]" else ""
-	bottomLabel.Text = `{classLabel}{extra} | {label} ({role})\n{updateSwitchHint()}`
+	bottomLabel.Text = `{classLabel}{extra}\n{updateSwitchHint()}`
+	rebuildHotbar(classId, modeId)
 
 	local ammo = player:GetAttribute("Ammo") or 0
 	local maxAmmo = player:GetAttribute("MaxAmmo") or 0
@@ -560,7 +572,6 @@ RunService.RenderStepped:Connect(function(dt)
 	local classId = tostring(player:GetAttribute("ClassId") or "Macrophage")
 	local mode = Classes.getMode(classId, tostring(player:GetAttribute("AmmoMode") or "Phagocyte"))
 
-	-- Keep cursor unlocked cleanly every frame while any modal (Hub/Adaptation/End) is open.
 	if modalOpen then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		UserInputService.MouseIconEnabled = true
@@ -621,6 +632,6 @@ RunService.RenderStepped:Connect(function(dt)
 		recoilOffset = math.min(0.28, recoilOffset + mode.recoilKick)
 		camera.CFrame = cf * CFrame.Angles(mode.recoilPitch * (1 - adsAlpha * 0.35), 0, 0)
 		playSfx(sfxShoot)
-		fireRemote:FireServer(cf.Position, cf.LookVector, sprinting)
+		fireRemote:FireServer(cf.Position, cf.LookVector)
 	end
 end)

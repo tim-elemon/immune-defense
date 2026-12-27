@@ -26,6 +26,7 @@ export type ClassDef = {
 	unlocked: boolean,
 	apoptosisDrain: number,
 	killHeal: number,
+	aggroBonus: number,
 	modeOrder: { string },
 	modes: { [string]: AmmoMode },
 }
@@ -39,6 +40,7 @@ Classes.MACROPHAGE = {
 	unlocked = true,
 	apoptosisDrain = 0,
 	killHeal = 0,
+	aggroBonus = 0,
 	modeOrder = { "Phagocyte", "Cytokine", "Repair" },
 	modes = {
 		Phagocyte = {
@@ -101,10 +103,11 @@ Classes.MACROPHAGE = {
 Classes.NEUTROPHIL = {
 	id = "Neutrophil",
 	displayName = "NEUTROPHIL",
-	summary = "Short-lived aggressor. Health drains; kills heal you. Rapid fire + NET snare.",
+	summary = "Short-lived aggressor. Fast drain, big kill-heal, pulls enemy aggro. SMG + NET.",
 	unlocked = true,
-	apoptosisDrain = 1.5,
-	killHeal = 12,
+	apoptosisDrain = 4.0,
+	killHeal = 22,
+	aggroBonus = 18,
 	modeOrder = { "Burst", "NET" },
 	modes = {
 		Burst = {
@@ -156,6 +159,7 @@ Classes.ROSTER = {
 		unlocked = false,
 		apoptosisDrain = 0,
 		killHeal = 0,
+		aggroBonus = 0,
 		modeOrder = {},
 		modes = {},
 	},
