@@ -91,8 +91,8 @@ local state = WaveState.new(1)
 local spawnCooldown = 0
 local betweenWaveTimer = 0
 local deployDebounce = 0
-local BETWEEN_WAVE_DELAY = 3.0
-local ORGAN_RADIUS = 7.0
+local BETWEEN_WAVE_DELAY = 2.2
+local ORGAN_RADIUS = 11.5
 local world: ArenaBuilder.BuiltWorld
 
 local function color3FromRgb(c: { number }): Color3
@@ -101,24 +101,35 @@ end
 
 local function makeHealthBar(parent: BasePart, offsetY: number): Frame
 	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(88, 12)
+	gui.Size = UDim2.fromOffset(108, 12)
 	gui.StudsOffset = Vector3.new(0, offsetY, 0)
 	gui.AlwaysOnTop = true
-	gui.MaxDistance = 180
+	gui.MaxDistance = 240
 	gui.Parent = parent
 
 	local bg = Instance.new("Frame")
 	bg.Size = UDim2.fromScale(1, 1)
-	bg.BackgroundColor3 = Color3.fromRGB(24, 14, 18)
-	bg.BorderSizePixel = 1
-	bg.BorderColor3 = Color3.fromRGB(10, 6, 8)
+	bg.BackgroundColor3 = Color3.fromRGB(16, 18, 26)
+	bg.BackgroundTransparency = 0.2
+	bg.BorderSizePixel = 0
 	bg.Parent = gui
+	local bgC = Instance.new("UICorner")
+	bgC.CornerRadius = UDim.new(1, 0)
+	bgC.Parent = bg
+	local bgS = Instance.new("UIStroke")
+	bgS.Color = Color3.fromRGB(220, 232, 255)
+	bgS.Thickness = 1
+	bgS.Transparency = 0.65
+	bgS.Parent = bg
 
 	local fill = Instance.new("Frame")
 	fill.Size = UDim2.fromScale(1, 1)
-	fill.BackgroundColor3 = Color3.fromRGB(80, 224, 108)
+	fill.BackgroundColor3 = Color3.fromRGB(64, 224, 128)
 	fill.BorderSizePixel = 0
 	fill.Parent = bg
+	local fillC = Instance.new("UICorner")
+	fillC.CornerRadius = UDim.new(1, 0)
+	fillC.Parent = fill
 	return fill
 end
 
@@ -342,10 +353,14 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	if not def then
 		return
 	end
+	local scale = def.sizeScale or 2.2
 	local spawnPos = customPos
 	if not spawnPos then
 		local stage = Stages.getById(state.stageId)
-		spawnPos = ArenaBuilder.sampleSpawn(state.stageId, stage.spawnMinR, stage.spawnMaxR)
+		local p = ArenaBuilder.sampleSpawn(state.stageId, stage.spawnMinR, stage.spawnMaxR)
+		spawnPos = Vector3.new(p.X, 2.2 * scale, p.Z)
+	else
+		spawnPos = Vector3.new(spawnPos.X, 2.2 * scale, spawnPos.Z)
 	end
 
 	local model = Instance.new("Model")
@@ -358,7 +373,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	body.Color = color3FromRgb(def.color)
 
 	local weakOffset = Vector3.new(0, 1.4, 0)
-	local weakSize = Vector3.new(1.4, 1.4, 1.4)
+	local weakSize = Vector3.new(1.5, 1.5, 1.5)
 	local tplName: string? = nil
 	if def.id == "EColi" then
 		body.Size = Vector3.new(2.2, 2.2, 4.4)
@@ -387,6 +402,11 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		tplName = "KlebsiellaModel"
 	end
 
+	-- Scale up pathogens substantially for imposing silhouettes & readable weakpoints.
+	body.Size = body.Size * scale
+	weakSize = weakSize * (scale * 0.88)
+	weakOffset = weakOffset * scale
+
 	local lookTarget = if isDummy then world.labSpawnPos else Vector3.new(0, spawnPos.Y, 0)
 	body.CFrame = CFrame.lookAt(spawnPos, Vector3.new(lookTarget.X, spawnPos.Y, lookTarget.Z))
 	body.Parent = model
@@ -397,6 +417,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		body.Transparency = 1
 		local clone = tpl:Clone()
 		clone.Name = "Visual"
+		clone:ScaleTo(clone:GetScale() * scale)
 		clone:PivotTo(body.CFrame * visFlip)
 		for _, d in clone:GetDescendants() do
 			if d:IsA("BasePart") then
@@ -426,7 +447,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	model:SetAttribute("IsEnemy", true)
 	model.Parent = Workspace
 
-	local hpFill = makeHealthBar(body, 3.1)
+	local hpFill = makeHealthBar(body, 2.5 * scale + 1.2)
 	table.insert(enemies, {
 		model = model,
 		primary = body,
@@ -738,9 +759,9 @@ local function rebuildWorldAndHub(stageId: string)
 			clearEntities()
 			WaveState.enterTesting(state)
 			teleportSquad(world.labSpawnPos)
-			spawnEnemy("EColi", world.labCenter + Vector3.new(-10, 2.2, -16), true)
-			spawnEnemy("Staphylococcus", world.labCenter + Vector3.new(10, 2.2, -16), true)
-			spawnEnemy("Streptococcus", world.labCenter + Vector3.new(28, 2.2, -16), true)
+			spawnEnemy("EColi", world.labCenter + Vector3.new(-22, 2.2, -20), true)
+			spawnEnemy("Staphylococcus", world.labCenter + Vector3.new(0, 2.2, -22), true)
+			spawnEnemy("Streptococcus", world.labCenter + Vector3.new(24, 2.2, -20), true)
 			syncAttributes()
 		end,
 		onReturnHub = function()
@@ -991,9 +1012,9 @@ remotes.EnterTestingLab.OnServerEvent:Connect(function()
 	clearEntities()
 	WaveState.enterTesting(state)
 	teleportSquad(world.labSpawnPos)
-	spawnEnemy("EColi", world.labCenter + Vector3.new(-10, 2.2, -16), true)
-	spawnEnemy("Staphylococcus", world.labCenter + Vector3.new(10, 2.2, -16), true)
-	spawnEnemy("Streptococcus", world.labCenter + Vector3.new(28, 2.2, -16), true)
+	spawnEnemy("EColi", world.labCenter + Vector3.new(-22, 2.2, -20), true)
+	spawnEnemy("Staphylococcus", world.labCenter + Vector3.new(0, 2.2, -22), true)
+	spawnEnemy("Streptococcus", world.labCenter + Vector3.new(24, 2.2, -20), true)
 	syncAttributes()
 end)
 
@@ -1189,7 +1210,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 					local proj = toE:Dot(unitDir)
 					if proj > 0 and proj <= mode.range then
 						local perp = (toE - unitDir * proj).Magnitude
-						if perp <= 3.2 then
+						if perp <= 5.5 then
 							if applyEnemyDamage(pi, hit, player, mode, false, now) then
 								killed = true
 							end
@@ -1481,7 +1502,7 @@ RunService.Heartbeat:Connect(function(dt)
 		if targetKind == "player" and targetPlayer and targetPlayer.Character then
 			local root = targetPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 			local hum = targetPlayer.Character:FindFirstChildOfClass("Humanoid")
-			if root and hum and (enemy.primary.Position - root.Position).Magnitude <= 5.2 then
+			if root and hum and (enemy.primary.Position - root.Position).Magnitude <= 8.2 then
 				if (now - enemy.lastAttackTime) >= enemy.attackCooldown then
 					enemy.lastAttackTime = now
 					hum:TakeDamage(enemy.playerDamage)

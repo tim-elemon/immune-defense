@@ -13,6 +13,7 @@ export type EnemyDef = {
 	organDamage: number,
 	playerDamage: number,
 	attackCooldown: number,
+	sizeScale: number,
 	color: { number },
 }
 
@@ -41,7 +42,7 @@ local WaveState = {}
 WaveState.ADAPTATION_DURATION = 25
 WaveState.ADAPTATION_EVERY_WAVES = 2
 WaveState.ORGAN_NAME = "HEART (MYOCARDIUM)"
-WaveState.ORGAN_MAX_HP = 220
+WaveState.ORGAN_MAX_HP = 280
 
 -- Scientifically accurate pathogens mapped across Heart, Lungs, and Liver stages.
 WaveState.ENEMIES = {
@@ -50,21 +51,23 @@ WaveState.ENEMIES = {
 		label = "E. COLI",
 		species = "Escherichia coli (rod bacillus)",
 		hp = 50,
-		speed = 8.2,
-		organDamage = 16,
-		playerDamage = 10,
+		speed = 8.6,
+		organDamage = 14,
+		playerDamage = 9,
 		attackCooldown = 1.0,
+		sizeScale = 2.2,
 		color = { 0.54, 0.24, 0.68 },
 	},
 	Staphylococcus = {
 		id = "Staphylococcus",
 		label = "STAPHYLOCOCCUS",
 		species = "Staphylococcus aureus (cocci cluster)",
-		hp = 72,
-		speed = 6.2,
-		organDamage = 22,
-		playerDamage = 14,
+		hp = 76,
+		speed = 6.6,
+		organDamage = 20,
+		playerDamage = 13,
 		attackCooldown = 1.15,
+		sizeScale = 2.35,
 		color = { 0.88, 0.70, 0.18 },
 	},
 	Streptococcus = {
@@ -72,21 +75,23 @@ WaveState.ENEMIES = {
 		label = "STREPTOCOCCUS",
 		species = "Streptococcus pneumoniae (diplococci)",
 		hp = 46,
-		speed = 9.0,
-		organDamage = 15,
-		playerDamage = 11,
+		speed = 9.4,
+		organDamage = 13,
+		playerDamage = 10,
 		attackCooldown = 0.95,
+		sizeScale = 2.2,
 		color = { 0.36, 0.68, 0.86 },
 	},
 	Tuberculosis = {
 		id = "Tuberculosis",
 		label = "TUBERCULOSIS",
 		species = "Mycobacterium tuberculosis (waxy rod)",
-		hp = 96,
-		speed = 5.4,
-		organDamage = 26,
-		playerDamage = 15,
-		attackCooldown = 1.3,
+		hp = 98,
+		speed = 5.8,
+		organDamage = 24,
+		playerDamage = 14,
+		attackCooldown = 1.25,
+		sizeScale = 2.3,
 		color = { 0.72, 0.84, 0.76 },
 	},
 	Salmonella = {
@@ -94,21 +99,23 @@ WaveState.ENEMIES = {
 		label = "SALMONELLA",
 		species = "Salmonella enterica (fast rod)",
 		hp = 48,
-		speed = 10.2,
-		organDamage = 17,
-		playerDamage = 12,
+		speed = 10.6,
+		organDamage = 15,
+		playerDamage = 11,
 		attackCooldown = 0.9,
+		sizeScale = 2.2,
 		color = { 0.88, 0.42, 0.24 },
 	},
 	Klebsiella = {
 		id = "Klebsiella",
 		label = "KLEBSIELLA",
 		species = "Klebsiella pneumoniae (encapsulated rod)",
-		hp = 88,
-		speed = 6.4,
-		organDamage = 24,
-		playerDamage = 15,
-		attackCooldown = 1.2,
+		hp = 90,
+		speed = 6.8,
+		organDamage = 22,
+		playerDamage = 14,
+		attackCooldown = 1.15,
+		sizeScale = 2.35,
 		color = { 0.62, 0.76, 0.32 },
 	},
 } :: { [string]: EnemyDef }
@@ -118,18 +125,18 @@ local function buildWavesForStage(stageId: string): { WaveDef }
 	local e1 = st.enemies[1]
 	local e2 = st.enemies[2]
 	return {
-		{ spawns = { { enemyId = e1, count = 5 } }, spawnInterval = 1.7 },
+		{ spawns = { { enemyId = e1, count = 10 } }, spawnInterval = 0.85 },
 		{
-			spawns = { { enemyId = e1, count = 4 }, { enemyId = e2, count = 4 } },
-			spawnInterval = 1.35,
+			spawns = { { enemyId = e1, count = 9 }, { enemyId = e2, count = 9 } },
+			spawnInterval = 0.62,
 		},
 		{
-			spawns = { { enemyId = e1, count = 6 }, { enemyId = e2, count = 6 } },
-			spawnInterval = 1.05,
+			spawns = { { enemyId = e1, count = 13 }, { enemyId = e2, count = 13 } },
+			spawnInterval = 0.48,
 		},
 		{
-			spawns = { { enemyId = e1, count = 8 }, { enemyId = e2, count = 8 } },
-			spawnInterval = 0.85,
+			spawns = { { enemyId = e1, count = 18 }, { enemyId = e2, count = 18 } },
+			spawnInterval = 0.36,
 		},
 	}
 end
