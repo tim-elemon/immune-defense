@@ -1,0 +1,13 @@
+# Untextured Staphylococcus aureus (golden grape-like cocci cluster, Z-up, meters).
+
+def coccus(r, x, y, z) = sphere(r, segs=16, rings=10) | move(x, y, z)
+
+cluster = coccus(0.30, 0.0, 0.0, 0.55)
+  | add(coccus(0.28, 0.34, 0.14, 0.52))
+  | add(coccus(0.27, -0.32, 0.18, 0.50))
+  | add(coccus(0.27, 0.14, -0.34, 0.48))
+  | add(coccus(0.26, -0.22, -0.28, 0.58))
+  | add(coccus(0.26, 0.06, 0.12, 0.90))
+  | add(coccus(0.24, -0.18, -0.02, 0.22))
+  | add(coccus(0.24, 0.26, -0.12, 0.80))
+  | mat("staph_golden", color=(0.88, 0.72, 0.20), metallic=0.0, roughness=0.52)

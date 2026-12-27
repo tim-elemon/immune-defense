@@ -5,6 +5,7 @@ export type Phase = "Hub" | "Waiting" | "Wave" | "Adaptation" | "Victory" | "Def
 export type EnemyDef = {
 	id: string,
 	label: string,
+	species: string,
 	hp: number,
 	speed: number,
 	organDamage: number,
@@ -36,47 +37,51 @@ local WaveState = {}
 
 WaveState.ADAPTATION_DURATION = 25
 WaveState.ADAPTATION_EVERY_WAVES = 2
-WaveState.ORGAN_MAX_HP = 200
+WaveState.ORGAN_NAME = "HEART (MYOCARDIUM)"
+WaveState.ORGAN_MAX_HP = 220
 
+-- Scientifically accurate bacterial species causing systemic heart/tissue infection.
 WaveState.ENEMIES = {
-	Bacterium = {
-		id = "Bacterium",
-		label = "BACTERIUM",
-		hp = 60,
-		speed = 10,
-		organDamage = 18,
-		playerDamage = 12,
+	EColi = {
+		id = "EColi",
+		label = "E. COLI",
+		species = "Escherichia coli (rod bacillus)",
+		hp = 50,
+		speed = 8.2,
+		organDamage = 16,
+		playerDamage = 10,
 		attackCooldown = 1.0,
-		color = { 0.56, 0.22, 0.72 },
+		color = { 0.54, 0.24, 0.68 },
 	},
-	Spore = {
-		id = "Spore",
-		label = "SPORE",
-		hp = 30,
-		speed = 16,
-		organDamage = 10,
-		playerDamage = 7,
-		attackCooldown = 0.85,
-		color = { 0.85, 0.76, 0.18 },
+	Staphylococcus = {
+		id = "Staphylococcus",
+		label = "STAPHYLOCOCCUS",
+		species = "Staphylococcus aureus (cocci cluster)",
+		hp = 72,
+		speed = 6.2,
+		organDamage = 22,
+		playerDamage = 14,
+		attackCooldown = 1.15,
+		color = { 0.88, 0.70, 0.18 },
 	},
 } :: { [string]: EnemyDef }
 
 WaveState.WAVES = {
 	{
-		spawns = { { enemyId = "Bacterium", count = 5 } },
-		spawnInterval = 1.5,
+		spawns = { { enemyId = "EColi", count = 5 } },
+		spawnInterval = 1.7,
 	},
 	{
-		spawns = { { enemyId = "Bacterium", count = 4 }, { enemyId = "Spore", count = 6 } },
-		spawnInterval = 1.1,
+		spawns = { { enemyId = "EColi", count = 4 }, { enemyId = "Staphylococcus", count = 4 } },
+		spawnInterval = 1.35,
 	},
 	{
-		spawns = { { enemyId = "Bacterium", count = 6 }, { enemyId = "Spore", count = 10 } },
+		spawns = { { enemyId = "EColi", count = 6 }, { enemyId = "Staphylococcus", count = 6 } },
+		spawnInterval = 1.05,
+	},
+	{
+		spawns = { { enemyId = "EColi", count = 8 }, { enemyId = "Staphylococcus", count = 8 } },
 		spawnInterval = 0.85,
-	},
-	{
-		spawns = { { enemyId = "Bacterium", count = 8 }, { enemyId = "Spore", count = 12 } },
-		spawnInterval = 0.7,
 	},
 } :: { WaveDef }
 

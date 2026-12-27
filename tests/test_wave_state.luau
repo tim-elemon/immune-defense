@@ -16,6 +16,8 @@ assert(WaveState.scaleCount(4, 9) == 10)
 
 local st = WaveState.new(2)
 assert(st.phase == "Hub" and st.totalWaves == 4)
+assert(WaveState.ENEMIES.Spore == nil, "Spore must be removed")
+assert(WaveState.ENEMIES.EColi and WaveState.ENEMIES.Staphylococcus, "missing accurate species")
 local players = { 101, 202 }
 
 -- Wave 1 clear -> Waiting (adaptation only every 2 waves).

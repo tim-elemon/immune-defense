@@ -1,5 +1,6 @@
 --!strict
 
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -40,7 +41,7 @@ type PuddleEntity = {
 	expiresAt: number,
 }
 
-type TracerEntity = {
+type FxEntity = {
 	part: BasePart,
 	expiresAt: number,
 }
@@ -60,15 +61,16 @@ type PlayerData = {
 local playerData: { [Player]: PlayerData } = {}
 local enemies: { EnemyEntity } = {}
 local puddles: { PuddleEntity } = {}
-local tracers: { TracerEntity } = {}
+local fxParts: { FxEntity } = {}
 local state = WaveState.new(1)
 local spawnCooldown = 0
 local betweenWaveTimer = 0
 local BETWEEN_WAVE_DELAY = 3.0
-local ORGAN_POS = Vector3.new(0, 3.5, 0)
+local ORGAN_POS = Vector3.new(0, 3.8, 0)
 local ORGAN_RADIUS = 6.5
-local SPAWN_MIN_R = 62
-local SPAWN_MAX_R = 86
+local ARENA_RADIUS = 100
+local SPAWN_MIN_R = 58
+local SPAWN_MAX_R = 82
 local ARENA_SPAWN_POS = Vector3.new(0, 4, 24)
 local HUB_SPAWN_POS = Vector3.new(0, 4, 260)
 
@@ -78,7 +80,7 @@ end
 
 local function makeLabel(parent: BasePart, text: string, offsetY: number, width: number?): TextLabel
 	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(width or 150, 28)
+	gui.Size = UDim2.fromOffset(width or 170, 28)
 	gui.StudsOffset = Vector3.new(0, offsetY, 0)
 	gui.AlwaysOnTop = true
 	gui.Parent = parent
@@ -86,7 +88,7 @@ local function makeLabel(parent: BasePart, text: string, offsetY: number, width:
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.fromScale(1, 1)
 	label.BackgroundTransparency = 0.35
-	label.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+	label.BackgroundColor3 = Color3.fromRGB(20, 12, 16)
 	label.TextColor3 = Color3.new(1, 1, 1)
 	label.TextScaled = true
 	label.Font = Enum.Font.GothamBold
@@ -95,7 +97,7 @@ local function makeLabel(parent: BasePart, text: string, offsetY: number, width:
 	return label
 end
 
--- Untextured open bio-arena (no lanes) + separate class Hub platform.
+-- Enclosed "Pathogenic"-inspired organic chamber (zero sky visible) + enclosed Hub.
 local function buildWorld(): BasePart
 	local old = Workspace:FindFirstChild("ImmuneArena")
 	if old then
@@ -111,6 +113,16 @@ local function buildWorld(): BasePart
 		baseplate.Transparency = 1
 		baseplate.CanCollide = false
 	end
+
+	-- Atmospheric deep-tissue Lighting so the interior feels organic and claustrophobic.
+	Lighting.ClockTime = 0
+	Lighting.Brightness = 1.6
+	Lighting.Ambient = Color3.fromRGB(72, 34, 44)
+	Lighting.OutdoorAmbient = Color3.fromRGB(48, 20, 28)
+	Lighting.FogColor = Color3.fromRGB(44, 14, 24)
+	Lighting.FogStart = 40
+	Lighting.FogEnd = 165
+
 	local arena = Instance.new("Folder")
 	arena.Name = "ImmuneArena"
 	arena.Parent = Workspace
@@ -118,63 +130,125 @@ local function buildWorld(): BasePart
 	local floor = Instance.new("Part")
 	floor.Name = "ArenaFloor"
 	floor.Shape = Enum.PartType.Cylinder
-	floor.Size = Vector3.new(2, 200, 200)
+	floor.Size = Vector3.new(2, ARENA_RADIUS * 2, ARENA_RADIUS * 2)
 	floor.CFrame = CFrame.new(0, -1, 0) * CFrame.Angles(0, 0, math.rad(90))
 	floor.Anchored = true
-	floor.Color = Color3.fromRGB(48, 34, 42)
+	floor.Color = Color3.fromRGB(64, 24, 34)
 	floor.Material = Enum.Material.SmoothPlastic
 	floor.Parent = arena
+
+	-- Enclosed curved tissue walls & rib arches (16 segments, zero sky gaps).
+	local segs = 16
+	local wallWidth = (2 * math.pi * ARENA_RADIUS / segs) + 8
+	for i = 0, segs - 1 do
+		local theta = (i / segs) * math.pi * 2
+		local x = math.cos(theta) * (ARENA_RADIUS - 2)
+		local z = math.sin(theta) * (ARENA_RADIUS - 2)
+		local wall = Instance.new("Part")
+		wall.Name = `MembraneWall_{i}`
+		wall.Size = Vector3.new(wallWidth, 56, 8)
+		wall.CFrame = CFrame.lookAt(Vector3.new(x, 26, z), Vector3.new(0, 26, 0))
+		wall.Anchored = true
+		wall.Color = if i % 2 == 0 then Color3.fromRGB(82, 26, 38) else Color3.fromRGB(68, 22, 34)
+		wall.Material = Enum.Material.SmoothPlastic
+		wall.Parent = arena
+
+		local rib = Instance.new("Part")
+		rib.Name = `TissueRib_{i}`
+		rib.Size = Vector3.new(5, 62, 12)
+		rib.CFrame = CFrame.lookAt(Vector3.new(x * 0.92, 28, z * 0.92), Vector3.new(0, 28, 0))
+			* CFrame.Angles(math.rad(-14), 0, 0)
+		rib.Anchored = true
+		rib.Color = Color3.fromRGB(112, 38, 52)
+		rib.Material = Enum.Material.SmoothPlastic
+		rib.Parent = arena
+	end
+
+	-- Solid overhead ceiling cap closing off the sky completely.
+	local ceiling = Instance.new("Part")
+	ceiling.Name = "ChamberCeiling"
+	ceiling.Shape = Enum.PartType.Cylinder
+	ceiling.Size = Vector3.new(4, (ARENA_RADIUS + 14) * 2, (ARENA_RADIUS + 14) * 2)
+	ceiling.CFrame = CFrame.new(0, 52, 0) * CFrame.Angles(0, 0, math.rad(90))
+	ceiling.Anchored = true
+	ceiling.Color = Color3.fromRGB(48, 16, 26)
+	ceiling.Material = Enum.Material.SmoothPlastic
+	ceiling.Parent = arena
+
+	-- Soft tissue-chamber illumination from above the Heart.
+	local heartLight = Instance.new("PointLight")
+	heartLight.Color = Color3.fromRGB(255, 165, 175)
+	heartLight.Brightness = 3.2
+	heartLight.Range = 95
 
 	local pedestal = Instance.new("Part")
 	pedestal.Name = "OrganPedestal"
 	pedestal.Shape = Enum.PartType.Cylinder
-	pedestal.Size = Vector3.new(2, 11, 11)
+	pedestal.Size = Vector3.new(2, 12, 12)
 	pedestal.CFrame = CFrame.new(0, 1, 0) * CFrame.Angles(0, 0, math.rad(90))
 	pedestal.Anchored = true
-	pedestal.Color = Color3.fromRGB(140, 62, 82)
+	pedestal.Color = Color3.fromRGB(132, 48, 66)
 	pedestal.Material = Enum.Material.SmoothPlastic
 	pedestal.Parent = arena
 
 	local organ = Instance.new("Part")
 	organ.Name = "OrganCore"
 	organ.Shape = Enum.PartType.Ball
-	organ.Size = Vector3.new(6, 7, 5.5)
+	organ.Size = Vector3.new(6.4, 7.6, 5.8)
 	organ.Position = ORGAN_POS
 	organ.Anchored = true
-	organ.Color = Color3.fromRGB(220, 66, 92)
+	organ.Color = Color3.fromRGB(218, 56, 82)
 	organ.Material = Enum.Material.SmoothPlastic
 	organ.Parent = arena
-	makeLabel(organ, "ORGAN", 5.2)
+	heartLight.Parent = organ
+	makeLabel(organ, WaveState.ORGAN_NAME, 5.4, 210)
 
-	-- Class-selection Hub room separated from the arena.
+	-- Enclosed Hub room separated from the arena.
+	local hubCenter = Vector3.new(0, 0, HUB_SPAWN_POS.Z)
 	local hubFloor = Instance.new("Part")
 	hubFloor.Name = "HubFloor"
 	hubFloor.Size = Vector3.new(64, 2, 48)
-	hubFloor.Position = Vector3.new(0, -1, HUB_SPAWN_POS.Z)
+	hubFloor.Position = hubCenter + Vector3.new(0, -1, 0)
 	hubFloor.Anchored = true
 	hubFloor.Color = Color3.fromRGB(36, 42, 54)
 	hubFloor.Material = Enum.Material.SmoothPlastic
 	hubFloor.Parent = arena
 
+	local hubCeil = hubFloor:Clone()
+	hubCeil.Name = "HubCeiling"
+	hubCeil.Position = hubCenter + Vector3.new(0, 22, 0)
+	hubCeil.Color = Color3.fromRGB(26, 30, 40)
+	hubCeil.Parent = arena
+
+	local function hubWall(name: string, size: Vector3, offset: Vector3)
+		local w = Instance.new("Part")
+		w.Name = name
+		w.Size = size
+		w.Position = hubCenter + offset
+		w.Anchored = true
+		w.Color = Color3.fromRGB(44, 52, 66)
+		w.Material = Enum.Material.SmoothPlastic
+		w.Parent = arena
+		return w
+	end
+	hubWall("HubWallN", Vector3.new(64, 24, 2), Vector3.new(0, 11, -24))
+	hubWall("HubWallS", Vector3.new(64, 24, 2), Vector3.new(0, 11, 24))
+	hubWall("HubWallE", Vector3.new(2, 24, 48), Vector3.new(32, 11, 0))
+	hubWall("HubWallW", Vector3.new(2, 24, 48), Vector3.new(-32, 11, 0))
+
 	local hubSpawn = Instance.new("SpawnLocation")
 	hubSpawn.Name = "HubSpawn"
 	hubSpawn.Size = Vector3.new(12, 1, 12)
-	hubSpawn.Position = Vector3.new(0, 0.5, HUB_SPAWN_POS.Z)
+	hubSpawn.Position = hubCenter + Vector3.new(0, 0.5, 0)
 	hubSpawn.Anchored = true
 	hubSpawn.Neutral = true
-	hubSpawn.Color = Color3.fromRGB(110, 130, 160)
+	hubSpawn.Color = Color3.fromRGB(96, 118, 146)
 	hubSpawn.Parent = arena
-	makeLabel(hubSpawn, "CLASS HUB", 4)
-
-	local backSign = Instance.new("Part")
-	backSign.Name = "HubBanner"
-	backSign.Size = Vector3.new(26, 6, 1)
-	backSign.Position = Vector3.new(0, 6, HUB_SPAWN_POS.Z - 20)
-	backSign.Anchored = true
-	backSign.Color = Color3.fromRGB(58, 70, 92)
-	backSign.Material = Enum.Material.SmoothPlastic
-	backSign.Parent = arena
-	makeLabel(backSign, "IMMUNE DEFENSE — SELECT CLASS", 0, 260)
+	local hubLight = Instance.new("PointLight")
+	hubLight.Color = Color3.fromRGB(190, 215, 255)
+	hubLight.Brightness = 2.4
+	hubLight.Range = 60
+	hubLight.Parent = hubSpawn
 
 	return organ
 end
@@ -190,16 +264,17 @@ local function clearEntities()
 		p.part:Destroy()
 	end
 	table.clear(puddles)
-	for _, t in tracers do
+	for _, t in fxParts do
 		t.part:Destroy()
 	end
-	table.clear(tracers)
+	table.clear(fxParts)
 end
 
 local function syncAttributes()
 	Workspace:SetAttribute("Phase", state.phase)
 	Workspace:SetAttribute("WaveIndex", state.waveIndex)
 	Workspace:SetAttribute("TotalWaves", state.totalWaves)
+	Workspace:SetAttribute("OrganName", WaveState.ORGAN_NAME)
 	Workspace:SetAttribute("OrganHp", math.floor(state.organHp))
 	Workspace:SetAttribute("OrganMaxHp", state.organMaxHp)
 	Workspace:SetAttribute("ActiveEnemies", state.activeEnemies)
@@ -277,7 +352,7 @@ end
 local function offerAdaptationsToAll()
 	for _, player in getConnectedPlayers() do
 		local data = playerData[player]
-		local picks = Adaptations.pickThree(data.owned)
+		local picks = Adaptations.pickThree(data.owned, nil, data.classId)
 		data.offered = {}
 		data.offeredList = {}
 		for _, item in picks do
@@ -317,7 +392,23 @@ local function spawnTracer(a: Vector3, b: Vector3, color: Color3)
 	part.Size = Vector3.new(0.14, 0.14, dist)
 	part.CFrame = CFrame.lookAt((a + b) / 2, b)
 	part.Parent = Workspace
-	table.insert(tracers, { part = part, expiresAt = time() + 0.06 })
+	table.insert(fxParts, { part = part, expiresAt = time() + 0.06 })
+end
+
+local function spawnBlastFx(center: Vector3, radius: number, color: Color3)
+	local part = Instance.new("Part")
+	part.Name = "BlastFx"
+	part.Shape = Enum.PartType.Ball
+	part.Size = Vector3.new(radius * 2, radius * 2, radius * 2)
+	part.Position = center
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.Material = Enum.Material.Neon
+	part.Color = color
+	part.Transparency = 0.55
+	part.Parent = Workspace
+	table.insert(fxParts, { part = part, expiresAt = time() + 0.16 })
 end
 
 local function destroyEnemyAt(index: number)
@@ -353,20 +444,20 @@ local function spawnEnemy(enemyId: string)
 	body.Color = color3FromRgb(def.color)
 	local weakOffset: Vector3
 	local weakSize: Vector3
-	if def.id == "Bacterium" then
-		body.Size = Vector3.new(2.4, 2.4, 4.4)
+	if def.id == "EColi" then
+		body.Size = Vector3.new(2.2, 2.2, 4.4)
 		weakOffset = Vector3.new(0, 0.25, -2.1)
-		weakSize = Vector3.new(1.5, 1.5, 1.5)
+		weakSize = Vector3.new(1.45, 1.45, 1.45)
 	else
+		-- Staphylococcus aureus cluster silhouette placeholder.
 		body.Shape = Enum.PartType.Ball
-		body.Size = Vector3.new(2.4, 2.4, 2.4)
-		weakOffset = Vector3.new(0, 1.15, 0)
-		weakSize = Vector3.new(1.25, 1.25, 1.25)
+		body.Size = Vector3.new(3.2, 3.2, 3.2)
+		weakOffset = Vector3.new(0, 1.45, 0)
+		weakSize = Vector3.new(1.4, 1.4, 1.4)
 	end
 	body.CFrame = CFrame.lookAt(spawnPos, Vector3.new(ORGAN_POS.X, spawnPos.Y, ORGAN_POS.Z))
 	body.Parent = model
 
-	-- High-contrast weakpoint core rewards precision aiming (2x damage + audio ping).
 	local weakpoint = Instance.new("Part")
 	weakpoint.Name = "Weakpoint"
 	weakpoint.Shape = Enum.PartType.Ball
@@ -385,7 +476,7 @@ local function spawnEnemy(enemyId: string)
 	model:SetAttribute("IsEnemy", true)
 	model.Parent = Workspace
 
-	local label = makeLabel(body, `{def.label} ({def.hp})`, 2.8)
+	local label = makeLabel(body, `{def.label} ({def.hp})`, 3.1, 180)
 	table.insert(enemies, {
 		model = model,
 		primary = body,
@@ -436,6 +527,37 @@ local function findEnemyIndexByModel(model: Instance): number?
 	return nil
 end
 
+local function applyAreaBlast(
+	center: Vector3,
+	radius: number,
+	damage: number,
+	color: Color3,
+	owner: Player,
+	mode: Classes.AmmoMode,
+	now: number
+)
+	spawnBlastFx(center, radius, color)
+	for i = #enemies, 1, -1 do
+		local enemy = enemies[i]
+		if (enemy.primary.Position - center).Magnitude <= radius then
+			enemy.hp = math.max(0, enemy.hp - damage)
+			local def = WaveState.ENEMIES[enemy.enemyId]
+			enemy.label.Text = `{def.label} ({math.ceil(enemy.hp)})`
+			if enemy.hp <= 0 then
+				destroyEnemyAt(i)
+				local data = playerData[owner]
+				local cDef = data and Classes.getClass(data.classId)
+				if cDef and cDef.killHeal > 0 and owner.Character then
+					local hum = owner.Character:FindFirstChildOfClass("Humanoid")
+					if hum then
+						hum.Health = math.min(hum.MaxHealth, hum.Health + cDef.killHeal)
+					end
+				end
+			end
+		end
+	end
+end
+
 local function applyEnemyDamage(
 	index: number,
 	hit: CombatMath.HitResult,
@@ -467,21 +589,49 @@ local function applyEnemyDamage(
 		local pos = enemy.primary.Position
 		destroyEnemyAt(index)
 		local data = playerData[owner]
-		if data and not isChain and mode.id == "Phagocyte" and data.owned.phagocytic_chain then
-			local spawned = 0
-			for ci = #enemies, 1, -1 do
-				local other = enemies[ci]
-				if (other.primary.Position - pos).Magnitude <= 28 then
-					spawnTracer(pos, other.primary.Position, color3FromRgb(mode.color))
-					local cHit = CombatMath.resolveHit(mode, data.owned, {
-						kind = "enemy",
-						slowed = other.slowUntil > now,
-					})
-					cHit.damage = math.floor(cHit.damage * 0.65)
-					applyEnemyDamage(ci, cHit, owner, mode, true, now)
-					spawned += 1
-					if spawned >= CombatMath.CHAIN_COUNT then
-						break
+		if data then
+			-- Neutrophil lifespan reward: killing restores HP.
+			local cDef = Classes.getClass(data.classId)
+			if cDef and cDef.killHeal > 0 and owner.Character then
+				local hum = owner.Character:FindFirstChildOfClass("Humanoid")
+				if hum then
+					hum.Health = math.min(hum.MaxHealth, hum.Health + cDef.killHeal)
+				end
+			end
+			if data.owned.rapid_phagocytosis then
+				data.magAmmo[data.ammoMode] = math.min(
+					mode.magSize,
+					(data.magAmmo[data.ammoMode] or 0) + CombatMath.AMMO_REFUND
+				)
+				syncPlayerAmmo(owner, data)
+			end
+			if not isChain and hit.weakpoint and data.owned.oxidative_burst then
+				applyAreaBlast(
+					pos,
+					CombatMath.OXIDATIVE_RADIUS,
+					CombatMath.OXIDATIVE_DAMAGE,
+					Color3.fromRGB(255, 190, 64),
+					owner,
+					mode,
+					now
+				)
+			end
+			if not isChain and mode.id == "Phagocyte" and data.owned.phagocytic_chain then
+				local spawned = 0
+				for ci = #enemies, 1, -1 do
+					local other = enemies[ci]
+					if (other.primary.Position - pos).Magnitude <= 28 then
+						spawnTracer(pos, other.primary.Position, color3FromRgb(mode.color))
+						local cHit = CombatMath.resolveHit(mode, data.owned, {
+							kind = "enemy",
+							slowed = other.slowUntil > now,
+						})
+						cHit.damage = math.floor(cHit.damage * 0.65)
+						applyEnemyDamage(ci, cHit, owner, mode, true, now)
+						spawned += 1
+						if spawned >= CombatMath.CHAIN_COUNT then
+							break
+						end
 					end
 				end
 			end
@@ -530,6 +680,44 @@ local function beginReload(player: Player, data: PlayerData)
 	end
 	data.reloadingUntil = now + mode.reloadTime
 	syncPlayerAmmo(player, data)
+
+	-- Neutrophil Degranulation adaptation: reloading blasts toxic granules around you.
+	if data.owned.degranulation and player.Character then
+		local root = player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if root then
+			applyAreaBlast(
+				root.Position,
+				CombatMath.DEGRANULATION_RADIUS,
+				CombatMath.DEGRANULATION_DAMAGE,
+				Color3.fromRGB(255, 130, 64),
+				player,
+				mode,
+				now
+			)
+		end
+	end
+end
+
+local function bindCharacter(player: Player, char: Model)
+	local hum = char:WaitForChild("Humanoid") :: Humanoid
+	hum.Died:Connect(function()
+		local data = playerData[player]
+		local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if data and root and data.owned.apoptosis_bomb then
+			local mode = Classes.getMode(data.classId, data.ammoMode)
+			if mode then
+				applyAreaBlast(
+					root.Position,
+					CombatMath.APOPTOSIS_RADIUS,
+					CombatMath.APOPTOSIS_DAMAGE,
+					Color3.fromRGB(255, 84, 64),
+					player,
+					mode,
+					time()
+				)
+			end
+		end
+	end)
 end
 
 local function onPlayerReady(player: Player)
@@ -551,6 +739,18 @@ local function onPlayerReady(player: Player)
 	player:SetAttribute("ClassId", data.classId)
 	syncPlayerAmmo(player, data)
 	updateOwnedAttribute(player, data)
+
+	player.CharacterAdded:Connect(function(char)
+		bindCharacter(player, char)
+		if state.phase == "Wave" or state.phase == "Waiting" then
+			task.defer(function()
+				char:PivotTo(CFrame.new(ARENA_SPAWN_POS))
+			end)
+		end
+	end)
+	if player.Character then
+		bindCharacter(player, player.Character)
+	end
 end
 
 local function watchPlayer(player: Player)
@@ -657,7 +857,7 @@ remotes.Reload.OnServerEvent:Connect(function(player)
 	end
 end)
 
-remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
+remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir, isSprinting)
 	local data = playerData[player]
 	if not data or (state.phase ~= "Wave" and state.phase ~= "Waiting") then
 		return
@@ -691,7 +891,6 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		beginReload(player, data)
 	end
 
-	-- Crisp hitscan raycast (Modern Warfare responsiveness) + short neon tracer streak.
 	local unitDir = dir.Unit
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -699,15 +898,14 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	for _, p in puddles do
 		table.insert(exclude, p.part)
 	end
-	for _, t in tracers do
+	for _, t in fxParts do
 		table.insert(exclude, t.part)
 	end
 	rayParams.FilterDescendantsInstances = exclude
 
 	local result = Workspace:Raycast(origin, unitDir * mode.range, rayParams)
 	local endPos = if result then result.Position else origin + unitDir * mode.range
-	local muzzleOffset = origin + unitDir * 1.4
-	spawnTracer(muzzleOffset, endPos, color3FromRgb(mode.color))
+	spawnTracer(origin + unitDir * 1.4, endPos, color3FromRgb(mode.color))
 
 	if not result or not result.Instance then
 		return
@@ -753,6 +951,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 				kind = "enemy",
 				slowed = enemy.slowUntil > now,
 				weakpoint = isWeak,
+				sprinting = (isSprinting == true),
 			})
 			local killed = false
 			if hit.splashRadius > 0 then
@@ -763,6 +962,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 							kind = "enemy",
 							slowed = other.slowUntil > now,
 							weakpoint = (si == ei) and isWeak,
+							sprinting = (isSprinting == true),
 						})
 						if si ~= ei then
 							sHit.rootDuration = 0
@@ -810,7 +1010,6 @@ end)
 RunService.Heartbeat:Connect(function(dt)
 	local now = time()
 
-	-- Finish reloads when reload timer expires.
 	for player, data in playerData do
 		if data.reloadingUntil > 0 and now >= data.reloadingUntil then
 			local mode = Classes.getMode(data.classId, data.ammoMode)
@@ -820,13 +1019,23 @@ RunService.Heartbeat:Connect(function(dt)
 			data.reloadingUntil = 0
 			syncPlayerAmmo(player, data)
 		end
+
+		-- Neutrophil short-lifespan apoptosis drain during active waves.
+		if state.phase == "Wave" then
+			local cDef = Classes.getClass(data.classId)
+			if cDef and cDef.apoptosisDrain > 0 and player.Character then
+				local hum = player.Character:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 then
+					hum.Health = CombatMath.applyApoptosis(hum.Health, cDef.apoptosisDrain, dt)
+				end
+			end
+		end
 	end
 
-	-- Expire tracers & puddles.
-	for i = #tracers, 1, -1 do
-		if now >= tracers[i].expiresAt then
-			tracers[i].part:Destroy()
-			table.remove(tracers, i)
+	for i = #fxParts, 1, -1 do
+		if now >= fxParts[i].expiresAt then
+			fxParts[i].part:Destroy()
+			table.remove(fxParts, i)
 		end
 	end
 	for i = #puddles, 1, -1 do
@@ -867,11 +1076,9 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
-	-- Gather alive player positions for close-range aggro.
-	local squad = getConnectedPlayers()
 	local aliveCoords: { { x: number, z: number } } = {}
 	local alivePlayers: { Player } = {}
-	for _, p in squad do
+	for _, p in getConnectedPlayers() do
 		local char = p.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -881,7 +1088,6 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
-	-- Advance enemies directly toward Organ, or aggro nearest close-range player.
 	for i = #enemies, 1, -1 do
 		local enemy = enemies[i]
 		local ePos = enemy.primary.Position

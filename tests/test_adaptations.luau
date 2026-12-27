@@ -32,6 +32,13 @@ end
 -- Exhausted pool returns empty list cleanly.
 owned.overclocked_golgi = true
 owned.mucus_trap = true
-assert(#Adaptations.pickThree(owned) == 0, "expected 0 picks when pool exhausted")
+assert(#Adaptations.pickThree(owned) == 0, "expected 0 picks when Macrophage pool exhausted")
+
+-- Neutrophil returns its own adaptation pool.
+local nPicks = Adaptations.pickThree({}, seq({ 0.1, 0.5, 0.9 }), "Neutrophil")
+assert(#nPicks == 3, "expected 3 Neutrophil picks")
+for _, a in nPicks do
+	assert(a.classId == "Neutrophil", "expected Neutrophil adaptation, got " .. a.classId)
+end
 
 print("test_adaptations ok")

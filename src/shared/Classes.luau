@@ -24,6 +24,8 @@ export type ClassDef = {
 	displayName: string,
 	summary: string,
 	unlocked: boolean,
+	apoptosisDrain: number,
+	killHeal: number,
 	modeOrder: { string },
 	modes: { [string]: AmmoMode },
 }
@@ -33,8 +35,10 @@ local Classes = {}
 Classes.MACROPHAGE = {
 	id = "Macrophage",
 	displayName = "MACROPHAGE",
-	summary = "Versatile rifle. Cycles Damage, CC, and Repair ammo.",
+	summary = "Versatile rifle. Cycles Damage, CC, and Ally Heal ammo.",
 	unlocked = true,
+	apoptosisDrain = 0,
+	killHeal = 0,
 	modeOrder = { "Phagocyte", "Cytokine", "Repair" },
 	modes = {
 		Phagocyte = {
@@ -94,22 +98,64 @@ Classes.MACROPHAGE = {
 	},
 } :: ClassDef
 
--- Roster shown in the Hub (locked slots are placeholders for future milestones).
+Classes.NEUTROPHIL = {
+	id = "Neutrophil",
+	displayName = "NEUTROPHIL",
+	summary = "Short-lived aggressor. Health drains; kills heal you. Rapid fire + NET snare.",
+	unlocked = true,
+	apoptosisDrain = 1.5,
+	killHeal = 12,
+	modeOrder = { "Burst", "NET" },
+	modes = {
+		Burst = {
+			id = "Burst",
+			label = "OXIDATIVE SMG",
+			role = "Aggression",
+			color = { 1.0, 0.68, 0.22 },
+			fireCooldown = 0.075,
+			magSize = 32,
+			reloadTime = 1.0,
+			range = 180,
+			damage = 14,
+			heal = 0,
+			slowDuration = 0,
+			slowFactor = 1,
+			splashRadius = 0,
+			recoilPitch = 0.015,
+			recoilKick = 0.11,
+			adsFov = 58,
+		},
+		NET = {
+			id = "NET",
+			label = "NETOSIS TRAP",
+			role = "Snare",
+			color = { 0.92, 0.92, 0.72 },
+			fireCooldown = 0.55,
+			magSize = 6,
+			reloadTime = 1.35,
+			range = 140,
+			damage = 12,
+			heal = 0,
+			slowDuration = 3.5,
+			slowFactor = 0.35,
+			splashRadius = 11,
+			recoilPitch = 0.026,
+			recoilKick = 0.24,
+			adsFov = 60,
+		},
+	},
+} :: ClassDef
+
 Classes.ROSTER = {
 	Classes.MACROPHAGE,
-	{
-		id = "Neutrophil",
-		displayName = "NEUTROPHIL",
-		summary = "Coming soon — aggressive SMG / burst frontline.",
-		unlocked = false,
-		modeOrder = {},
-		modes = {},
-	},
+	Classes.NEUTROPHIL,
 	{
 		id = "BCell",
 		displayName = "B-CELL",
 		summary = "Coming soon — precision antibody marksman.",
 		unlocked = false,
+		apoptosisDrain = 0,
+		killHeal = 0,
 		modeOrder = {},
 		modes = {},
 	},
