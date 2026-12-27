@@ -13,6 +13,15 @@ local Stages = require(Shared:WaitForChild("Stages"))
 export type CoverObstacle = {
 	pos: Vector3,
 	radius: number,
+	topY: number,
+}
+
+export type BreathingPart = {
+	part: BasePart,
+	basePos: Vector3,
+	phase: number,
+	amp: number,
+	freq: number,
 }
 
 export type SpawnPoint = {
@@ -33,6 +42,7 @@ export type BuildCallbacks = {
 export type BuiltWorld = {
 	organPart: BasePart,
 	obstacles: { CoverObstacle },
+	breathingParts: { BreathingPart },
 	spawnPoints: { SpawnPoint },
 	wallHeight: number,
 	hubCenter: Vector3,
@@ -133,6 +143,8 @@ local function makeCylinder(
 	return p
 end
 
+-- Smooth physical collision sphere (native PartType.Ball) when collidable so players and
+-- enemies NEVER snag on invisible SpecialMesh box corners.
 local function makeBlob(
 	parent: Instance,
 	name: string,
@@ -143,17 +155,49 @@ local function makeBlob(
 	fallback: Enum.Material?,
 	canCollide: boolean?
 ): Part
+	local collide = if canCollide ~= nil then canCollide else true
 	local p = Instance.new("Part")
 	p.Name = name
-	p.Size = size
 	p.CFrame = cf
 	p.Anchored = true
-	p.CanCollide = if canCollide ~= nil then canCollide else true
+	p.CanCollide = collide
 	p.Color = color
 	applyBioMaterial(p, variantName, fallback or Enum.Material.SmoothPlastic)
-	local m = Instance.new("SpecialMesh")
-	m.MeshType = Enum.MeshType.Sphere
-	m.Parent = p
+	if collide then
+		p.Shape = Enum.PartType.Ball
+		p.Size = size
+	else
+		p.Size = size
+		local m = Instance.new("SpecialMesh")
+		m.MeshType = Enum.MeshType.Sphere
+		m.Parent = p
+	end
+	p.Parent = parent
+	return p
+end
+
+-- True smooth native sphere sunk cleanly so only its gentle upper dome emerges as walkable terrain.
+local function makeHillDome(
+	parent: Instance,
+	name: string,
+	x: number,
+	surfY: number,
+	z: number,
+	radius: number,
+	color: Color3,
+	variantName: string,
+	fallback: Enum.Material?
+): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Shape = Enum.PartType.Ball
+	local d = radius * 2
+	p.Size = Vector3.new(d, d, d)
+	p.Position = Vector3.new(x, surfY - radius, z)
+	p.Anchored = true
+	p.CanCollide = true
+	p.Color = color
+	applyBioMaterial(p, variantName, fallback or Enum.Material.Slate)
 	p.Parent = parent
 	return p
 end
@@ -329,6 +373,8 @@ local function populateProceduralDetail(
 			false
 		)
 		t.CanQuery = false
+		t:SetAttribute("BioPulse", "sway")
+		t:SetAttribute("BioPhase", rng:NextNumber(0, math.pi * 2))
 		-- Tiny glistening lipid droplet tip echoing hud.png.
 		if i % 3 == 0 then
 			local tip = makeBlob(
@@ -365,6 +411,8 @@ local function populateProceduralDetail(
 		)
 		v.Transparency = 0.35
 		v.CanQuery = false
+		v:SetAttribute("BioPulse", "swell")
+		v:SetAttribute("BioPhase", rng:NextNumber(0, math.pi * 2))
 	end
 
 	-- Clustered cream-yellow lipid granule bumps scattered softly around the floor margin.
@@ -397,6 +445,16 @@ function ArenaBuilder.getFloorY(stageId: string, x: number, z: number): number
 		+ math.sin((x + z) * 0.022 + phase * 0.7) * 3.4
 	local crest = math.max(0, 1 - dist / 28) * 3.5
 	return bowl + swell + crest
+end
+
+-- Non-flat vaulted organic ceiling contour matching the dome ribs and hanging lobes.
+function ArenaBuilder.getCeilingY(stageId: string, x: number, z: number, wallHeight: number): number
+	local phase = if stageId == "lungs" then 0.9 elseif stageId == "liver" then 2.1 else 0.4
+	local dist = math.sqrt(x * x + z * z)
+	local vault = math.max(0, 1 - (dist / 220) ^ 2) * 24
+	local wave = math.sin(x * 0.028 + phase) * math.cos(z * 0.026 - phase) * 9.5
+		+ math.cos((x - z) * 0.019 + phase) * 6.0
+	return wallHeight - 10 + vault + wave
 end
 
 -- Recessed organic tunnel / cavern mouth (used in walls, floor burrows, and ceiling orifices).
@@ -488,6 +546,7 @@ local function buildOrganicChamber(
 	veinColor: Color3,
 	wallHeight: number,
 	obstacles: { CoverObstacle },
+	breathingParts: { BreathingPart },
 	spawnPoints: { SpawnPoint }
 )
 	-- Deep safety basin floor below the undulating slopes so players never see void.
@@ -496,26 +555,27 @@ local function buildOrganicChamber(
 		"FloorCore",
 		4,
 		540,
-		CFrame.new(0, -10, 0),
+		CFrame.new(0, -14, 0),
 		Color3.fromRGB(58, 44, 50),
 		floorMat,
 		Enum.Material.Slate,
 		true
 	)
 
-	-- Overlapping undulating ellipsoid hills, slopes, and organic bumps (zero flat planes).
+	-- True spherical collidable hills & slopes (PartType.Ball — zero box corners, buttery walking!).
 	local rngFloor =
 		Random.new(if stageId == "lungs" then 501 elseif stageId == "liver" then 607 else 409)
-	-- Smooth broad central crest for the Organ & player spawn.
-	makeBlob(
+	-- Broad gently domed central crest for the Organ & player spawn.
+	makeHillDome(
 		arena,
 		"FloorCenterCrest",
-		Vector3.new(112, 24, 112),
-		CFrame.new(0, -8.2, 0),
+		0,
+		ArenaBuilder.getFloorY(stageId, 0, 0),
+		0,
+		155,
 		floorColor,
 		floorMat,
-		Enum.Material.Slate,
-		true
+		Enum.Material.Slate
 	)
 	for ring = 1, 3 do
 		local count = if ring == 1 then 10 elseif ring == 2 then 14 else 16
@@ -526,44 +586,57 @@ local function buildOrganicChamber(
 				* (rFrac + rngFloor:NextNumber(-0.06, 0.06))
 			local x, z = math.cos(theta) * r, math.sin(theta) * r
 			local surfY = ArenaBuilder.getFloorY(stageId, x, z)
-			local sx = rngFloor:NextNumber(88, 138)
-			local sz = rngFloor:NextNumber(82, 130)
-			local sy = rngFloor:NextNumber(22, 34)
-			makeBlob(
+			local rad = rngFloor:NextNumber(88, 128)
+			local hill = makeHillDome(
 				arena,
 				`FloorHill_{ring}_{i}`,
-				Vector3.new(sx, sy, sz),
-				CFrame.new(x, surfY - sy * 0.5, z)
-					* CFrame.Angles(
-						rngFloor:NextNumber(-0.05, 0.05),
-						theta,
-						rngFloor:NextNumber(-0.05, 0.05)
-					),
+				x,
+				surfY,
+				z,
+				rad,
 				if (i + ring) % 2 == 0 then floorColor else ribColor,
 				floorMat,
-				Enum.Material.Slate,
-				true
+				Enum.Material.Slate
 			)
+			-- Give outer ring hills a very gentle slow breathing heave (organic terrain movement).
+			if ring == 2 and i % 3 == 0 then
+				table.insert(breathingParts, {
+					part = hill,
+					basePos = hill.Position,
+					phase = rngFloor:NextNumber(0, math.pi * 2),
+					amp = 1.65,
+					freq = 0.72,
+				})
+			end
 		end
 	end
-	-- Smaller organic floor bumps adding subtle vertical contour.
-	for i = 1, 18 do
+	-- Gentle low breathing floor cushions (shallow slope so players glide straight over without jumping).
+	for i = 1, 14 do
 		local a = rngFloor:NextNumber(0, math.pi * 2)
-		local r = stagePerimeterRadius(stageId, a) * rngFloor:NextNumber(0.24, 0.82)
+		local r = stagePerimeterRadius(stageId, a) * rngFloor:NextNumber(0.24, 0.80)
 		local x, z = math.cos(a) * r, math.sin(a) * r
 		local surfY = ArenaBuilder.getFloorY(stageId, x, z)
-		local w = rngFloor:NextNumber(28, 46)
-		local h = rngFloor:NextNumber(9, 16)
-		makeBlob(
+		local rad = rngFloor:NextNumber(34, 48)
+		local bump = makeHillDome(
 			arena,
 			`FloorBump_{i}`,
-			Vector3.new(w, h, w * rngFloor:NextNumber(0.75, 1.2)),
-			CFrame.new(x, surfY - h * 0.42, z) * CFrame.Angles(0, a, 0),
+			x,
+			surfY + 2.2,
+			z,
+			rad,
 			ribColor,
 			ribMat,
-			Enum.Material.Leather,
-			true
+			Enum.Material.Leather
 		)
+		if i % 2 == 0 then
+			table.insert(breathingParts, {
+				part = bump,
+				basePos = bump.Position,
+				phase = rngFloor:NextNumber(0, math.pi * 2),
+				amp = 1.35,
+				freq = 0.95,
+			})
+		end
 	end
 
 	local segs = 40
@@ -595,7 +668,7 @@ local function buildOrganicChamber(
 		if i % 2 == 0 then
 			local bx, bz = math.cos(theta) * (r - 12), math.sin(theta) * (r - 12)
 			local bs = 28 + (i % 5) * 6
-			makeBlob(
+			local wl = makeBlob(
 				arena,
 				`WallLobe_{i}`,
 				Vector3.new(bs * 1.2, bs * 0.9, bs * 1.1),
@@ -605,6 +678,8 @@ local function buildOrganicChamber(
 				Enum.Material.Leather,
 				false
 			)
+			wl:SetAttribute("BioPulse", "swell")
+			wl:SetAttribute("BioPhase", i * 0.63)
 		end
 
 		if i % 4 == 0 then
@@ -734,32 +809,68 @@ local function buildOrganicChamber(
 		0.24
 	)
 
+	-- Outer safety cap well above the sculpted vaulted cavern ceiling.
 	makeBlob(
 		arena,
 		"DomeCapCenter",
-		Vector3.new(540, 56, 540),
-		CFrame.new(0, wallHeight + 12, 0),
+		Vector3.new(560, 48, 560),
+		CFrame.new(0, wallHeight + 34, 0),
 		ceilColor,
 		wallMat,
 		Enum.Material.Slate,
 		false
 	)
-	for i = 0, 5 do
-		local a = (i / 6) * math.pi * 2 + 0.35
-		local rad = stagePerimeterRadius(stageId, a) * 0.58
-		makeBlob(
+	-- Undulating non-flat vaulted ceiling lobes, curved ribs, and organic stalactites.
+	local rngCeil =
+		Random.new(if stageId == "lungs" then 901 elseif stageId == "liver" then 919 else 887)
+	for i = 0, 17 do
+		local a = (i / 18) * math.pi * 2 + rngCeil:NextNumber(-0.14, 0.14)
+		local rFrac = if i % 3 == 0 then 0.28 elseif i % 3 == 1 then 0.56 else 0.78
+		local rad = stagePerimeterRadius(stageId, a) * rFrac
+		local cx, cz = math.cos(a) * rad, math.sin(a) * rad
+		local cy = ArenaBuilder.getCeilingY(stageId, cx, cz, wallHeight)
+		local sx = rngCeil:NextNumber(86, 146)
+		local sy = rngCeil:NextNumber(38, 62)
+		local sz = rngCeil:NextNumber(82, 140)
+		local lobe = makeBlob(
 			arena,
 			`DomeLobe_{i}`,
-			Vector3.new(240 + (i % 3) * 40, 62, 220 + ((i + 1) % 3) * 35),
-			CFrame.new(math.cos(a) * rad, wallHeight + 4, math.sin(a) * rad),
-			ceilColor,
+			Vector3.new(sx, sy, sz),
+			CFrame.new(cx, cy + sy * 0.22, cz)
+				* CFrame.Angles(rngCeil:NextNumber(-0.16, 0.16), a, rngCeil:NextNumber(-0.16, 0.16)),
+			if i % 2 == 0 then ceilColor else ribColor,
 			wallMat,
 			Enum.Material.Slate,
 			false
 		)
+		if i % 3 == 0 then
+			lobe:SetAttribute("BioPulse", "swell")
+			lobe:SetAttribute("BioPhase", i * 0.55)
+		end
+	end
+	for i = 1, 14 do
+		local a = rngCeil:NextNumber(0, math.pi * 2)
+		local rad = stagePerimeterRadius(stageId, a) * rngCeil:NextNumber(0.18, 0.74)
+		local sx, sz = math.cos(a) * rad, math.sin(a) * rad
+		local cy = ArenaBuilder.getCeilingY(stageId, sx, sz, wallHeight)
+		local dropH = rngCeil:NextNumber(20, 44)
+		local w = rngCeil:NextNumber(12, 24)
+		local st = makeBlob(
+			arena,
+			`CeilingStalactite_{i}`,
+			Vector3.new(w, dropH, w * rngCeil:NextNumber(0.75, 1.25)),
+			CFrame.new(sx, cy - dropH * 0.22, sz)
+				* CFrame.Angles(rngCeil:NextNumber(-0.12, 0.12), a, rngCeil:NextNumber(-0.12, 0.12)),
+			ribColor,
+			ribMat,
+			Enum.Material.Leather,
+			false
+		)
+		st:SetAttribute("BioPulse", "sway")
+		st:SetAttribute("BioPhase", rngCeil:NextNumber(0, math.pi * 2))
 	end
 
-	-- Asymmetric organic interior cover mounds and curved stalks (placed flush on undulating hills).
+	-- Asymmetric organic interior cover mounds and curved stalks (true smooth Ball mounds!).
 	local coverCount = if stageId == "liver" then 9 elseif stageId == "lungs" then 8 else 8
 	for i = 1, coverCount do
 		local theta = (i * 2.39996)
@@ -773,7 +884,7 @@ local function buildOrganicChamber(
 			makeCylinder(
 				arena,
 				`OrganPillar_{i}`,
-				wallHeight + 16,
+				wallHeight + 28,
 				d,
 				CFrame.new(px, wallHeight * 0.48, pz)
 					* CFrame.Angles(math.sin(i) * 0.11, 0, math.cos(i) * 0.11),
@@ -792,25 +903,28 @@ local function buildOrganicChamber(
 				Enum.Material.Mud,
 				false
 			)
-			table.insert(obstacles, { pos = Vector3.new(px, fy, pz), radius = d * 0.65 + 4.0 })
+			table.insert(
+				obstacles,
+				{ pos = Vector3.new(px, fy, pz), radius = d * 0.65 + 4.0, topY = wallHeight }
+			)
 		else
-			local w = 17 + (i % 4) * 4.5
-			local h = 7.0 + (i % 3) * 2.0
-			local len = 11 + (i % 3) * 3.2
-			makeBlob(
+			local rad = 11 + (i % 4) * 2.2
+			local mound = makeBlob(
 				arena,
 				`TissueMound_{i}`,
-				Vector3.new(w, h * 2, len),
-				CFrame.new(px, fy + 0.5, pz) * CFrame.Angles(0, theta + 0.4, 0),
+				Vector3.new(rad * 2, rad * 2, rad * 2),
+				CFrame.new(px, fy - rad * 0.38, pz),
 				ribColor,
 				ribMat,
 				Enum.Material.Leather,
 				true
 			)
-			table.insert(
-				obstacles,
-				{ pos = Vector3.new(px, fy, pz), radius = math.max(w, len) * 0.54 + 2.0 }
-			)
+			table.insert(obstacles, {
+				pos = Vector3.new(px, fy, pz),
+				radius = rad + 2.5,
+				topY = fy + rad * 0.62,
+			})
+			local _ = mound
 		end
 	end
 
@@ -866,6 +980,7 @@ local function placeOrganObjective(
 			local visual = organTpl:Clone()
 			visual.Name = "OrganVisual"
 			visual:PivotTo(CFrame.new(pos.X, pos.Y - 2.6, pos.Z))
+			visual:SetAttribute("BioPulse", "heartbeat")
 			visual.Parent = arena
 		end
 	end
@@ -959,6 +1074,7 @@ end
 
 function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): BuiltWorld
 	local obstacles: { CoverObstacle } = {}
+	local breathingParts: { BreathingPart } = {}
 	local spawnPoints: { SpawnPoint } = {}
 	local stagePads: { [string]: BasePart } = {}
 	local wallHeight = 122
@@ -1011,6 +1127,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 			Color3.fromRGB(178, 134, 172),
 			wallHeight,
 			obstacles,
+			breathingParts,
 			spawnPoints
 		)
 		organPart = placeOrganObjective(
@@ -1047,6 +1164,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 			Color3.fromRGB(208, 144, 102),
 			wallHeight,
 			obstacles,
+			breathingParts,
 			spawnPoints
 		)
 		organPart = placeOrganObjective(
@@ -1083,6 +1201,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 			Color3.fromRGB(204, 114, 134),
 			wallHeight,
 			obstacles,
+			breathingParts,
 			spawnPoints
 		)
 		organPart = placeOrganObjective(
@@ -1294,6 +1413,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 	return {
 		organPart = organPart,
 		obstacles = obstacles,
+		breathingParts = breathingParts,
 		spawnPoints = spawnPoints,
 		wallHeight = wallHeight,
 		hubCenter = HUB_CENTER,

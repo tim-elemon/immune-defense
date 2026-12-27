@@ -41,7 +41,10 @@ local CombatMath = {}
 CombatMath.WEAKPOINT_MULT = 2.0
 CombatMath.AGGRO_RANGE = 24
 CombatMath.ROOT_DURATION = 1.25
-CombatMath.TRAP_RADIUS = 13
+CombatMath.TRAP_RADIUS = 14
+CombatMath.TRAP_MAX_RANGE = 52
+CombatMath.TRAP_PROJ_SPEED = 78
+CombatMath.TRAP_HIT_RADIUS = 5.0
 CombatMath.TRAP_STUN_DURATION = 2.8
 CombatMath.TRAP_LIFETIME = 14
 CombatMath.TRAP_MAX_ACTIVE = 2
@@ -271,7 +274,7 @@ function CombatMath.sampleSwimPose(
 		math.sin(phase * 0.65) * 0.14
 end
 
--- Full 3D swimming steering: tangent-slides around obstacles in XZ and climbs/dives toward target Y.
+-- Full 3D swimming steering: sums tangent repulsion across nearby obstacles + climbs over low cover.
 function CombatMath.steerAroundObstacles3D(
 	posX: number,
 	posY: number,
@@ -279,20 +282,69 @@ function CombatMath.steerAroundObstacles3D(
 	dirX: number,
 	dirY: number,
 	dirZ: number,
-	obstacles: { { x: number, z: number, radius: number } },
+	obstacles: {
+		{
+			x: number,
+			z: number,
+			radius: number,
+			topY: number?,
+		}
+	},
 	steerSign: number
 ): (number, number, number, number)
-	local horizX, horizZ, nextSign =
-		CombatMath.steerAroundObstacles(posX, posZ, dirX, dirZ, obstacles, steerSign)
 	local totalLen = math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ)
-	local uy = if totalLen > 0.001 then math.clamp(dirY / totalLen, -0.82, 0.82) else 0
-	local hScale = math.sqrt(math.max(0.05, 1 - uy * uy))
-	local vx, vy, vz = horizX * hScale, uy, horizZ * hScale
+	if totalLen < 0.001 then
+		return 0, 0, -1, steerSign
+	end
+	local ux, uy, uz = dirX / totalLen, math.clamp(dirY / totalLen, -0.82, 0.82), dirZ / totalLen
+	local sign = if steerSign >= 0 then 1 else -1
+
+	local avoidX, avoidY, avoidZ = 0, 0, 0
+	for _, obs in obstacles do
+		local dx = posX - obs.x
+		local dz = posZ - obs.z
+		local dist = math.sqrt(dx * dx + dz * dz)
+		local detectR = obs.radius + 9.5
+		if dist < detectR then
+			local topY = obs.topY or 14
+			-- If already swimming cleanly over a low mound, keep cruising over it.
+			if posY < topY + 6 then
+				local toObsX, toObsZ = obs.x - posX, obs.z - posZ
+				local dot = toObsX * ux + toObsZ * uz
+				if dot > -2 or dist < obs.radius + 2 then
+					local weight = math.clamp((detectR - dist) / math.max(1, detectR), 0.15, 1.0)
+					local nx, nz = 0, 1
+					if dist > 0.05 then
+						nx, nz = dx / dist, dz / dist
+					end
+					-- Tangent glide sideways + outward push + gentle lift over shorter cover.
+					local tx, tz = -nz * sign, nx * sign
+					local push = if dist < obs.radius + 2.5 then 1.35 else 0.48
+					avoidX += (tx * 0.95 + nx * push) * weight
+					avoidZ += (tz * 0.95 + nz * push) * weight
+					if topY < 32 then
+						avoidY += 0.65 * weight
+					end
+				end
+			end
+		end
+	end
+
+	local vx = ux + avoidX
+	local vy = math.clamp(uy + avoidY, -0.84, 0.86)
+	local vz = uz + avoidZ
 	local vLen = math.sqrt(vx * vx + vy * vy + vz * vz)
 	if vLen < 0.001 then
-		return 0, 0, -1, nextSign
+		return 0, 0, -1, sign
 	end
-	return vx / vLen, vy / vLen, vz / vLen, nextSign
+	return vx / vLen, vy / vLen, vz / vLen, sign
+end
+
+-- MW-style slide speed curve: strong burst decaying smoothly down to crouch speed.
+function CombatMath.sampleSlideSpeed(elapsed: number, duration: number): number
+	local t = math.clamp(elapsed / math.max(0.05, duration), 0, 1)
+	local easeOut = 1 - (t * t)
+	return 10 + 28 * easeOut
 end
 
 -- Tangent-sliding obstacle steering: glides smoothly around cover without head-on stalling.

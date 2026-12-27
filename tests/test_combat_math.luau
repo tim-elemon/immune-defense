@@ -122,6 +122,25 @@ local vx, vy, vz = CombatMath.steerAroundObstacles3D(0, 60, 40, 0, -50, -40, {},
 assert(vy < -0.35, "expected downward dive velocity, got " .. vy)
 assert(math.abs(vx * vx + vy * vy + vz * vz - 1) < 0.01, "expected unit 3D vector")
 
+-- Obstacle climb over low cover deflects upward and sideways.
+local cx, cy, cz = CombatMath.steerAroundObstacles3D(
+	0,
+	10,
+	14,
+	0,
+	0,
+	-1,
+	{ { x = 0, z = 0, radius = 10, topY = 18 } },
+	1
+)
+assert(math.abs(cx) > 0.2 and cy > 0.1, "expected sideways + climb around mound")
+assert(math.abs(cx * cx + cy * cy + cz * cz - 1) < 0.01, "expected unit 3D steer")
+
+-- MW slide curve bursts high and decays smoothly to crouch speed.
+assert(CombatMath.sampleSlideSpeed(0, 0.62) == 38)
+assert(CombatMath.sampleSlideSpeed(0.62, 0.62) == 10)
+assert(CombatMath.sampleSlideSpeed(0.31, 0.62) > 25)
+
 -- Shared swim pose stays bounded and matches rooted quiver vs rod/cocci bob.
 local bobY, pitch, swayYaw, roll = CombatMath.sampleSwimPose(1.1, true, false)
 assert(math.abs(bobY) <= 0.75 and math.abs(pitch) <= 0.1 and math.abs(swayYaw) <= 0.2)

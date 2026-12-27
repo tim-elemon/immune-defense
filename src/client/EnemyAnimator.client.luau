@@ -29,6 +29,60 @@ type TrackedEnemy = {
 local tracked: { [Model]: TrackedEnemy } = {}
 local VIS_FLIP = CFrame.Angles(0, math.rad(180), 0)
 
+type BioInst = {
+	inst: Instance,
+	kind: string,
+	phase: number,
+	baseCf: CFrame,
+	baseSize: Vector3?,
+}
+local bioParts: { BioInst } = {}
+
+local function registerBio(inst: Instance)
+	local kind = inst:GetAttribute("BioPulse")
+	if typeof(kind) ~= "string" then
+		return
+	end
+	local ph = (inst:GetAttribute("BioPhase") or 0) :: number
+	if inst:IsA("BasePart") then
+		table.insert(bioParts, {
+			inst = inst,
+			kind = kind,
+			phase = ph,
+			baseCf = inst.CFrame,
+			baseSize = inst.Size,
+		})
+	elseif inst:IsA("Model") then
+		table.insert(bioParts, {
+			inst = inst,
+			kind = kind,
+			phase = ph,
+			baseCf = inst:GetPivot(),
+			baseSize = nil,
+		})
+	end
+end
+
+local function rescanArenaBio()
+	table.clear(bioParts)
+	local arena = Workspace:FindFirstChild("ImmuneArena")
+	if not arena then
+		return
+	end
+	for _, d in arena:GetDescendants() do
+		if d:GetAttribute("BioPulse") ~= nil then
+			registerBio(d)
+		end
+	end
+end
+
+rescanArenaBio()
+Workspace.ChildAdded:Connect(function(ch)
+	if ch.Name == "ImmuneArena" then
+		task.defer(rescanArenaBio)
+	end
+end)
+
 local function isRodSpecies(id: string): boolean
 	return id == "EColi" or id == "Salmonella" or id == "Tuberculosis"
 end
@@ -136,13 +190,29 @@ RunService.RenderStepped:Connect(function(dt)
 
 		local p = e.phase
 		-- Body pose is driven authoritatively on the server inside primary.CFrame so hitboxes
-		-- and visual models NEVER drift apart. Client only animates articulated flagella wag.
-		local animPivot = baseCf * VIS_FLIP
+		-- and visual models NEVER drift apart. Client adds only snappy attack recoil/lunge + tail wag.
+		local atkOffset = CFrame.identity
+		local atkAt = model:GetAttribute("AttackPulseAt")
+		if typeof(atkAt) == "number" then
+			local age = Workspace:GetServerTimeNow() - atkAt
+			if age >= 0 and age < 0.35 then
+				local u = age / 0.35
+				local pulse = math.sin(u * math.pi)
+				if model:GetAttribute("AttackKind") == "ranged" then
+					atkOffset = CFrame.new(0, 0, pulse * 1.45) * CFrame.Angles(pulse * 0.16, 0, 0)
+				else
+					atkOffset = CFrame.new(0, pulse * 0.65, -pulse * 2.2)
+						* CFrame.Angles(-pulse * 0.24, 0, 0)
+				end
+			end
+		end
+
+		local animPivot = baseCf * atkOffset * VIS_FLIP
 		e.visual:PivotTo(animPivot)
 
-		-- Articulated local wag on flagella / twin tails.
+		-- Articulated local wag on flagella / twin tails (modest amplitude to stay inside TailHitbox).
 		if #e.tails > 0 then
-			local amp = if rooted then 0.16 else 0.34
+			local amp = if rooted then 0.10 else 0.20
 			for _, t in e.tails do
 				if t.part.Parent then
 					local wagYaw = math.sin(p * 2.1 + t.phaseShift) * amp
@@ -156,6 +226,34 @@ RunService.RenderStepped:Connect(function(dt)
 						* t.localOffset
 				end
 			end
+		end
+	end
+
+	-- Periodic organic terrain breathing / heartbeat / fluid sway (zero physics jitter).
+	local tNow = time()
+	for i = #bioParts, 1, -1 do
+		local bp = bioParts[i]
+		if not bp.inst.Parent then
+			table.remove(bioParts, i)
+			continue
+		end
+		if bp.kind == "heartbeat" and bp.inst:IsA("Model") then
+			-- Double lub-dub cardiac pulse on the central Heart objective.
+			local beat = (tNow * 1.15) % 1.0
+			local bump = if beat < 0.14
+				then math.sin(beat / 0.14 * math.pi) * 0.65
+				elseif beat > 0.20 and beat < 0.34 then math.sin(
+					(beat - 0.20) / 0.14 * math.pi
+				) * 0.38
+				else 0
+			bp.inst:PivotTo(bp.baseCf * CFrame.new(0, bump, 0))
+		elseif bp.kind == "swell" and bp.inst:IsA("BasePart") and bp.baseSize then
+			local s = 1 + math.sin(tNow * 0.9 + bp.phase) * 0.055
+			bp.inst.Size = bp.baseSize * s
+		elseif bp.kind == "sway" and bp.inst:IsA("BasePart") then
+			local sx = math.sin(tNow * 0.72 + bp.phase) * 0.06
+			local sz = math.cos(tNow * 0.58 + bp.phase) * 0.06
+			bp.inst.CFrame = bp.baseCf * CFrame.Angles(sx, 0, sz)
 		end
 	end
 end)

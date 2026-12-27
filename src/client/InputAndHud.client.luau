@@ -104,6 +104,11 @@ local sprintAction = makeAction(
 	Enum.InputActionType.Bool,
 	{ Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3 }
 )
+local crouchAction = makeAction(
+	"Crouch",
+	Enum.InputActionType.Bool,
+	{ Enum.KeyCode.C, Enum.KeyCode.LeftControl, Enum.KeyCode.ButtonB }
+)
 local reloadAction =
 	makeAction("Reload", Enum.InputActionType.Bool, { Enum.KeyCode.R, Enum.KeyCode.ButtonX })
 local abilityAction =
@@ -393,15 +398,45 @@ hotbarFrame.Visible = false
 hotbarFrame.Parent = screenGui
 
 local keyStrip = Instance.new("TextLabel")
-keyStrip.Size = UDim2.fromOffset(440, 18)
-keyStrip.Position = UDim2.new(0.5, -220, 1, -22)
+keyStrip.Size = UDim2.fromOffset(560, 18)
+keyStrip.Position = UDim2.new(0.5, -280, 1, -22)
 keyStrip.BackgroundTransparency = 1
 keyStrip.TextColor3 = C.Muted
 keyStrip.Font = Enum.Font.GothamBold
 keyStrip.TextSize = 11
-keyStrip.Text = "1-3 / SCROLL: AMMO   ·   RMB: ADS   ·   SHIFT: SPRINT   ·   R: RELOAD"
+keyStrip.Text =
+	"1-3/WHEEL: AMMO  ·  RMB: ADS  ·  SHIFT: SPRINT  ·  C/CTRL: CROUCH/SLIDE  ·  R: RELOAD"
 keyStrip.Visible = false
 keyStrip.Parent = screenGui
+
+-- LEFT SIDEBAR: Selected adaptations tracker (auto-hides when empty, in Hub, modals, or death).
+local adaptSidebar = UiStyle.glassPanel(
+	screenGui,
+	UDim2.fromOffset(214, 34),
+	UDim2.new(0, 20, 0, 108),
+	14,
+	C.FleshBorder
+)
+adaptSidebar.Visible = false
+local sidebarHeader = Instance.new("TextLabel")
+sidebarHeader.Size = UDim2.new(1, -20, 0, 18)
+sidebarHeader.Position = UDim2.fromOffset(12, 7)
+sidebarHeader.BackgroundTransparency = 1
+sidebarHeader.TextColor3 = C.Gold
+sidebarHeader.Font = Enum.Font.GothamBlack
+sidebarHeader.TextSize = 10
+sidebarHeader.TextXAlignment = Enum.TextXAlignment.Left
+sidebarHeader.Text = "ADAPTATIONS"
+sidebarHeader.Parent = adaptSidebar
+local sidebarList = Instance.new("Frame")
+sidebarList.Size = UDim2.new(1, -16, 1, -30)
+sidebarList.Position = UDim2.fromOffset(8, 26)
+sidebarList.BackgroundTransparency = 1
+sidebarList.Parent = adaptSidebar
+local sidebarLayout = Instance.new("UIListLayout")
+sidebarLayout.SortOrder = Enum.SortOrder.LayoutOrder
+sidebarLayout.Padding = UDim.new(0, 4)
+sidebarLayout.Parent = sidebarList
 
 local hotbarSlots: { Frame } = {}
 local function rebuildHotbar(classId: string, activeModeId: string)
@@ -1123,8 +1158,9 @@ local function syncCameraLock()
 	keyStrip.Visible = not inHub and not modalOpen and not dead
 	ammoCard.Visible = not inHub and not modalOpen and not dead
 	crosshairDot.Visible = (not inHub and not modalOpen and not dead)
-	if modalOpen or dead then
+	if modalOpen or dead or inHub then
 		rallyChip.Visible = false
+		adaptSidebar.Visible = false
 	end
 	if phase ~= "Testing" then
 		labFrame.Visible = false
@@ -1264,6 +1300,55 @@ local function refreshHud()
 	if phase == "Testing" and labFrame.Visible then
 		rebuildLabList()
 	end
+
+	-- Refresh left-side active adaptations sidebar.
+	for _, ch in sidebarList:GetChildren() do
+		if ch:IsA("GuiObject") then
+			ch:Destroy()
+		end
+	end
+	local ownedList: { string } = {}
+	for id in parseOwnedSet() do
+		table.insert(ownedList, id)
+	end
+	table.sort(ownedList)
+	local showSide = (phase ~= "Hub") and not isModalOpen() and not isDeadState() and #ownedList > 0
+	adaptSidebar.Visible = showSide
+	if showSide then
+		local maxRows = math.min(#ownedList, 10)
+		adaptSidebar.Size = UDim2.fromOffset(214, 32 + maxRows * 22)
+		for idx = 1, maxRows do
+			local aDef = Adaptations.getById(ownedList[idx])
+			if aDef then
+				local _, dotColor = UiStyle.adaptBadge(aDef.id)
+				local row = Instance.new("Frame")
+				row.Size = UDim2.new(1, 0, 0, 18)
+				row.BackgroundTransparency = 1
+				row.LayoutOrder = idx
+				row.Parent = sidebarList
+
+				local dot = Instance.new("Frame")
+				dot.Size = UDim2.fromOffset(8, 8)
+				dot.Position = UDim2.fromOffset(4, 5)
+				dot.BackgroundColor3 = dotColor
+				dot.BorderSizePixel = 0
+				dot.Parent = row
+				UiStyle.corner(dot, 4)
+
+				local lbl = Instance.new("TextLabel")
+				lbl.Size = UDim2.new(1, -18, 1, 0)
+				lbl.Position = UDim2.fromOffset(17, 0)
+				lbl.BackgroundTransparency = 1
+				lbl.TextColor3 = C.Text
+				lbl.Font = Enum.Font.GothamBold
+				lbl.TextSize = 11
+				lbl.TextXAlignment = Enum.TextXAlignment.Left
+				lbl.TextTruncate = Enum.TextTruncate.AtEnd
+				lbl.Text = aDef.name
+				lbl.Parent = row
+			end
+		end
+	end
 end
 
 local hitmarkerUntil = 0
@@ -1272,6 +1357,16 @@ local recoilOffset = 0
 local localFireCooldown = 0
 local adsAlpha = 0
 local sprintAlpha = 0
+local crouchAlpha = 0
+local slideAlpha = 0
+local isCrouching = false
+local isSliding = false
+local slideStartedAt = 0
+local slideCooldownUntil = 0
+local slideDir = Vector3.new(0, 0, -1)
+local bobPhase = 0
+local SLIDE_DURATION = 0.62
+local SLIDE_COOLDOWN = 0.45
 local reloadStartedAt = 0
 
 feedbackRemote.OnClientEvent:Connect(function(kind: string)
@@ -1365,6 +1460,37 @@ abilityAction.Pressed:Connect(function()
 	if not isModalOpen() and not isDeadState() then
 		local cf = camera.CFrame
 		abilityRemote:FireServer(cf.Position, cf.LookVector)
+	end
+end)
+crouchAction.Pressed:Connect(function()
+	if isModalOpen() or isDeadState() then
+		return
+	end
+	local now = time()
+	local ch = player.Character
+	local h = ch and ch:FindFirstChildOfClass("Humanoid")
+	local hrp = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local sprintingNow = sprintAction:GetState() == true
+		and h ~= nil
+		and h.MoveDirection.Magnitude > 0.2
+	if sprintingNow and not isSliding and now >= slideCooldownUntil and hrp then
+		isSliding = true
+		isCrouching = true
+		slideStartedAt = now
+		slideCooldownUntil = now + SLIDE_DURATION + SLIDE_COOLDOWN
+		local mv = h.MoveDirection
+		slideDir = Vector3.new(mv.X, 0, mv.Z).Unit
+		playSfx(sfxReloadSquish, 0.20)
+	elseif not isSliding then
+		isCrouching = not isCrouching
+	end
+end)
+UserInputService.JumpRequest:Connect(function()
+	if isSliding then
+		isSliding = false
+		isCrouching = false
+	elseif isCrouching then
+		isCrouching = false
 	end
 end)
 labMenuAction.Pressed:Connect(function()
@@ -1480,6 +1606,8 @@ RunService.RenderStepped:Connect(function(dt)
 
 	-- Spectate-only camera & live countdown while dead.
 	if dead then
+		isSliding = false
+		isCrouching = false
 		local rem = math.max(
 			0,
 			((player:GetAttribute("RespawnAt") or 0) :: number) - Workspace:GetServerTimeNow()
@@ -1629,20 +1757,77 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	local aiming = inCombat and not modalOpen and not reloading and adsAction:GetState() == true
+	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if isSliding then
+		local sElapsed = now - slideStartedAt
+		if sElapsed >= SLIDE_DURATION or not inCombat or modalOpen or not hum or not hrp then
+			isSliding = false
+		else
+			local sSpeed = CombatMath.sampleSlideSpeed(sElapsed, SLIDE_DURATION)
+			local curY = hrp.AssemblyLinearVelocity.Y
+			hrp.AssemblyLinearVelocity = Vector3.new(slideDir.X * sSpeed, curY, slideDir.Z * sSpeed)
+		end
+	end
+	if
+		sprintAction:GetState() == true
+		and hum
+		and hum.MoveDirection.Magnitude > 0.2
+		and not isSliding
+	then
+		isCrouching = false
+	end
 	local sprinting = inCombat
 		and not modalOpen
 		and not aiming
+		and not isSliding
+		and not isCrouching
 		and sprintAction:GetState() == true
 		and hum ~= nil
 		and hum.MoveDirection.Magnitude > 0.1
+	local moving = hum ~= nil and hum.MoveDirection.Magnitude > 0.1
 	if hum then
 		local speedMult = if rallyActive then CombatMath.RALLY_SPEED_MULT else 1.0
-		hum.WalkSpeed = (if sprinting then 25 elseif aiming then 11 else 16) * speedMult
+		hum.WalkSpeed = (
+			if isSliding
+				then 10
+				elseif sprinting then 25
+				elseif aiming then 11
+				elseif isCrouching then 9
+				else 16
+		) * speedMult
+		hum.MaxSlopeAngle = 82
 	end
 
 	adsAlpha += ((if aiming then 1 else 0) - adsAlpha) * math.min(1, dt * 16)
 	sprintAlpha += ((if sprinting then 1 else 0) - sprintAlpha) * math.min(1, dt * 12)
-	local baseFov = 75 + sprintAlpha * 7 + (if rallyActive then 4 else 0)
+	crouchAlpha += ((if isCrouching and not isSliding then 1 else 0) - crouchAlpha) * math.min(
+		1,
+		dt * 14
+	)
+	slideAlpha += ((if isSliding then 1 else 0) - slideAlpha) * math.min(1, dt * 16)
+
+	-- MW-style head bob & subtle tactical sprint shake (dampened sharply while ADS).
+	local bobSpeed = if sprinting then 14.0 elseif moving and not isSliding then 9.2 else 1.5
+	bobPhase += dt * bobSpeed
+	local bobScale = (1 - adsAlpha * 0.85) * (if moving and not isSliding then 1 else 0)
+	local bobAmpY = if sprinting then 0.22 elseif isCrouching then 0.05 else 0.08
+	local bobAmpX = if sprinting then 0.14 elseif isCrouching then 0.025 else 0.04
+	local bobY = math.abs(math.sin(bobPhase)) * bobAmpY * bobScale
+	local bobX = math.cos(bobPhase * 0.5) * bobAmpX * bobScale
+	local camRoll = (if sprinting then math.cos(bobPhase * 0.5) * 0.022 * bobScale else 0)
+		+ slideAlpha * 0.11
+	local camDrop = crouchAlpha * -1.65 + slideAlpha * -2.15
+	if hum and inCombat then
+		hum.CameraOffset = Vector3.new(bobX, camDrop + bobY, 0)
+	elseif hum then
+		hum.CameraOffset = Vector3.zero
+	end
+
+	local baseFov = 75
+		+ sprintAlpha * 7
+		+ slideAlpha * 9
+		- crouchAlpha * 3
+		+ (if rallyActive then 4 else 0)
 	camera.FieldOfView = if mode then (baseFov + (mode.adsFov - baseFov) * adsAlpha) else baseFov
 
 	recoilOffset = math.max(0, recoilOffset - dt * 1.4)
@@ -1651,16 +1836,25 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	vmMuzzleFlash.Transparency = if now < muzzleFlashUntil then 0.1 else 1
 
-	local cf = camera.CFrame
+	local cf = camera.CFrame * CFrame.Angles(0, 0, camRoll)
 	local hipPos = Vector3.new(0.82, -0.68, -1.65)
 	local adsPos = Vector3.new(0.0, -0.84, -1.75)
-	local sprintTilt = sprintAlpha * 0.28
+	local sprintTilt = sprintAlpha * 0.34
+	local slideTilt = slideAlpha * 0.28
 	local vmOffset = hipPos:Lerp(adsPos, adsAlpha)
-		+ Vector3.new(sprintAlpha * 0.14, -sprintAlpha * 0.08, recoilOffset)
+		+ Vector3.new(
+			sprintAlpha * 0.14 - slideAlpha * 0.10 + bobX * 0.28,
+			-sprintAlpha * 0.09 - crouchAlpha * 0.06 - slideAlpha * 0.14 + bobY * 0.28,
+			recoilOffset
+		)
 		+ reloadPos
 	local vmCf = cf
 		* CFrame.new(vmOffset)
-		* CFrame.Angles(recoilOffset * 0.55 - sprintTilt * 0.3, sprintTilt, -sprintTilt * 0.4)
+		* CFrame.Angles(
+			recoilOffset * 0.55 - sprintTilt * 0.32 + slideTilt * 0.15,
+			sprintTilt,
+			-sprintTilt * 0.42 - slideTilt * 0.65
+		)
 		* reloadRot
 
 	local activeVm = vmModels[classId]
