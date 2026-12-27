@@ -1,0 +1,15 @@
+# Untextured Spore pathogen (Z-up, small spiky swarm silhouette).
+
+def spike(rx, ry, rz) = cone(0.11, 0.02, 0.42, segs=10) | rot(rx, ry, rz) | move(0, 0, 0)
+
+_core = icosphere(0.36, subdiv=2) | move(0, 0, 0.55)
+_s1 = cone(0.11, 0.02, 0.42, segs=10) | move(0, 0, 0.92)
+_s2 = cone(0.11, 0.02, 0.42, segs=10) | rot(180, 0, 0) | move(0, 0, 0.18)
+_s3 = cone(0.11, 0.02, 0.42, segs=10) | rot(90, 0, 0) | move(0, -0.37, 0.55)
+_s4 = cone(0.11, 0.02, 0.42, segs=10) | rot(-90, 0, 0) | move(0, 0.37, 0.55)
+_s5 = cone(0.11, 0.02, 0.42, segs=10) | rot(0, 90, 0) | move(0.37, 0, 0.55)
+_s6 = cone(0.11, 0.02, 0.42, segs=10) | rot(0, -90, 0) | move(-0.37, 0, 0.55)
+
+spore = _core
+  | add(_s1) | add(_s2) | add(_s3) | add(_s4) | add(_s5) | add(_s6)
+  | mat("spore_shell", color=(0.85, 0.76, 0.18), metallic=0.0, roughness=0.55)

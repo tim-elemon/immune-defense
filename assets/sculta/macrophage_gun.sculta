@@ -1,0 +1,24 @@
+# Untextured Macrophage bio-blaster (Z-up, +Y forward, meters).
+
+_body = box(0.26, 0.72, 0.28, z0=0.22)
+  | bevel(all, 0.04, segs=2)
+receiver = _body
+  | mat("macro_shell", color=(0.86, 0.88, 0.92), metallic=0.1, roughness=0.45)
+
+grip = box(0.14, 0.18, 0.36)
+  | rot(-16, 0, 0)
+  | move(0, -0.22, 0.12)
+  | bevel(all, 0.025, segs=2)
+  | mat("macro_grip", color=(0.24, 0.28, 0.34), metallic=0.0, roughness=0.78)
+
+# Cylindrical ammo chamber — recolored in Studio to match active ammo mode.
+chamber = cyl(0.13, 0.32, segs=24, axis=y)
+  | move(0, 0.08, 0.42)
+  | mat("ammo_chamber", color=(0.95, 0.42, 0.25), metallic=0.05, roughness=0.32)
+
+nozzle = revolve([
+  (0.09, 0.0), (0.14, 0.0), (0.12, 0.18), (0.18, 0.30), (0.15, 0.32), (0.09, 0.22)
+], segs=24)
+  | rot(-90, 0, 0)
+  | move(0, 0.34, 0.36)
+  | mat("macro_nozzle", color=(0.52, 0.58, 0.68), metallic=0.35, roughness=0.38)

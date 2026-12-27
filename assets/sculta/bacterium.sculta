@@ -1,0 +1,13 @@
+# Untextured Bacterium pathogen (Z-up, +Y forward, medium silhouette).
+
+_cap_f = sphere(0.38, segs=20, rings=12) | move(0, 0.5, 0.55)
+_cap_b = sphere(0.38, segs=20, rings=12) | move(0, -0.5, 0.55)
+_mid = cyl(0.38, 1.0, segs=20, axis=y) | move(0, 0, 0.55)
+
+body = _mid
+  | add(_cap_f)
+  | add(_cap_b)
+  | mat("bacterium_body", color=(0.56, 0.22, 0.72), metallic=0.0, roughness=0.52)
+
+flagellum = tube([(0, -0.82, 0.55), (0.14, -1.18, 0.58), (-0.14, -1.52, 0.52), (0.06, -1.85, 0.55)], r=0.065, segs=12)
+  | mat("bacterium_tail", color=(0.42, 0.14, 0.58), metallic=0.0, roughness=0.62)
