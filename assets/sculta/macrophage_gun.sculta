@@ -1,24 +1,48 @@
-# Untextured Macrophage bio-blaster (Z-up, +Y forward, meters).
+# Organic sculpted Macrophage bio-rifle (Z-up, +Y forward, untextured).
 
-_body = box(0.26, 0.72, 0.28, z0=0.22)
-  | bevel(all, 0.04, segs=2)
-receiver = _body
-  | mat("macro_shell", color=(0.86, 0.88, 0.92), metallic=0.1, roughness=0.45)
+def rib_ring(y, r) = torus(r, 0.022, segs=22, rings=10) | rot(90, 0, 0) | move(0, y, 0.34)
 
-grip = box(0.14, 0.18, 0.36)
-  | rot(-16, 0, 0)
-  | move(0, -0.22, 0.12)
-  | bevel(all, 0.025, segs=2)
-  | mat("macro_grip", color=(0.24, 0.28, 0.34), metallic=0.0, roughness=0.78)
+# Sculpted organic chitinous barrel shroud (tapered revolve + fleshy lobes + ribs).
+_shroud = revolve([
+  (0.06, -0.44), (0.14, -0.36), (0.17, -0.14), (0.14, 0.08),
+  (0.11, 0.28), (0.15, 0.42), (0.19, 0.54), (0.15, 0.58), (0.07, 0.48)
+], segs=28) | rot(-90, 0, 0) | move(0, 0, 0.34)
 
-# Cylindrical ammo chamber — recolored in Studio to match active ammo mode.
-chamber = cyl(0.13, 0.32, segs=24, axis=y)
-  | move(0, 0.08, 0.42)
-  | mat("ammo_chamber", color=(0.95, 0.42, 0.25), metallic=0.05, roughness=0.32)
+_butt = sphere(0.16, segs=18, rings=12) | scale(0.9, 1.35, 1.1) | move(0, -0.38, 0.32)
+_rib1 = rib_ring(-0.22, 0.165)
+_rib2 = rib_ring(-0.08, 0.155)
+_rib3 = rib_ring(0.16, 0.125)
+_cheek = sphere(0.13, segs=16, rings=10) | scale(0.75, 1.8, 0.65) | move(0, -0.26, 0.42)
 
-nozzle = revolve([
-  (0.09, 0.0), (0.14, 0.0), (0.12, 0.18), (0.18, 0.30), (0.15, 0.32), (0.09, 0.22)
-], segs=24)
-  | rot(-90, 0, 0)
-  | move(0, 0.34, 0.36)
-  | mat("macro_nozzle", color=(0.52, 0.58, 0.68), metallic=0.35, roughness=0.38)
+receiver = _shroud
+  | add(_butt)
+  | add(_cheek)
+  | add(_rib1)
+  | add(_rib2)
+  | add(_rib3)
+  | mat("macro_chitin", color=(0.86, 0.80, 0.78), metallic=0.0, roughness=0.52)
+
+# Angled organic tendon grip (curved tube, not a box).
+grip = tube([
+  (0, -0.18, 0.24),
+  (0, -0.24, 0.10),
+  (0, -0.32, -0.04)
+], r=0.062, segs=14)
+  | mat("macro_tendon", color=(0.48, 0.28, 0.34), metallic=0.0, roughness=0.68)
+
+# Pulsing fluid sac ammo chamber (recolored dynamically per ammo mode in Studio).
+chamber = sphere(0.135, segs=22, rings=14) | scale(0.95, 1.35, 0.88) | move(0, 0.04, 0.44)
+  | mat("ammo_chamber", color=(0.95, 0.42, 0.25), metallic=0.0, roughness=0.25)
+
+# Flared pseudopod sphincter nozzle.
+_noz = revolve([
+  (0.065, 0.0), (0.11, 0.02), (0.10, 0.14), (0.15, 0.24), (0.12, 0.26), (0.065, 0.18)
+], segs=24) | rot(-90, 0, 0) | move(0, 0.48, 0.34)
+_lip1 = sphere(0.055, segs=12, rings=8) | move(0.10, 0.69, 0.34)
+_lip2 = sphere(0.055, segs=12, rings=8) | move(-0.10, 0.69, 0.34)
+_lip3 = sphere(0.055, segs=12, rings=8) | move(0, 0.69, 0.44)
+_lip4 = sphere(0.055, segs=12, rings=8) | move(0, 0.69, 0.24)
+
+nozzle = _noz
+  | add(_lip1) | add(_lip2) | add(_lip3) | add(_lip4)
+  | mat("macro_sphincter", color=(0.68, 0.32, 0.40), metallic=0.0, roughness=0.42)

@@ -1,0 +1,31 @@
+# Aggressive organic sculpted Neutrophil SMG (Z-up, +Y forward, untextured).
+
+_core = revolve([
+  (0.07, -0.32), (0.15, -0.22), (0.18, -0.02), (0.14, 0.18),
+  (0.10, 0.34), (0.13, 0.42), (0.08, 0.42)
+], segs=24) | rot(-90, 0, 0) | move(0, 0, 0.30)
+
+# Aggressive dorsal spine crest.
+_spine1 = cone(0.05, 0.012, 0.14, segs=10) | rot(-28, 0, 0) | move(0, -0.18, 0.47)
+_spine2 = cone(0.045, 0.01, 0.12, segs=10) | rot(-24, 0, 0) | move(0, -0.02, 0.46)
+_spine3 = cone(0.04, 0.01, 0.10, segs=10) | rot(-20, 0, 0) | move(0, 0.12, 0.44)
+
+# Twin forward-swept pincer horns framing the stubby muzzle.
+_hornL = tube([(-0.10, 0.16, 0.30), (-0.18, 0.32, 0.32), (-0.11, 0.50, 0.31)], r=0.036, segs=10)
+_hornR = tube([(0.10, 0.16, 0.30), (0.18, 0.32, 0.32), (0.11, 0.50, 0.31)], r=0.036, segs=10)
+
+receiver = _core
+  | add(_spine1) | add(_spine2) | add(_spine3)
+  | add(_hornL) | add(_hornR)
+  | mat("neutro_carapace", color=(0.82, 0.68, 0.56), metallic=0.0, roughness=0.48)
+
+grip = tube([
+  (0, -0.14, 0.20),
+  (0, -0.20, 0.06),
+  (0, -0.26, -0.06)
+], r=0.056, segs=12)
+  | mat("neutro_tendon", color=(0.46, 0.24, 0.20), metallic=0.0, roughness=0.65)
+
+# Swollen glowing amber oxidative peroxide sac.
+chamber = sphere(0.11, segs=20, rings=12) | scale(1.15, 1.25, 0.85) | move(0, 0.08, 0.40)
+  | mat("ammo_chamber", color=(1.0, 0.68, 0.22), metallic=0.0, roughness=0.22)

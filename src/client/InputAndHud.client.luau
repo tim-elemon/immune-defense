@@ -108,7 +108,8 @@ local slot2Action = makeAction("Slot2", Enum.InputActionType.Bool, { Enum.KeyCod
 local slot3Action = makeAction("Slot3", Enum.InputActionType.Bool, { Enum.KeyCode.Three })
 local padPrevAction = makeAction("PadPrev", Enum.InputActionType.Bool, { Enum.KeyCode.ButtonL1 })
 local padNextAction = makeAction("PadNext", Enum.InputActionType.Bool, { Enum.KeyCode.ButtonR1 })
-local labMenuAction = makeAction("LabMenu", Enum.InputActionType.Bool, { Enum.KeyCode.Tab })
+local labMenuAction =
+	makeAction("LabMenu", Enum.InputActionType.Bool, { Enum.KeyCode.Tab, Enum.KeyCode.B })
 
 -- Per-class organic weapon viewmodels (cloned from ReplicatedStorage.Assets when imported).
 local Assets = ReplicatedStorage:FindFirstChild("Assets")
@@ -419,7 +420,7 @@ labTitle.BackgroundTransparency = 1
 labTitle.TextColor3 = Color3.fromRGB(140, 224, 255)
 labTitle.Font = Enum.Font.GothamBold
 labTitle.TextSize = 17
-labTitle.Text = "TESTING LAB — [TAB] TO CLOSE"
+labTitle.Text = "TESTING LAB — [TAB / B] TO CLOSE"
 labTitle.ZIndex = 5
 labTitle.Parent = labFrame
 
@@ -623,7 +624,7 @@ local function refreshHud()
 		topLabel.Text = `CLASS HUB — STAGE: {organName}`
 		hubHint.Text = `SELECTED: {classLabel}  |  Step on Class / Stage / Deploy / Test Lab pads`
 	elseif phase == "Testing" then
-		topLabel.Text = `TESTING LAB — {classLabel}  |  [TAB] Class & Adaptations`
+		topLabel.Text = `TESTING LAB — {classLabel}  |  [TAB / B] Class & Adaptations`
 	elseif phase == "Adaptation" then
 		topLabel.Text = `ADAPTATION PICK ({timer}s) | {organName} {hp}/{maxHp}`
 	elseif phase == "Wave" then
@@ -774,7 +775,12 @@ offerRemote.OnClientEvent:Connect(function(picks)
 end)
 
 for _, attr in { "ClassId", "AmmoMode", "Ammo", "MaxAmmo", "OwnedAdaptationIds" } do
-	player:GetAttributeChangedSignal(attr):Connect(refreshHud)
+	player:GetAttributeChangedSignal(attr):Connect(function()
+		refreshHud()
+		if attr == "ClassId" then
+			syncCameraLock()
+		end
+	end)
 end
 for _, attr in { "Phase", "WaveIndex", "OrganHp", "AdaptationTimer", "OrganName" } do
 	Workspace:GetAttributeChangedSignal(attr):Connect(function()

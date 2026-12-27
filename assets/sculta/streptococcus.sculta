@@ -1,0 +1,8 @@
+# Streptococcus pneumoniae (paired/chained diplococci, Z-up, untextured).
+
+def coccus(x, y, z, r) = sphere(r, segs=18, rings=12) | move(x, y, z)
+
+body = coccus(0, 0.44, 0.55, 0.38)
+  | add(coccus(0, -0.22, 0.55, 0.36))
+  | add(coccus(0, -0.82, 0.55, 0.30))
+  | mat("strep_blue", color=(0.36, 0.68, 0.86), metallic=0.0, roughness=0.48)

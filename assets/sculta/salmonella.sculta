@@ -1,0 +1,14 @@
+# Salmonella enterica (sleek rod with twin wavy flagella, Z-up, untextured).
+
+_mid = cyl(0.32, 0.96, segs=18, axis=y) | move(0, 0, 0.55)
+_fcap = sphere(0.32, segs=18, rings=10) | move(0, 0.48, 0.55)
+_bcap = sphere(0.32, segs=18, rings=10) | move(0, -0.48, 0.55)
+
+body = _mid | add(_fcap) | add(_bcap)
+  | mat("salm_body", color=(0.88, 0.42, 0.24), metallic=0.0, roughness=0.50)
+
+tail_l = tube([(-0.12, -0.72, 0.55), (-0.28, -1.15, 0.62), (-0.10, -1.62, 0.48)], r=0.055, segs=10)
+  | mat("salm_tail", color=(0.70, 0.28, 0.16), metallic=0.0, roughness=0.60)
+
+tail_r = tube([(0.12, -0.72, 0.55), (0.28, -1.15, 0.48), (0.10, -1.62, 0.62)], r=0.055, segs=10)
+  | mat("salm_tail", color=(0.70, 0.28, 0.16), metallic=0.0, roughness=0.60)

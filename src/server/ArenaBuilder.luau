@@ -90,6 +90,16 @@ function ArenaBuilder.makeLabel(
 	return label
 end
 
+local function tuneBloom()
+	local bloom = Lighting:FindFirstChildOfClass("BloomEffect")
+	if bloom then
+		bloom.Intensity = 0.16
+		bloom.Threshold = 1.85
+		bloom.Size = 14
+	end
+	Lighting.ExposureCompensation = -0.35
+end
+
 local function addPadSurfaceText(pad: BasePart, text: string, maxDist: number)
 	local sg = Instance.new("SurfaceGui")
 	sg.Face = Enum.NormalId.Top
@@ -101,6 +111,7 @@ local function addPadSurfaceText(pad: BasePart, text: string, maxDist: number)
 	lbl.TextColor3 = Color3.new(1, 1, 1)
 	lbl.TextScaled = true
 	lbl.Font = Enum.Font.GothamBold
+	lbl.Rotation = 90
 	lbl.Text = text
 	lbl.Parent = sg
 end
@@ -147,8 +158,8 @@ local function placeOrganObjective(
 
 	local heartLight = Instance.new("PointLight")
 	heartLight.Color = lightColor
-	heartLight.Brightness = 4.6
-	heartLight.Range = 220
+	heartLight.Brightness = 2.0
+	heartLight.Range = 200
 	heartLight.Parent = organ
 
 	ArenaBuilder.makeLabel(organ, stage.organName, 8.0, 240, 180, true)
@@ -163,12 +174,13 @@ local function buildHeartArena(
 	obstacles: { CoverObstacle }
 ): BasePart
 	Lighting.ClockTime = 0
-	Lighting.Brightness = 2.2
-	Lighting.Ambient = Color3.fromRGB(118, 58, 72)
-	Lighting.OutdoorAmbient = Color3.fromRGB(82, 36, 48)
-	Lighting.FogColor = Color3.fromRGB(54, 18, 28)
+	Lighting.Brightness = 1.5
+	Lighting.Ambient = Color3.fromRGB(92, 44, 56)
+	Lighting.OutdoorAmbient = Color3.fromRGB(64, 28, 38)
+	Lighting.FogColor = Color3.fromRGB(48, 16, 26)
 	Lighting.FogStart = 110
 	Lighting.FogEnd = 440
+	tuneBloom()
 
 	local r = 190
 	local floor = Instance.new("Part")
@@ -237,7 +249,7 @@ local function buildHeartArena(
 		)
 		local g = Instance.new("PointLight")
 		g.Color = Color3.fromRGB(235, 118, 138)
-		g.Brightness = 2.4
+		g.Brightness = 1.3
 		g.Range = 95
 		g.Parent = p
 		table.insert(obstacles, { pos = Vector3.new(pos.X, 0, pos.Z), radius = 9.0 })
@@ -268,7 +280,7 @@ local function buildHeartArena(
 		lamp.CanQuery = false
 		local pl = Instance.new("PointLight")
 		pl.Color = Color3.fromRGB(235, 130, 148)
-		pl.Brightness = 3.0
+		pl.Brightness = 1.6
 		pl.Range = 135
 		pl.Parent = lamp
 	end
@@ -292,12 +304,13 @@ local function buildLungsArena(
 	obstacles: { CoverObstacle }
 ): BasePart
 	Lighting.ClockTime = 0
-	Lighting.Brightness = 2.3
-	Lighting.Ambient = Color3.fromRGB(92, 108, 132)
-	Lighting.OutdoorAmbient = Color3.fromRGB(64, 78, 98)
-	Lighting.FogColor = Color3.fromRGB(48, 58, 78)
+	Lighting.Brightness = 1.4
+	Lighting.Ambient = Color3.fromRGB(72, 86, 108)
+	Lighting.OutdoorAmbient = Color3.fromRGB(50, 62, 80)
+	Lighting.FogColor = Color3.fromRGB(44, 54, 72)
 	Lighting.FogStart = 120
 	Lighting.FogEnd = 460
+	tuneBloom()
 
 	local floorColor = Color3.fromRGB(68, 78, 98)
 	local wallColor = Color3.fromRGB(116, 128, 152)
@@ -340,8 +353,8 @@ local function buildLungsArena(
 			)
 			local l = Instance.new("PointLight")
 			l.Color = Color3.fromRGB(190, 218, 255)
-			l.Brightness = 2.8
-			l.Range = 135
+			l.Brightness = 1.3
+			l.Range = 120
 			l.Parent = arch
 			table.insert(obstacles, { pos = Vector3.new(sx * 54, 0, sz * 54), radius = 10 })
 		end
@@ -376,12 +389,13 @@ local function buildLiverArena(
 	obstacles: { CoverObstacle }
 ): BasePart
 	Lighting.ClockTime = 0
-	Lighting.Brightness = 2.15
-	Lighting.Ambient = Color3.fromRGB(112, 68, 44)
-	Lighting.OutdoorAmbient = Color3.fromRGB(78, 44, 28)
-	Lighting.FogColor = Color3.fromRGB(52, 26, 16)
+	Lighting.Brightness = 1.45
+	Lighting.Ambient = Color3.fromRGB(88, 52, 34)
+	Lighting.OutdoorAmbient = Color3.fromRGB(62, 36, 22)
+	Lighting.FogColor = Color3.fromRGB(48, 24, 14)
 	Lighting.FogStart = 110
 	Lighting.FogEnd = 430
+	tuneBloom()
 
 	local floorColor = Color3.fromRGB(78, 36, 26)
 	local wallColor = Color3.fromRGB(98, 46, 32)
@@ -408,7 +422,7 @@ local function buildLiverArena(
 			)
 			local l = Instance.new("PointLight")
 			l.Color = Color3.fromRGB(245, 168, 108)
-			l.Brightness = 2.0
+			l.Brightness = 1.2
 			l.Range = 95
 			l.Parent = col
 			table.insert(obstacles, { pos = Vector3.new(x, 0, z), radius = 10 })
@@ -518,8 +532,8 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 	hubSpawn.Parent = arena
 	local hl = Instance.new("PointLight")
 	hl.Color = Color3.fromRGB(200, 222, 255)
-	hl.Brightness = 3.2
-	hl.Range = 100
+	hl.Brightness = 2.0
+	hl.Range = 115
 	hl.Parent = hubSpawn
 
 	-- Class pads (row 1).
@@ -679,8 +693,8 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 	labLamp.CanCollide = false
 	labLamp.CanQuery = false
 	local ll = Instance.new("PointLight")
-	ll.Color = Color3.fromRGB(240, 248, 255)
-	ll.Brightness = 4.5
+	ll.Color = Color3.fromRGB(235, 242, 255)
+	ll.Brightness = 1.5
 	ll.Range = 140
 	ll.Parent = labLamp
 
@@ -732,6 +746,37 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 		allyDummy = allyModel,
 		stagePads = stagePads,
 	}
+end
+
+function ArenaBuilder.sampleSpawn(stageId: string, minR: number, maxR: number): Vector3
+	local stage = Stages.getById(stageId)
+	if stage.shape == "corridors" then
+		-- Lungs cross-corridors: spawn deep inside one of the 4 bronchial arms.
+		local arm = math.random(1, 4)
+		local depth = 112 + math.random() * 40
+		local across = (math.random() * 2 - 1) * 42
+		if arm == 1 then
+			return Vector3.new(across, 2.2, -depth)
+		elseif arm == 2 then
+			return Vector3.new(across, 2.2, depth)
+		elseif arm == 3 then
+			return Vector3.new(depth, 2.2, across)
+		else
+			return Vector3.new(-depth, 2.2, across)
+		end
+	elseif stage.shape == "hex_hall" then
+		-- Liver hall (360 x 230): spawn inside outer ends/edges well inside the walls.
+		if math.random() < 0.65 then
+			local sx = if math.random() < 0.5 then -1 else 1
+			return Vector3.new(sx * (120 + math.random() * 42), 2.2, (math.random() * 2 - 1) * 94)
+		else
+			local sz = if math.random() < 0.5 then -1 else 1
+			return Vector3.new((math.random() * 2 - 1) * 145, 2.2, sz * (78 + math.random() * 20))
+		end
+	end
+	local theta = math.random() * math.pi * 2
+	local r = minR + math.random() * (maxR - minR)
+	return Vector3.new(math.cos(theta) * r, 2.2, math.sin(theta) * r)
 end
 
 return ArenaBuilder

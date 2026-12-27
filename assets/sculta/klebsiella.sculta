@@ -1,0 +1,10 @@
+# Klebsiella pneumoniae (thick encapsulated mucoid pill rod, Z-up, untextured).
+
+_inner = cyl(0.46, 0.92, segs=20, axis=y) | move(0, 0, 0.58)
+_fc = sphere(0.46, segs=20, rings=12) | move(0, 0.46, 0.58)
+_bc = sphere(0.46, segs=20, rings=12) | move(0, -0.46, 0.58)
+_ridge1 = torus(0.45, 0.06, segs=20, rings=10) | rot(90, 0, 0) | move(0, -0.22, 0.58)
+_ridge2 = torus(0.45, 0.06, segs=20, rings=10) | rot(90, 0, 0) | move(0, 0.22, 0.58)
+
+capsule = _inner | add(_fc) | add(_bc) | add(_ridge1) | add(_ridge2)
+  | mat("kleb_capsule", color=(0.62, 0.76, 0.32), metallic=0.0, roughness=0.35)

@@ -345,13 +345,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	local spawnPos = customPos
 	if not spawnPos then
 		local stage = Stages.getById(state.stageId)
-		local sx, sz = CombatMath.sampleSpawnRing(
-			math.random(),
-			math.random(),
-			stage.spawnMinR,
-			stage.spawnMaxR
-		)
-		spawnPos = Vector3.new(sx, 2.2, sz)
+		spawnPos = ArenaBuilder.sampleSpawn(state.stageId, stage.spawnMinR, stage.spawnMaxR)
 	end
 
 	local model = Instance.new("Model")
@@ -397,12 +391,13 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	body.CFrame = CFrame.lookAt(spawnPos, Vector3.new(lookTarget.X, spawnPos.Y, lookTarget.Z))
 	body.Parent = model
 
+	local visFlip = CFrame.Angles(0, math.rad(180), 0)
 	local tpl = tplName and Assets and Assets:FindFirstChild(tplName)
 	if tpl and tpl:IsA("Model") then
 		body.Transparency = 1
 		local clone = tpl:Clone()
 		clone.Name = "Visual"
-		clone:PivotTo(body.CFrame)
+		clone:PivotTo(body.CFrame * visFlip)
 		for _, d in clone:GetDescendants() do
 			if d:IsA("BasePart") then
 				d.Anchored = true
@@ -1474,7 +1469,7 @@ RunService.Heartbeat:Connect(function(dt)
 				enemy.primary.CFrame = cf
 				local vis = enemy.model:FindFirstChild("Visual")
 				if vis and vis:IsA("Model") then
-					vis:PivotTo(cf)
+					vis:PivotTo(cf * CFrame.Angles(0, math.rad(180), 0))
 				end
 				local ox = (enemy.weakpoint:GetAttribute("OffsetX") or 0) :: number
 				local oy = (enemy.weakpoint:GetAttribute("OffsetY") or 0) :: number
