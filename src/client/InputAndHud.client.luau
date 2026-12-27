@@ -14,8 +14,43 @@ local player = Players.LocalPlayer
 local camera = Workspace.CurrentCamera
 local fireRemote = Remotes.waitFor("FireShot")
 local switchRemote = Remotes.waitFor("SwitchAmmo")
+local reloadRemote = Remotes.waitFor("Reload")
 local pickRemote = Remotes.waitFor("PickAdaptation")
 local offerRemote = Remotes.waitFor("OfferAdaptations")
+local feedbackRemote = Remotes.waitFor("ShotFeedback")
+local selectClassRemote = Remotes.waitFor("SelectClass")
+local deployRemote = Remotes.waitFor("DeployToLevel")
+local returnHubRemote = Remotes.waitFor("ReturnToHub")
+
+-- Modern Audio API (AudioPlayer -> Wire -> AudioDeviceOutput) for crisp 2D tactical SFX.
+local audioOut = Instance.new("AudioDeviceOutput")
+audioOut.Parent = Workspace
+
+local function makeSfx(name: string, assetId: string, volume: number): AudioPlayer
+	local ap = Instance.new("AudioPlayer")
+	ap.Name = name
+	ap.Asset = assetId
+	ap.Volume = volume
+	ap.Parent = Workspace
+	local wire = Instance.new("Wire")
+	wire.SourceInstance = ap
+	wire.TargetInstance = audioOut
+	wire.Parent = ap
+	return ap
+end
+
+local sfxShoot = makeSfx("ShootSfx", "rbxassetid://107457358196366", 0.35)
+local sfxHit = makeSfx("HitSfx", "rbxassetid://137166459647708", 0.45)
+local sfxWeak = makeSfx("WeakpointSfx", "rbxassetid://108290646184559", 0.65)
+local sfxKill = makeSfx("KillSfx", "rbxassetid://75881627871349", 0.6)
+local sfxReload = makeSfx("ReloadSfx", "rbxassetid://138248399002834", 0.5)
+
+local function playSfx(ap: AudioPlayer)
+	pcall(function()
+		ap.TimePosition = 0
+		ap:Play()
+	end)
+end
 
 -- Modern Input Action System (InputContext + InputAction + InputBinding).
 local inputContext = Instance.new("InputContext")
@@ -45,58 +80,86 @@ local fireAction = makeAction(
 	Enum.InputActionType.Bool,
 	{ Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 }
 )
+local adsAction = makeAction(
+	"ADS",
+	Enum.InputActionType.Bool,
+	{ Enum.KeyCode.MouseRightButton, Enum.KeyCode.ButtonL2 }
+)
+local reloadAction =
+	makeAction("Reload", Enum.InputActionType.Bool, { Enum.KeyCode.R, Enum.KeyCode.ButtonX })
 local prevAmmoAction =
 	makeAction("PrevAmmo", Enum.InputActionType.Bool, { Enum.KeyCode.Q, Enum.KeyCode.ButtonL1 })
 local nextAmmoAction =
 	makeAction("NextAmmo", Enum.InputActionType.Bool, { Enum.KeyCode.E, Enum.KeyCode.ButtonR1 })
 
--- Minimal FPS placeholder viewmodel (chamber tint reflects active ammo mode).
+-- Tactile FPS placeholder weapon viewmodel (chamber color reflects active ammo mode).
 local viewModel = Instance.new("Model")
 viewModel.Name = "MacrophageViewModel"
-local vmBody = Instance.new("Part")
-vmBody.Size = Vector3.new(0.45, 0.5, 1.35)
-vmBody.Anchored = true
-vmBody.CanCollide = false
-vmBody.Color = Color3.fromRGB(220, 224, 234)
-vmBody.Material = Enum.Material.SmoothPlastic
-vmBody.Parent = viewModel
 
-local vmChamber = Instance.new("Part")
-vmChamber.Size = Vector3.new(0.48, 0.24, 0.55)
-vmChamber.Anchored = true
-vmChamber.CanCollide = false
-vmChamber.Material = Enum.Material.Neon
-vmChamber.Parent = viewModel
+local function vmPart(size: Vector3, color: Color3, material: Enum.Material): Part
+	local p = Instance.new("Part")
+	p.Size = size
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.Color = color
+	p.Material = material
+	p.Parent = viewModel
+	return p
+end
+
+local vmReceiver = vmPart(
+	Vector3.new(0.28, 0.32, 1.35),
+	Color3.fromRGB(218, 224, 236),
+	Enum.Material.SmoothPlastic
+)
+local vmBarrel =
+	vmPart(Vector3.new(0.14, 0.14, 0.72), Color3.fromRGB(110, 120, 138), Enum.Material.Metal)
+local vmChamber =
+	vmPart(Vector3.new(0.30, 0.14, 0.44), Color3.fromRGB(242, 108, 64), Enum.Material.Neon)
+local vmMuzzleFlash =
+	vmPart(Vector3.new(0.28, 0.28, 0.28), Color3.fromRGB(255, 236, 150), Enum.Material.Neon)
+vmMuzzleFlash.Transparency = 1
 viewModel.Parent = camera
 
--- Placeholder text-only HUD (no textures).
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "ImmuneHud"
 screenGui.ResetOnSpawn = false
 screenGui.Parent = player:WaitForChild("PlayerGui")
 
 local topLabel = Instance.new("TextLabel")
-topLabel.Size = UDim2.fromOffset(480, 44)
+topLabel.Size = UDim2.fromOffset(480, 42)
 topLabel.Position = UDim2.new(0.5, -240, 0, 12)
-topLabel.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+topLabel.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
 topLabel.BackgroundTransparency = 0.25
 topLabel.TextColor3 = Color3.new(1, 1, 1)
 topLabel.Font = Enum.Font.GothamBold
 topLabel.TextSize = 18
-topLabel.Text = "LOADING..."
+topLabel.Text = "HUB"
 topLabel.Parent = screenGui
 
 local bottomLabel = Instance.new("TextLabel")
-bottomLabel.Size = UDim2.fromOffset(360, 62)
-bottomLabel.Position = UDim2.new(0, 16, 1, -78)
-bottomLabel.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+bottomLabel.Size = UDim2.fromOffset(390, 68)
+bottomLabel.Position = UDim2.new(0, 16, 1, -84)
+bottomLabel.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
 bottomLabel.BackgroundTransparency = 0.25
 bottomLabel.TextColor3 = Color3.new(1, 1, 1)
 bottomLabel.Font = Enum.Font.GothamBold
 bottomLabel.TextSize = 16
 bottomLabel.TextWrapped = true
-bottomLabel.Text = "MACROPHAGE"
+bottomLabel.Text = ""
 bottomLabel.Parent = screenGui
+
+local ammoLabel = Instance.new("TextLabel")
+ammoLabel.Size = UDim2.fromOffset(180, 56)
+ammoLabel.Position = UDim2.new(1, -196, 1, -72)
+ammoLabel.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+ammoLabel.BackgroundTransparency = 0.25
+ammoLabel.TextColor3 = Color3.new(1, 1, 1)
+ammoLabel.Font = Enum.Font.GothamBold
+ammoLabel.TextSize = 24
+ammoLabel.Text = "24 / 24"
+ammoLabel.Parent = screenGui
 
 local crosshair = Instance.new("TextLabel")
 crosshair.Size = UDim2.fromOffset(24, 24)
@@ -108,25 +171,89 @@ crosshair.TextSize = 20
 crosshair.Text = "+"
 crosshair.Parent = screenGui
 
+local hitmarker = Instance.new("TextLabel")
+hitmarker.Size = UDim2.fromOffset(48, 48)
+hitmarker.Position = UDim2.new(0.5, -24, 0.5, -24)
+hitmarker.BackgroundTransparency = 1
+hitmarker.TextColor3 = Color3.new(1, 1, 1)
+hitmarker.Font = Enum.Font.GothamBlack
+hitmarker.TextSize = 28
+hitmarker.Text = "X"
+hitmarker.Visible = false
+hitmarker.Parent = screenGui
+
+-- Hub Class Select Panel.
+local hubFrame = Instance.new("Frame")
+hubFrame.Size = UDim2.fromOffset(660, 300)
+hubFrame.Position = UDim2.new(0.5, -330, 0.5, -150)
+hubFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+hubFrame.BackgroundTransparency = 0.08
+hubFrame.Visible = false
+hubFrame.Parent = screenGui
+
+local hubTitle = Instance.new("TextLabel")
+hubTitle.Size = UDim2.new(1, -20, 0, 38)
+hubTitle.Position = UDim2.fromOffset(10, 10)
+hubTitle.BackgroundTransparency = 1
+hubTitle.TextColor3 = Color3.fromRGB(140, 220, 255)
+hubTitle.Font = Enum.Font.GothamBold
+hubTitle.TextSize = 22
+hubTitle.Text = "SELECT YOUR CLASS"
+hubTitle.Parent = hubFrame
+
+local selectedClassId = Classes.MACROPHAGE.id
+local classButtons: { [string]: TextButton } = {}
+for i, def in Classes.ROSTER do
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.fromOffset(200, 155)
+	btn.Position = UDim2.fromOffset(18 + (i - 1) * 212, 60)
+	btn.BackgroundColor3 = if def.unlocked
+		then Color3.fromRGB(42, 66, 86)
+		else Color3.fromRGB(34, 34, 40)
+	btn.TextColor3 = if def.unlocked then Color3.new(1, 1, 1) else Color3.fromRGB(150, 150, 160)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 15
+	btn.TextWrapped = true
+	btn.Text = if def.unlocked
+		then `{def.displayName}\n\n{def.summary}`
+		else `{def.displayName}\n[LOCKED]\n\n{def.summary}`
+	btn.AutoButtonColor = def.unlocked
+	btn.Parent = hubFrame
+	if def.unlocked then
+		btn.Activated:Connect(function()
+			selectedClassId = def.id
+			selectClassRemote:FireServer(def.id)
+			for cid, b in classButtons do
+				b.BackgroundColor3 = if cid == selectedClassId
+					then Color3.fromRGB(54, 112, 138)
+					else Color3.fromRGB(42, 66, 86)
+			end
+		end)
+	end
+	classButtons[def.id] = btn
+end
+
+local deployBtn = Instance.new("TextButton")
+deployBtn.Size = UDim2.fromOffset(220, 48)
+deployBtn.Position = UDim2.new(0.5, -110, 1, -64)
+deployBtn.BackgroundColor3 = Color3.fromRGB(46, 178, 92)
+deployBtn.TextColor3 = Color3.new(1, 1, 1)
+deployBtn.Font = Enum.Font.GothamBold
+deployBtn.TextSize = 20
+deployBtn.Text = "DEPLOY"
+deployBtn.Parent = hubFrame
+deployBtn.Activated:Connect(function()
+	deployRemote:FireServer()
+end)
+
+-- Adaptation Modal with explicit select -> CONFIRM flow.
 local adaptFrame = Instance.new("Frame")
-adaptFrame.Size = UDim2.fromOffset(660, 240)
-adaptFrame.Position = UDim2.new(0.5, -330, 0.5, -120)
+adaptFrame.Size = UDim2.fromOffset(660, 300)
+adaptFrame.Position = UDim2.new(0.5, -330, 0.5, -150)
 adaptFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
-adaptFrame.BackgroundTransparency = 0.1
+adaptFrame.BackgroundTransparency = 0.08
 adaptFrame.Visible = false
 adaptFrame.Parent = screenGui
-
-local function setAdaptationModalOpen(open: boolean)
-	adaptFrame.Visible = open
-	crosshair.Visible = not open
-	if open then
-		player.CameraMode = Enum.CameraMode.Classic
-		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-	else
-		player.CameraMode = Enum.CameraMode.LockFirstPerson
-		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-	end
-end
 
 local adaptTitle = Instance.new("TextLabel")
 adaptTitle.Size = UDim2.new(1, -20, 0, 36)
@@ -138,8 +265,45 @@ adaptTitle.TextSize = 20
 adaptTitle.Text = "CHOOSE AN ADAPTATION"
 adaptTitle.Parent = adaptFrame
 
-local cards: { TextButton } = {}
+local selectedAdaptId: string? = nil
 local cardIds: { string? } = {}
+local cards: { TextButton } = {}
+
+local confirmBtn = Instance.new("TextButton")
+confirmBtn.Size = UDim2.fromOffset(220, 46)
+confirmBtn.Position = UDim2.new(0.5, -110, 1, -60)
+confirmBtn.BackgroundColor3 = Color3.fromRGB(70, 74, 84)
+confirmBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+confirmBtn.Font = Enum.Font.GothamBold
+confirmBtn.TextSize = 18
+confirmBtn.Text = "SELECT A CARD"
+confirmBtn.Active = false
+confirmBtn.Parent = adaptFrame
+
+local function updateAdaptHighlight()
+	for i, btn in cards do
+		local isSel = (cardIds[i] ~= nil and cardIds[i] == selectedAdaptId)
+		btn.BackgroundColor3 = if isSel
+			then Color3.fromRGB(72, 108, 148)
+			else Color3.fromRGB(38, 44, 58)
+		btn.BorderSizePixel = if isSel then 3 else 1
+		btn.BorderColor3 = if isSel
+			then Color3.fromRGB(255, 220, 96)
+			else Color3.fromRGB(80, 88, 106)
+	end
+	if selectedAdaptId then
+		confirmBtn.Active = true
+		confirmBtn.BackgroundColor3 = Color3.fromRGB(235, 178, 52)
+		confirmBtn.TextColor3 = Color3.fromRGB(16, 16, 20)
+		confirmBtn.Text = "CONFIRM"
+	else
+		confirmBtn.Active = false
+		confirmBtn.BackgroundColor3 = Color3.fromRGB(70, 74, 84)
+		confirmBtn.TextColor3 = Color3.fromRGB(200, 200, 210)
+		confirmBtn.Text = "SELECT A CARD"
+	end
+end
+
 for i = 1, 3 do
 	local btn = Instance.new("TextButton")
 	btn.Size = UDim2.fromOffset(200, 168)
@@ -154,32 +318,85 @@ for i = 1, 3 do
 	btn.Activated:Connect(function()
 		local id = cardIds[i]
 		if id and adaptFrame.Visible then
-			pickRemote:FireServer(id)
-			setAdaptationModalOpen(false)
+			selectedAdaptId = id
+			updateAdaptHighlight()
 		end
 	end)
 	table.insert(cards, btn)
 end
 
+-- End-of-run Return to Hub button.
+local endBtn = Instance.new("TextButton")
+endBtn.Size = UDim2.fromOffset(260, 56)
+endBtn.Position = UDim2.new(0.5, -130, 0.5, 40)
+endBtn.BackgroundColor3 = Color3.fromRGB(64, 128, 220)
+endBtn.TextColor3 = Color3.new(1, 1, 1)
+endBtn.Font = Enum.Font.GothamBold
+endBtn.TextSize = 20
+endBtn.Text = "RETURN TO HUB"
+endBtn.Visible = false
+endBtn.Parent = screenGui
+endBtn.Activated:Connect(function()
+	returnHubRemote:FireServer()
+end)
+
+local function syncCameraLock()
+	local phase = Workspace:GetAttribute("Phase") or "Hub"
+	local modalOpen = (phase == "Hub")
+		or (phase == "Adaptation" and adaptFrame.Visible)
+		or (phase == "Victory")
+		or (phase == "Defeat")
+	hubFrame.Visible = (phase == "Hub")
+	endBtn.Visible = (phase == "Victory" or phase == "Defeat")
+	crosshair.Visible = not modalOpen
+	bottomLabel.Visible = (phase ~= "Hub")
+	ammoLabel.Visible = (phase ~= "Hub")
+	local vmTrans = if phase == "Hub" then 1 else 0
+	vmReceiver.Transparency = vmTrans
+	vmBarrel.Transparency = vmTrans
+	vmChamber.Transparency = vmTrans
+	if phase == "Hub" then
+		vmMuzzleFlash.Transparency = 1
+	end
+	if modalOpen then
+		player.CameraMode = Enum.CameraMode.Classic
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	else
+		player.CameraMode = Enum.CameraMode.LockFirstPerson
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+	end
+end
+
+confirmBtn.Activated:Connect(function()
+	if selectedAdaptId and adaptFrame.Visible then
+		pickRemote:FireServer(selectedAdaptId)
+		selectedAdaptId = nil
+		adaptFrame.Visible = false
+		syncCameraLock()
+	end
+end)
+
 local function updateSwitchHint(): string
 	local preferred = UserInputService.PreferredInput
 	if preferred == Enum.PreferredInput.Gamepad then
-		return "L1/R1: Cycle Ammo | R2: Fire"
+		return "L1/R1: Cycle Ammo | R2: Fire | L2: ADS | X: Reload"
 	elseif preferred == Enum.PreferredInput.Touch then
-		return "Use on-screen buttons"
+		return "On-screen controls"
 	end
-	return "Q/E: Cycle Ammo | LMB: Fire"
+	return "Q/E: Cycle | LMB: Fire | RMB: ADS | R: Reload"
 end
 
 local function refreshHud()
-	local phase = Workspace:GetAttribute("Phase") or "Waiting"
+	local phase = Workspace:GetAttribute("Phase") or "Hub"
 	local wave = Workspace:GetAttribute("WaveIndex") or 0
 	local total = Workspace:GetAttribute("TotalWaves") or 0
 	local hp = Workspace:GetAttribute("OrganHp") or 0
 	local maxHp = Workspace:GetAttribute("OrganMaxHp") or 200
 	local timer = Workspace:GetAttribute("AdaptationTimer") or 0
 
-	if phase == "Adaptation" then
+	if phase == "Hub" then
+		topLabel.Text = "IMMUNE DEFENSE — HUB"
+	elseif phase == "Adaptation" then
 		topLabel.Text = `ADAPTATION PICK ({timer}s) | ORGAN {hp}/{maxHp}`
 	elseif phase == "Wave" then
 		topLabel.Text = `WAVE {wave}/{total} | ORGAN {hp}/{maxHp}`
@@ -195,20 +412,68 @@ local function refreshHud()
 		vmChamber.Color = Color3.new(mode.color[1], mode.color[2], mode.color[3])
 	end
 	bottomLabel.Text = `MACROPHAGE | {label} ({role})\n{updateSwitchHint()}`
+
+	local ammo = player:GetAttribute("Ammo") or 0
+	local maxAmmo = player:GetAttribute("MaxAmmo") or 0
+	local reloading = player:GetAttribute("Reloading") == true
+	ammoLabel.Text = if reloading then "RELOADING" else `{ammo} / {maxAmmo}`
 end
+
+local hitmarkerUntil = 0
+local muzzleFlashUntil = 0
+local recoilOffset = 0
+local localFireCooldown = 0
+local adsAlpha = 0
+
+feedbackRemote.OnClientEvent:Connect(function(kind: string)
+	hitmarkerUntil = time() + 0.14
+	hitmarker.Visible = true
+	if kind == "weakpoint_kill" then
+		hitmarker.TextColor3 = Color3.fromRGB(255, 72, 64)
+		hitmarker.TextSize = 36
+		playSfx(sfxWeak)
+		playSfx(sfxKill)
+	elseif kind == "kill" then
+		hitmarker.TextColor3 = Color3.fromRGB(255, 72, 64)
+		hitmarker.TextSize = 32
+		playSfx(sfxKill)
+	elseif kind == "weakpoint" then
+		hitmarker.TextColor3 = Color3.fromRGB(255, 220, 72)
+		hitmarker.TextSize = 34
+		playSfx(sfxWeak)
+	elseif kind == "heal" then
+		hitmarker.TextColor3 = Color3.fromRGB(80, 240, 128)
+		hitmarker.TextSize = 28
+		playSfx(sfxHit)
+	else
+		hitmarker.TextColor3 = Color3.new(1, 1, 1)
+		hitmarker.TextSize = 26
+		playSfx(sfxHit)
+	end
+end)
 
 prevAmmoAction.Pressed:Connect(function()
 	switchRemote:FireServer(-1)
 end)
-
 nextAmmoAction.Pressed:Connect(function()
 	switchRemote:FireServer(1)
+end)
+reloadAction.Pressed:Connect(function()
+	reloadRemote:FireServer()
+end)
+
+player:GetAttributeChangedSignal("Reloading"):Connect(function()
+	if player:GetAttribute("Reloading") == true then
+		playSfx(sfxReload)
+	end
+	refreshHud()
 end)
 
 offerRemote.OnClientEvent:Connect(function(picks)
 	if not picks or #picks == 0 then
 		return
 	end
+	selectedAdaptId = nil
 	for i, btn in cards do
 		local item = picks[i]
 		if item then
@@ -220,30 +485,78 @@ offerRemote.OnClientEvent:Connect(function(picks)
 			btn.Visible = false
 		end
 	end
-	setAdaptationModalOpen(true)
+	adaptFrame.Visible = true
+	updateAdaptHighlight()
+	syncCameraLock()
 end)
 
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshHud)
-player:GetAttributeChangedSignal("AmmoMode"):Connect(refreshHud)
+for _, attr in { "AmmoMode", "Ammo", "MaxAmmo" } do
+	player:GetAttributeChangedSignal(attr):Connect(refreshHud)
+end
 for _, attr in { "Phase", "WaveIndex", "OrganHp", "AdaptationTimer" } do
 	Workspace:GetAttributeChangedSignal(attr):Connect(function()
 		refreshHud()
-		if attr == "Phase" and Workspace:GetAttribute("Phase") ~= "Adaptation" then
-			setAdaptationModalOpen(false)
+		if attr == "Phase" then
+			if Workspace:GetAttribute("Phase") ~= "Adaptation" then
+				adaptFrame.Visible = false
+			end
+			syncCameraLock()
 		end
 	end)
 end
 
--- Start in FPS mode.
-setAdaptationModalOpen(false)
+syncCameraLock()
 refreshHud()
 
-RunService.RenderStepped:Connect(function()
-	local cf = camera.CFrame
-	vmBody.CFrame = cf * CFrame.new(0.85, -0.7, -1.6)
-	vmChamber.CFrame = cf * CFrame.new(0.85, -0.45, -1.55)
+RunService.RenderStepped:Connect(function(dt)
+	local now = time()
+	local phase = Workspace:GetAttribute("Phase") or "Hub"
+	local inCombat = (phase == "Wave" or phase == "Waiting")
+	local modeId = tostring(player:GetAttribute("AmmoMode") or "Phagocyte")
+	local mode = Classes.getMode("Macrophage", modeId)
 
-	if not adaptFrame.Visible and fireAction:GetState() == true then
-		fireRemote:FireServer(cf.Position + cf.LookVector * 2.0, cf.LookVector)
+	-- Smooth ADS FOV zoom & viewmodel centering (Modern Warfare feel).
+	local aiming = inCombat and adsAction:GetState() == true
+	local targetAds = if aiming then 1 else 0
+	adsAlpha += (targetAds - adsAlpha) * math.min(1, dt * 16)
+	local targetFov = if mode then (75 + (mode.adsFov - 75) * adsAlpha) else 75
+	camera.FieldOfView = targetFov
+
+	recoilOffset = math.max(0, recoilOffset - dt * 1.4)
+	if now >= hitmarkerUntil then
+		hitmarker.Visible = false
+	end
+	vmMuzzleFlash.Transparency = if now < muzzleFlashUntil then 0.1 else 1
+
+	-- Position FPS viewmodel relative to camera (hip -> centered ADS + recoil kick).
+	local cf = camera.CFrame
+	local hipPos = Vector3.new(0.72, -0.52, -1.5)
+	local adsPos = Vector3.new(0.0, -0.34, -1.25)
+	local vmOffset = hipPos:Lerp(adsPos, adsAlpha) + Vector3.new(0, 0, recoilOffset)
+	local vmCf = cf * CFrame.new(vmOffset) * CFrame.Angles(recoilOffset * 0.65, 0, 0)
+	vmReceiver.CFrame = vmCf
+	vmBarrel.CFrame = vmCf * CFrame.new(0, 0.04, -0.82)
+	vmChamber.CFrame = vmCf * CFrame.new(0, 0.18, -0.1)
+	vmMuzzleFlash.CFrame = vmCf * CFrame.new(0, 0.04, -1.25)
+
+	if localFireCooldown > 0 then
+		localFireCooldown -= dt
+	end
+	if
+		inCombat
+		and not adaptFrame.Visible
+		and fireAction:GetState() == true
+		and localFireCooldown <= 0
+		and player:GetAttribute("Reloading") ~= true
+		and (player:GetAttribute("Ammo") or 0) > 0
+		and mode
+	then
+		localFireCooldown = mode.fireCooldown
+		muzzleFlashUntil = now + 0.045
+		recoilOffset = math.min(0.28, recoilOffset + mode.recoilKick)
+		camera.CFrame = cf * CFrame.Angles(mode.recoilPitch * (1 - adsAlpha * 0.35), 0, 0)
+		playSfx(sfxShoot)
+		fireRemote:FireServer(cf.Position, cf.LookVector)
 	end
 end)

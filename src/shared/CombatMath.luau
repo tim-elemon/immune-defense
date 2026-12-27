@@ -8,11 +8,13 @@ export type TargetState = {
 	kind: TargetKind,
 	slowed: boolean?,
 	killed: boolean?,
+	weakpoint: boolean?,
 }
 
 export type HitResult = {
 	damage: number,
 	heal: number,
+	weakpoint: boolean,
 	slowDuration: number,
 	slowFactor: number,
 	rootDuration: number,
@@ -25,6 +27,8 @@ export type HitResult = {
 
 local CombatMath = {}
 
+CombatMath.WEAKPOINT_MULT = 2.0
+CombatMath.AGGRO_RANGE = 24
 CombatMath.ROOT_DURATION = 1.25
 CombatMath.PUDDLE_DURATION = 4.0
 CombatMath.TRIAGE_HEAL = 10
@@ -40,6 +44,7 @@ function CombatMath.resolveHit(
 	local result: HitResult = {
 		damage = 0,
 		heal = 0,
+		weakpoint = false,
 		slowDuration = 0,
 		slowFactor = 1,
 		rootDuration = 0,
@@ -54,7 +59,12 @@ function CombatMath.resolveHit(
 		if mode.id == "Repair" then
 			return result
 		end
-		result.damage = mode.damage
+		local dmg = mode.damage
+		if target.weakpoint then
+			dmg = math.floor(dmg * CombatMath.WEAKPOINT_MULT + 0.5)
+			result.weakpoint = true
+		end
+		result.damage = dmg
 		if mode.slowDuration > 0 then
 			result.slowDuration = mode.slowDuration
 			result.slowFactor = mode.slowFactor
@@ -86,7 +96,6 @@ function CombatMath.resolveHit(
 	return result
 end
 
--- Returns whether Overclocked Golgi fires a free pulse of fromMode.
 function CombatMath.canFireSwitchPulse(
 	owned: { [string]: boolean },
 	lastPulseTime: number?,
@@ -99,6 +108,42 @@ function CombatMath.canFireSwitchPulse(
 		return true
 	end
 	return (now - lastPulseTime) >= CombatMath.GOLGI_COOLDOWN
+end
+
+-- Returns ("player", index) if a living player is within aggroRange, else ("organ", nil).
+function CombatMath.pickEnemyTarget(
+	enemyX: number,
+	enemyZ: number,
+	players: { { x: number, z: number } },
+	aggroRange: number
+): ("player" | "organ", number?)
+	local bestIdx: number? = nil
+	local bestDistSq = aggroRange * aggroRange
+	for i, p in players do
+		local dx = p.x - enemyX
+		local dz = p.z - enemyZ
+		local dSq = dx * dx + dz * dz
+		if dSq <= bestDistSq then
+			bestDistSq = dSq
+			bestIdx = i
+		end
+	end
+	if bestIdx then
+		return "player", bestIdx
+	end
+	return "organ", nil
+end
+
+-- Returns (x, z) on a ring around (0, 0) using two uniform [0, 1) samples.
+function CombatMath.sampleSpawnRing(
+	angle01: number,
+	radius01: number,
+	minR: number,
+	maxR: number
+): (number, number)
+	local theta = angle01 * math.pi * 2
+	local r = minR + (maxR - minR) * radius01
+	return math.cos(theta) * r, math.sin(theta) * r
 end
 
 return CombatMath

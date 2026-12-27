@@ -15,7 +15,7 @@ assert(WaveState.scaleCount(4, 4) == 10)
 assert(WaveState.scaleCount(4, 9) == 10)
 
 local st = WaveState.new(2)
-assert(st.phase == "Waiting" and st.totalWaves == 4)
+assert(st.phase == "Hub" and st.totalWaves == 4)
 local players = { 101, 202 }
 
 -- Wave 1 clear -> Waiting (adaptation only every 2 waves).
@@ -38,10 +38,12 @@ assert(WaveState.startNextWave(st, 2))
 drainWave(st, players)
 assert(st.phase == "Waiting")
 
--- Wave 4 clear -> Victory.
+-- Wave 4 clear -> Victory -> resetToHub.
 assert(WaveState.startNextWave(st, 2))
 drainWave(st, players)
 assert(st.phase == "Victory")
+WaveState.resetToHub(st, 2)
+assert(st.phase == "Hub" and st.waveIndex == 0 and st.organHp == st.organMaxHp)
 
 -- Organ damage / heal / defeat path.
 local st2 = WaveState.new(1)

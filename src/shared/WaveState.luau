@@ -1,6 +1,6 @@
 --!strict
 
-export type Phase = "Waiting" | "Wave" | "Adaptation" | "Victory" | "Defeat"
+export type Phase = "Hub" | "Waiting" | "Wave" | "Adaptation" | "Victory" | "Defeat"
 
 export type EnemyDef = {
 	id: string,
@@ -8,6 +8,8 @@ export type EnemyDef = {
 	hp: number,
 	speed: number,
 	organDamage: number,
+	playerDamage: number,
+	attackCooldown: number,
 	color: { number },
 }
 
@@ -32,7 +34,7 @@ export type State = {
 
 local WaveState = {}
 
-WaveState.ADAPTATION_DURATION = 20
+WaveState.ADAPTATION_DURATION = 25
 WaveState.ADAPTATION_EVERY_WAVES = 2
 WaveState.ORGAN_MAX_HP = 200
 
@@ -41,47 +43,40 @@ WaveState.ENEMIES = {
 		id = "Bacterium",
 		label = "BACTERIUM",
 		hp = 60,
-		speed = 9,
+		speed = 10,
 		organDamage = 18,
+		playerDamage = 12,
+		attackCooldown = 1.0,
 		color = { 0.56, 0.22, 0.72 },
 	},
 	Spore = {
 		id = "Spore",
 		label = "SPORE",
-		hp = 28,
-		speed = 15,
+		hp = 30,
+		speed = 16,
 		organDamage = 10,
+		playerDamage = 7,
+		attackCooldown = 0.85,
 		color = { 0.85, 0.76, 0.18 },
 	},
 } :: { [string]: EnemyDef }
 
 WaveState.WAVES = {
 	{
-		spawns = {
-			{ enemyId = "Bacterium", count = 5 },
-		},
-		spawnInterval = 1.6,
+		spawns = { { enemyId = "Bacterium", count = 5 } },
+		spawnInterval = 1.5,
 	},
 	{
-		spawns = {
-			{ enemyId = "Bacterium", count = 4 },
-			{ enemyId = "Spore", count = 6 },
-		},
-		spawnInterval = 1.2,
+		spawns = { { enemyId = "Bacterium", count = 4 }, { enemyId = "Spore", count = 6 } },
+		spawnInterval = 1.1,
 	},
 	{
-		spawns = {
-			{ enemyId = "Bacterium", count = 6 },
-			{ enemyId = "Spore", count = 10 },
-		},
-		spawnInterval = 0.9,
+		spawns = { { enemyId = "Bacterium", count = 6 }, { enemyId = "Spore", count = 10 } },
+		spawnInterval = 0.85,
 	},
 	{
-		spawns = {
-			{ enemyId = "Bacterium", count = 8 },
-			{ enemyId = "Spore", count = 12 },
-		},
-		spawnInterval = 0.75,
+		spawns = { { enemyId = "Bacterium", count = 8 }, { enemyId = "Spore", count = 12 } },
+		spawnInterval = 0.7,
 	},
 } :: { WaveDef }
 
@@ -92,7 +87,7 @@ end
 
 function WaveState.new(squadSize: number): State
 	return {
-		phase = "Waiting",
+		phase = "Hub",
 		waveIndex = 0,
 		totalWaves = #WaveState.WAVES,
 		organHp = WaveState.ORGAN_MAX_HP,
@@ -104,6 +99,17 @@ function WaveState.new(squadSize: number): State
 		pendingPicks = {},
 		adaptationTimer = 0,
 	}
+end
+
+function WaveState.resetToHub(state: State, squadSize: number)
+	state.phase = "Hub"
+	state.waveIndex = 0
+	state.organHp = WaveState.ORGAN_MAX_HP
+	state.squadSize = math.clamp(squadSize, 1, 4)
+	state.remainingSpawns = {}
+	state.activeEnemies = 0
+	state.pendingPicks = {}
+	state.adaptationTimer = 0
 end
 
 function WaveState.startNextWave(state: State, squadSize: number): boolean
@@ -125,7 +131,6 @@ function WaveState.startNextWave(state: State, squadSize: number): boolean
 	state.remainingSpawns = {}
 	state.activeEnemies = 0
 
-	-- Interleave enemy groups so waves feel varied instead of monolithic blocks.
 	local counts: { { enemyId: string, left: number } } = {}
 	local total = 0
 	for _, entry in waveDef.spawns do
@@ -142,7 +147,6 @@ function WaveState.startNextWave(state: State, squadSize: number): boolean
 			end
 		end
 	end
-
 	return true
 end
 

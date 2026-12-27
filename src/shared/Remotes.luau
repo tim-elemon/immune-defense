@@ -5,7 +5,17 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = {}
 
 local FOLDER_NAME = "ImmuneDefenseRemotes"
-local NAMES = { "FireShot", "SwitchAmmo", "PickAdaptation", "OfferAdaptations" }
+local NAMES = {
+	"FireShot",
+	"SwitchAmmo",
+	"Reload",
+	"PickAdaptation",
+	"OfferAdaptations",
+	"ShotFeedback",
+	"SelectClass",
+	"DeployToLevel",
+	"ReturnToHub",
+}
 
 function Remotes.getFolder(): Folder
 	local existing = ReplicatedStorage:FindFirstChild(FOLDER_NAME)

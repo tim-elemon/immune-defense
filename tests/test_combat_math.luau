@@ -51,6 +51,31 @@ local pNoMark =
 	CombatMath.resolveHit(phagocyte, all, { kind = "enemy", slowed = false, killed = false })
 assert(pNoMark.detonatedMark == false and pNoMark.chainCount == 0)
 
+-- Weakpoint multiplier applies cleanly (2x) and flags weakpoint=true.
+local pWeak = CombatMath.resolveHit(phagocyte, {}, { kind = "enemy", weakpoint = true })
+assert(pWeak.weakpoint == true)
+assert(pWeak.damage == math.floor(phagocyte.damage * CombatMath.WEAKPOINT_MULT + 0.5))
+
+local pWeakMark =
+	CombatMath.resolveHit(phagocyte, all, { kind = "enemy", slowed = true, weakpoint = true })
+assert(pWeakMark.weakpoint == true and pWeakMark.detonatedMark == true)
+assert(
+	pWeakMark.damage
+		== math.floor(phagocyte.damage * CombatMath.WEAKPOINT_MULT + 0.5)
+			+ CombatMath.MARK_BONUS_DAMAGE
+)
+
+-- Enemy targeting: prefers closest player in aggro range, else organ.
+local kind1, idx1 = CombatMath.pickEnemyTarget(0, 0, { { x = 30, z = 0 }, { x = 15, z = 0 } }, 24)
+assert(kind1 == "player" and idx1 == 2)
+local kind2, idx2 = CombatMath.pickEnemyTarget(0, 0, { { x = 40, z = 0 }, { x = 0, z = 30 } }, 24)
+assert(kind2 == "organ" and idx2 == nil)
+
+-- Spawn ring produces points within [minR, maxR].
+local sx, sz = CombatMath.sampleSpawnRing(0.25, 0.5, 60, 80)
+local dist = math.sqrt(sx * sx + sz * sz)
+assert(dist >= 69.9 and dist <= 70.1, "expected radius ~70, got " .. dist)
+
 local aHeal = CombatMath.resolveHit(repair, all, { kind = "ally" })
 assert(aHeal.heal == repair.heal and aHeal.triageHeal == CombatMath.TRIAGE_HEAL)
 
