@@ -29,23 +29,28 @@ assert(st.phase == "Testing")
 WaveState.damageOrgan(st, 999)
 assert(st.phase == "Testing")
 
--- Lungs stage progression.
+-- Lungs stage progression (10 waves, adaptation every 2 waves = 4 picks).
 WaveState.resetToHub(st, 2)
 WaveState.setStage(st, "lungs")
 assert(st.stageId == "lungs" and st.organHp == Stages.getById("lungs").organMaxHp)
-assert(WaveState.startNextWave(st, 2, "lungs"))
-assert(st.remainingSpawns[1] == "Streptococcus")
-drainWave(st, { 1, 2 })
-assert(st.phase == "Waiting")
-assert(WaveState.startNextWave(st, 2))
-drainWave(st, { 1, 2 })
-assert(st.phase == "Adaptation")
-assert(WaveState.recordPick(st, 1) == false)
-assert(WaveState.recordPick(st, 2) == true)
-assert(WaveState.startNextWave(st, 2))
-drainWave(st, { 1, 2 })
-assert(WaveState.startNextWave(st, 2))
-drainWave(st, { 1, 2 })
-assert(st.phase == "Victory")
+local adaptCount = 0
+for w = 1, 10 do
+	assert(WaveState.startNextWave(st, 2, if w == 1 then "lungs" else nil))
+	if w == 1 then
+		assert(st.remainingSpawns[1] == "Streptococcus")
+	end
+	drainWave(st, { 1, 2 })
+	if w == 10 then
+		assert(st.phase == "Victory")
+	elseif w % 2 == 0 then
+		adaptCount += 1
+		assert(st.phase == "Adaptation")
+		assert(WaveState.recordPick(st, 1) == false)
+		assert(WaveState.recordPick(st, 2) == true)
+	else
+		assert(st.phase == "Waiting")
+	end
+end
+assert(adaptCount == 4, "expected 4 adaptation picks across 10 waves, got " .. adaptCount)
 
 print("test_wave_state ok")

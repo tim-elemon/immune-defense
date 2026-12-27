@@ -240,6 +240,61 @@ function CombatMath.canPayAbilityHp(hp: number, hpCost: number): boolean
 	return hp > hpCost
 end
 
+CombatMath.BASE_RESPAWN_SECONDS = 10
+CombatMath.RESPAWN_STEP_SECONDS = 5
+
+function CombatMath.getRespawnDuration(deathCount: number): number
+	local n = math.max(1, math.floor(deathCount))
+	return CombatMath.BASE_RESPAWN_SECONDS + (n - 1) * CombatMath.RESPAWN_STEP_SECONDS
+end
+
+-- Shared swim pose applied identically to server hitbox (Body + Weakpoint) and client Visual.
+function CombatMath.sampleSwimPose(
+	phase: number,
+	isRod: boolean,
+	rooted: boolean
+): (number, number, number, number)
+	if rooted then
+		return math.sin(phase * 3.2) * 0.14,
+			math.cos(phase * 3.8) * 0.05,
+			math.sin(phase * 4.5) * 0.07,
+			math.sin(phase * 5.0) * 0.10
+	elseif isRod then
+		return math.sin(phase) * 0.72,
+			math.cos(phase * 0.95) * 0.07,
+			math.sin(phase * 1.45) * 0.16,
+			math.sin(phase * 1.1) * 0.06
+	end
+	return math.sin(phase * 0.9) * 0.95,
+		math.cos(phase * 0.85) * 0.10,
+		math.sin(phase * 0.7) * 0.12,
+		math.sin(phase * 0.65) * 0.14
+end
+
+-- Full 3D swimming steering: tangent-slides around obstacles in XZ and climbs/dives toward target Y.
+function CombatMath.steerAroundObstacles3D(
+	posX: number,
+	posY: number,
+	posZ: number,
+	dirX: number,
+	dirY: number,
+	dirZ: number,
+	obstacles: { { x: number, z: number, radius: number } },
+	steerSign: number
+): (number, number, number, number)
+	local horizX, horizZ, nextSign =
+		CombatMath.steerAroundObstacles(posX, posZ, dirX, dirZ, obstacles, steerSign)
+	local totalLen = math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ)
+	local uy = if totalLen > 0.001 then math.clamp(dirY / totalLen, -0.82, 0.82) else 0
+	local hScale = math.sqrt(math.max(0.05, 1 - uy * uy))
+	local vx, vy, vz = horizX * hScale, uy, horizZ * hScale
+	local vLen = math.sqrt(vx * vx + vy * vy + vz * vz)
+	if vLen < 0.001 then
+		return 0, 0, -1, nextSign
+	end
+	return vx / vLen, vy / vLen, vz / vLen, nextSign
+end
+
 -- Tangent-sliding obstacle steering: glides smoothly around cover without head-on stalling.
 function CombatMath.steerAroundObstacles(
 	posX: number,

@@ -53,7 +53,8 @@ local sfxShoot = makeSfx("ShootSfx", "rbxassetid://9113663566", 0.42, 1.65)
 local sfxHit = makeSfx("HitSfx", "rbxassetid://9114635920", 0.40, 1.2)
 local sfxWeak = makeSfx("WeakpointSfx", "rbxassetid://89379271486236", 0.34, 1.1)
 local sfxKill = makeSfx("KillSfx", "rbxassetid://9114540316", 0.36, 1.0)
-local sfxReload = makeSfx("ReloadSfx", "rbxassetid://114352839378110", 0.42, 1.0)
+local sfxReload = makeSfx("ReloadSfx", "rbxassetid://9114622480", 0.38, 1.35)
+local sfxReloadSquish = makeSfx("ReloadSquishSfx", "rbxassetid://9113660936", 0.30, 1.25)
 
 local function playSfx(ap: AudioPlayer, volOverride: number?)
 	pcall(function()
@@ -995,6 +996,99 @@ endBtn.Activated:Connect(function()
 	returnHubRemote:FireServer()
 end)
 
+-- DEATH & SPECTATE OVERLAY (blocks all actions except spectating while dead).
+local deathCard, _deathStroke = UiStyle.glassPanel(
+	screenGui,
+	UDim2.fromOffset(420, 146),
+	UDim2.new(0.5, -210, 1, -184),
+	18,
+	C.Danger
+)
+UiStyle.addDroplets(deathCard, 5)
+deathCard.Visible = false
+deathCard.ZIndex = 6
+
+local deathTitle = Instance.new("TextLabel")
+deathTitle.Size = UDim2.new(1, -24, 0, 34)
+deathTitle.Position = UDim2.fromOffset(12, 12)
+deathTitle.BackgroundTransparency = 1
+deathTitle.TextColor3 = C.Danger
+deathTitle.Font = Enum.Font.GothamBlack
+deathTitle.TextSize = 26
+deathTitle.Text = "CELL DESTROYED"
+deathTitle.ZIndex = 7
+deathTitle.Parent = deathCard
+
+local deathTimerLbl = Instance.new("TextLabel")
+deathTimerLbl.Size = UDim2.new(1, -24, 0, 28)
+deathTimerLbl.Position = UDim2.fromOffset(12, 46)
+deathTimerLbl.BackgroundTransparency = 1
+deathTimerLbl.TextColor3 = C.Gold
+deathTimerLbl.Font = Enum.Font.GothamBlack
+deathTimerLbl.TextSize = 20
+deathTimerLbl.Text = "RESPAWNING IN 10s"
+deathTimerLbl.ZIndex = 7
+deathTimerLbl.Parent = deathCard
+
+local spectateTargetLbl = Instance.new("TextLabel")
+spectateTargetLbl.Size = UDim2.new(1, -24, 0, 22)
+spectateTargetLbl.Position = UDim2.fromOffset(12, 80)
+spectateTargetLbl.BackgroundTransparency = 1
+spectateTargetLbl.TextColor3 = C.Text
+spectateTargetLbl.Font = Enum.Font.GothamBold
+spectateTargetLbl.TextSize = 13
+spectateTargetLbl.Text = "SPECTATING: ORGAN VIEW"
+spectateTargetLbl.ZIndex = 7
+spectateTargetLbl.Parent = deathCard
+
+local spectateCycleBtn = Instance.new("TextButton")
+spectateCycleBtn.Size = UDim2.fromOffset(220, 26)
+spectateCycleBtn.AnchorPoint = Vector2.new(0.5, 1)
+spectateCycleBtn.Position = UDim2.new(0.5, 0, 1, -12)
+spectateCycleBtn.BackgroundColor3 = C.FleshShadow
+spectateCycleBtn.TextColor3 = C.Muted
+spectateCycleBtn.Font = Enum.Font.GothamBold
+spectateCycleBtn.TextSize = 11
+spectateCycleBtn.Text = "[A / D] SWITCH SPECTATE"
+spectateCycleBtn.ZIndex = 7
+spectateCycleBtn.Parent = deathCard
+UiStyle.corner(spectateCycleBtn, 13)
+
+local spectateIdx = 1
+local spectateOrbitAngle = 0
+local function isDeadState(): boolean
+	return player:GetAttribute("IsDead") == true
+end
+
+local function getSpectateTargets(): { Player }
+	local list: { Player } = {}
+	for _, p in Players:GetPlayers() do
+		if p ~= player and p:GetAttribute("IsDead") ~= true then
+			local ch = p.Character
+			local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 then
+				table.insert(list, p)
+			end
+		end
+	end
+	return list
+end
+
+local function cycleSpectate(step: number)
+	local targets = getSpectateTargets()
+	if #targets > 0 then
+		spectateIdx = ((spectateIdx - 1 + step) % #targets) + 1
+	else
+		spectateIdx = 1
+	end
+end
+
+spectateCycleBtn.Activated:Connect(function()
+	if isDeadState() then
+		cycleSpectate(1)
+	end
+end)
+
 local function isModalOpen(): boolean
 	local phase = Workspace:GetAttribute("Phase") or "Hub"
 	return (phase == "Adaptation" and adaptGroup.Visible)
@@ -1007,8 +1101,10 @@ local function syncCameraLock()
 	local phase = Workspace:GetAttribute("Phase") or "Hub"
 	local inHub = (phase == "Hub")
 	local isEnd = (phase == "Victory" or phase == "Defeat")
+	local dead = isDeadState()
 	local modalOpen = isModalOpen()
 
+	deathCard.Visible = dead and not isEnd
 	endCard.Visible = isEnd
 	if isEnd then
 		endTitle.Text = if phase == "Victory" then "ORGAN PROTECTED" else "ORGAN FAILED"
@@ -1020,14 +1116,14 @@ local function syncCameraLock()
 	modalUnlock.Visible = modalOpen
 	UiStyle.tween(modalBlur, UiStyle.FAST_TWEEN, { Size = if modalOpen then 12 else 0 })
 
-	hubStrip.Visible = inHub
+	hubStrip.Visible = inHub and not dead
 	topPill.Visible = not modalOpen
-	combatLeft.Visible = not inHub and not modalOpen
-	hotbarFrame.Visible = not inHub and not modalOpen
-	keyStrip.Visible = not inHub and not modalOpen
-	ammoCard.Visible = not inHub and not modalOpen
-	crosshairDot.Visible = (not inHub and not modalOpen)
-	if modalOpen then
+	combatLeft.Visible = not inHub and not modalOpen and not dead
+	hotbarFrame.Visible = not inHub and not modalOpen and not dead
+	keyStrip.Visible = not inHub and not modalOpen and not dead
+	ammoCard.Visible = not inHub and not modalOpen and not dead
+	crosshairDot.Visible = (not inHub and not modalOpen and not dead)
+	if modalOpen or dead then
 		rallyChip.Visible = false
 	end
 	if phase ~= "Testing" then
@@ -1036,7 +1132,7 @@ local function syncCameraLock()
 
 	local classId = tostring(player:GetAttribute("ClassId") or "Macrophage")
 	for cid, m in vmModels do
-		local show = (not inHub and cid == classId)
+		local show = (not inHub and not dead and cid == classId)
 		for _, d in m:GetDescendants() do
 			if d:IsA("BasePart") then
 				d.Transparency = if show then 0 else 1
@@ -1044,18 +1140,23 @@ local function syncCameraLock()
 		end
 	end
 	local hasCustom = vmModels[classId] ~= nil
-	local fbTrans = if not inHub and not hasCustom then 0 else 1
+	local fbTrans = if not inHub and not dead and not hasCustom then 0 else 1
 	vmReceiver.Transparency = fbTrans
 	vmChamber.Transparency = fbTrans
-	if inHub then
+	if inHub or dead then
 		vmMuzzleFlash.Transparency = 1
 	end
 
-	if inHub or modalOpen then
+	if inHub or modalOpen or dead then
 		player.CameraMode = Enum.CameraMode.Classic
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		UserInputService.MouseIconEnabled = true
 	else
+		camera.CameraType = Enum.CameraType.Custom
+		local ownHum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if ownHum then
+			camera.CameraSubject = ownHum
+		end
 		player.CameraMode = Enum.CameraMode.LockFirstPerson
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 		UserInputService.MouseIconEnabled = false
@@ -1203,6 +1304,9 @@ feedbackRemote.OnClientEvent:Connect(function(kind: string)
 end)
 
 local function selectSlot(idx: number)
+	if isDeadState() then
+		return
+	end
 	local classId = tostring(player:GetAttribute("ClassId") or "Macrophage")
 	local modeId = Classes.getModeBySlot(classId, idx)
 	if modeId then
@@ -1220,13 +1324,31 @@ slot3Action.Pressed:Connect(function()
 	selectSlot(3)
 end)
 padPrevAction.Pressed:Connect(function()
+	if isDeadState() then
+		cycleSpectate(-1)
+		return
+	end
 	switchRemote:FireServer(-1)
 end)
 padNextAction.Pressed:Connect(function()
+	if isDeadState() then
+		cycleSpectate(1)
+		return
+	end
 	switchRemote:FireServer(1)
 end)
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed or not isDeadState() then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left then
+		cycleSpectate(-1)
+	elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right then
+		cycleSpectate(1)
+	end
+end)
 UserInputService.InputChanged:Connect(function(input, processed)
-	if processed or isModalOpen() then
+	if processed or isModalOpen() or isDeadState() then
 		return
 	end
 	if input.UserInputType == Enum.UserInputType.MouseWheel then
@@ -1235,16 +1357,18 @@ UserInputService.InputChanged:Connect(function(input, processed)
 	end
 end)
 reloadAction.Pressed:Connect(function()
-	reloadRemote:FireServer()
+	if not isDeadState() and not isModalOpen() then
+		reloadRemote:FireServer()
+	end
 end)
 abilityAction.Pressed:Connect(function()
-	if not isModalOpen() then
+	if not isModalOpen() and not isDeadState() then
 		local cf = camera.CFrame
 		abilityRemote:FireServer(cf.Position, cf.LookVector)
 	end
 end)
 labMenuAction.Pressed:Connect(function()
-	if Workspace:GetAttribute("Phase") == "Testing" then
+	if Workspace:GetAttribute("Phase") == "Testing" and not isDeadState() then
 		labFrame.Visible = not labFrame.Visible
 		if labFrame.Visible then
 			rebuildLabList()
@@ -1256,7 +1380,18 @@ end)
 player:GetAttributeChangedSignal("Reloading"):Connect(function()
 	if player:GetAttribute("Reloading") == true then
 		reloadStartedAt = time()
-		playSfx(sfxReload)
+		-- Three-beat organic squishy refill SFX (squish eject -> wet glug fill -> lock squish).
+		playSfx(sfxReloadSquish, 0.28)
+		task.delay(0.14, function()
+			if player:GetAttribute("Reloading") == true then
+				playSfx(sfxReload, 0.40)
+			end
+		end)
+		task.delay(0.68, function()
+			if player:GetAttribute("Reloading") == true then
+				playSfx(sfxReloadSquish, 0.24)
+			end
+		end)
 	end
 	refreshHud()
 end)
@@ -1289,10 +1424,21 @@ offerRemote.OnClientEvent:Connect(function(picks)
 	syncCameraLock()
 end)
 
-for _, attr in { "ClassId", "AmmoMode", "Ammo", "MaxAmmo", "OwnedAdaptationIds", "RallyUntil" } do
+for _, attr in
+	{
+		"ClassId",
+		"AmmoMode",
+		"Ammo",
+		"MaxAmmo",
+		"OwnedAdaptationIds",
+		"RallyUntil",
+		"IsDead",
+		"RespawnAt",
+	}
+do
 	player:GetAttributeChangedSignal(attr):Connect(function()
 		refreshHud()
-		if attr == "ClassId" then
+		if attr == "ClassId" or attr == "IsDead" then
 			syncCameraLock()
 		end
 	end)
@@ -1326,10 +1472,46 @@ RunService.RenderStepped:Connect(function(dt)
 	local now = time()
 	local phase = Workspace:GetAttribute("Phase") or "Hub"
 	local modalOpen = isModalOpen()
-	local inCombat = (phase == "Wave" or phase == "Waiting" or phase == "Testing")
+	local dead = isDeadState()
+	local inCombat = (phase == "Wave" or phase == "Waiting" or phase == "Testing") and not dead
 	local classId = tostring(player:GetAttribute("ClassId") or "Macrophage")
 	local classDef = Classes.getClass(classId)
 	local mode = Classes.getMode(classId, tostring(player:GetAttribute("AmmoMode") or "Phagocyte"))
+
+	-- Spectate-only camera & live countdown while dead.
+	if dead then
+		local rem = math.max(
+			0,
+			((player:GetAttribute("RespawnAt") or 0) :: number) - Workspace:GetServerTimeNow()
+		)
+		deathTimerLbl.Text = `RESPAWNING IN {math.ceil(rem)}s`
+		local targets = getSpectateTargets()
+		if #targets > 0 then
+			spectateIdx = ((spectateIdx - 1) % #targets) + 1
+			local t = targets[spectateIdx]
+			local tHum = t.Character and t.Character:FindFirstChildOfClass("Humanoid")
+			if tHum then
+				camera.CameraType = Enum.CameraType.Custom
+				camera.CameraSubject = tHum
+				spectateTargetLbl.Text = `SPECTATING: {string.upper(t.Name)}`
+			end
+		else
+			spectateOrbitAngle += dt * 0.28
+			local arena = Workspace:FindFirstChild("ImmuneArena")
+			local organ = arena and arena:FindFirstChild("OrganCore") :: BasePart?
+			local center = if organ then organ.Position else Vector3.new(0, 12, 0)
+			camera.CameraType = Enum.CameraType.Scriptable
+			local camPos = center
+				+ Vector3.new(
+					math.cos(spectateOrbitAngle) * 76,
+					32,
+					math.sin(spectateOrbitAngle) * 76
+				)
+			camera.CFrame = CFrame.lookAt(camPos, center)
+			spectateTargetLbl.Text = "SPECTATING: ORGAN VIEW"
+		end
+		return
+	end
 
 	local rallyRem = math.max(0, ((player:GetAttribute("RallyUntil") or 0) :: number) - now)
 	local rallyActive = rallyRem > 0.05
@@ -1384,15 +1566,69 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	if player:GetAttribute("Reloading") == true and mode then
+	local reloading = player:GetAttribute("Reloading") == true
+	local reloadPos = Vector3.zero
+	local reloadRot = CFrame.identity
+	if reloading and mode then
 		local dur = if rallyActive
 			then mode.reloadTime / CombatMath.RALLY_RELOAD_MULT
 			else mode.reloadTime
-		local frac = math.clamp((now - reloadStartedAt) / math.max(0.1, dur), 0, 1)
-		ammoBarFill.Size = UDim2.fromScale(frac, 1)
+		local t = math.clamp((now - reloadStartedAt) / math.max(0.1, dur), 0, 1)
+		ammoBarFill.Size = UDim2.fromScale(t, 1)
+
+		-- Multi-stage organic peristaltic reload animation (dip -> squeeze/pulse refill -> hydraulic snap).
+		if t < 0.28 then
+			local u = t / 0.28
+			local s = u * u * (3 - 2 * u)
+			reloadPos = Vector3.new(-0.24 * s, -0.34 * s, 0.16 * s)
+			reloadRot = CFrame.Angles(-0.52 * s, 0.22 * s, 0.56 * s)
+		elseif t < 0.72 then
+			local u = (t - 0.28) / 0.44
+			local pulse = math.sin(u * math.pi * 4)
+			local throb = math.sin(u * math.pi)
+			reloadPos = Vector3.new(
+				-0.24 + pulse * 0.05,
+				-0.34 - throb * 0.08 + pulse * 0.04,
+				0.16 + pulse * 0.11
+			)
+			reloadRot =
+				CFrame.Angles(-0.52 + pulse * 0.14, 0.22 - pulse * 0.10, 0.56 + pulse * 0.16)
+		else
+			local u = (t - 0.72) / 0.28
+			local settle = 1 - u
+			-- Subtle upward pump thrust + overshoot back to crisp hip/ADS lock.
+			local thrust = math.sin(u * math.pi)
+			reloadPos = Vector3.new(
+				-0.24 * settle,
+				-0.34 * settle + thrust * 0.14,
+				0.16 * settle - thrust * 0.18
+			)
+			reloadRot = CFrame.Angles(
+				-0.52 * settle + thrust * 0.18,
+				0.22 * settle,
+				0.56 * settle - thrust * 0.14
+			)
+		end
+
+		-- Chamber fluid drain/refill glow pulse.
+		local cCh = vmChambers[classId]
+		local baseCol = Color3.new(mode.color[1], mode.color[2], mode.color[3])
+		local glowFactor = if t < 0.28
+			then 0.25 + (1 - t / 0.28) * 0.45
+			elseif t < 0.72 then 0.25 + ((t - 0.28) / 0.44) * 0.95
+			else 1.0 + math.sin((t - 0.72) / 0.28 * math.pi) * 0.45
+		local pulsedCol = Color3.new(
+			math.clamp(baseCol.R * glowFactor, 0, 1),
+			math.clamp(baseCol.G * glowFactor, 0, 1),
+			math.clamp(baseCol.B * glowFactor, 0, 1)
+		)
+		vmChamber.Color = pulsedCol
+		if cCh then
+			cCh.Color = pulsedCol
+		end
 	end
 
-	local aiming = inCombat and not modalOpen and adsAction:GetState() == true
+	local aiming = inCombat and not modalOpen and not reloading and adsAction:GetState() == true
 	local sprinting = inCombat
 		and not modalOpen
 		and not aiming
@@ -1421,9 +1657,11 @@ RunService.RenderStepped:Connect(function(dt)
 	local sprintTilt = sprintAlpha * 0.28
 	local vmOffset = hipPos:Lerp(adsPos, adsAlpha)
 		+ Vector3.new(sprintAlpha * 0.14, -sprintAlpha * 0.08, recoilOffset)
+		+ reloadPos
 	local vmCf = cf
 		* CFrame.new(vmOffset)
 		* CFrame.Angles(recoilOffset * 0.55 - sprintTilt * 0.3, sprintTilt, -sprintTilt * 0.4)
+		* reloadRot
 
 	local activeVm = vmModels[classId]
 	if activeVm then

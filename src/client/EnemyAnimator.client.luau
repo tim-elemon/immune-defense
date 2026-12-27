@@ -135,34 +135,9 @@ RunService.RenderStepped:Connect(function(dt)
 		e.smoothBank += (targetBank - e.smoothBank) * math.min(1, dt * 8)
 
 		local p = e.phase
-		local bobY: number
-		local swayYaw: number
-		local pitch: number
-		local roll: number
-		if rooted then
-			-- Tight trapped quiver when caught in a NETosis chromatin web.
-			bobY = math.sin(p * 3.2) * 0.14
-			swayYaw = math.sin(p * 4.5) * 0.07
-			pitch = math.cos(p * 3.8) * 0.05
-			roll = math.sin(p * 5.0) * 0.10
-		elseif e.isRod then
-			-- Fluid bacterial S-curve swim: buoyant bob + yaw undulation + banking roll.
-			bobY = math.sin(p) * 0.72
-			swayYaw = math.sin(p * 1.45) * 0.16
-			pitch = math.cos(p * 0.95) * 0.07
-			roll = e.smoothBank + math.sin(p * 1.1) * 0.06
-		else
-			-- Cocci / capsule floater: calm buoyant figure-8 tumble sway.
-			bobY = math.sin(p * 0.9) * 0.95
-			swayYaw = math.sin(p * 0.7) * 0.12
-			pitch = math.cos(p * 0.85) * 0.10
-			roll = e.smoothBank + math.sin(p * 0.65) * 0.14
-		end
-
-		local animPivot = baseCf
-			* CFrame.new(0, bobY, 0)
-			* CFrame.Angles(pitch, swayYaw, roll)
-			* VIS_FLIP
+		-- Body pose is driven authoritatively on the server inside primary.CFrame so hitboxes
+		-- and visual models NEVER drift apart. Client only animates articulated flagella wag.
+		local animPivot = baseCf * VIS_FLIP
 		e.visual:PivotTo(animPivot)
 
 		-- Articulated local wag on flagella / twin tails.

@@ -42,7 +42,7 @@ local WaveState = {}
 WaveState.ADAPTATION_DURATION = 25
 WaveState.ADAPTATION_EVERY_WAVES = 2
 WaveState.ORGAN_NAME = "HEART (MYOCARDIUM)"
-WaveState.ORGAN_MAX_HP = 280
+WaveState.ORGAN_MAX_HP = 360
 
 -- Scientifically accurate pathogens mapped across Heart, Lungs, and Liver stages.
 WaveState.ENEMIES = {
@@ -125,18 +125,42 @@ local function buildWavesForStage(stageId: string): { WaveDef }
 	local e1 = st.enemies[1]
 	local e2 = st.enemies[2]
 	return {
-		{ spawns = { { enemyId = e1, count = 10 } }, spawnInterval = 0.85 },
+		{ spawns = { { enemyId = e1, count = 8 } }, spawnInterval = 0.90 },
 		{
-			spawns = { { enemyId = e1, count = 9 }, { enemyId = e2, count = 9 } },
-			spawnInterval = 0.62,
+			spawns = { { enemyId = e1, count = 7 }, { enemyId = e2, count = 6 } },
+			spawnInterval = 0.78,
+		},
+		{
+			spawns = { { enemyId = e1, count = 10 }, { enemyId = e2, count = 8 } },
+			spawnInterval = 0.68,
+		},
+		{
+			spawns = { { enemyId = e1, count = 12 }, { enemyId = e2, count = 10 } },
+			spawnInterval = 0.60,
 		},
 		{
 			spawns = { { enemyId = e1, count = 13 }, { enemyId = e2, count = 13 } },
+			spawnInterval = 0.54,
+		},
+		{
+			spawns = { { enemyId = e1, count = 15 }, { enemyId = e2, count = 15 } },
 			spawnInterval = 0.48,
 		},
 		{
-			spawns = { { enemyId = e1, count = 18 }, { enemyId = e2, count = 18 } },
+			spawns = { { enemyId = e1, count = 18 }, { enemyId = e2, count = 16 } },
+			spawnInterval = 0.44,
+		},
+		{
+			spawns = { { enemyId = e1, count = 20 }, { enemyId = e2, count = 18 } },
+			spawnInterval = 0.40,
+		},
+		{
+			spawns = { { enemyId = e1, count = 22 }, { enemyId = e2, count = 22 } },
 			spawnInterval = 0.36,
+		},
+		{
+			spawns = { { enemyId = e1, count = 26 }, { enemyId = e2, count = 26 } },
+			spawnInterval = 0.32,
 		},
 	}
 end
@@ -153,7 +177,7 @@ function WaveState.new(squadSize: number): State
 		phase = "Hub",
 		stageId = "heart",
 		waveIndex = 0,
-		totalWaves = 4,
+		totalWaves = 10,
 		organHp = WaveState.ORGAN_MAX_HP,
 		organMaxHp = WaveState.ORGAN_MAX_HP,
 		squadSize = math.clamp(squadSize, 1, 4),

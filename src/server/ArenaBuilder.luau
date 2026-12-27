@@ -15,6 +15,12 @@ export type CoverObstacle = {
 	radius: number,
 }
 
+export type SpawnPoint = {
+	pos: Vector3,
+	kind: "wall" | "floor" | "ceiling",
+	normal: Vector3,
+}
+
 export type BuildCallbacks = {
 	onSelectClass: (player: Player, classId: string) -> (),
 	onSelectStage: (player: Player, stageId: string) -> (),
@@ -27,6 +33,8 @@ export type BuildCallbacks = {
 export type BuiltWorld = {
 	organPart: BasePart,
 	obstacles: { CoverObstacle },
+	spawnPoints: { SpawnPoint },
+	wallHeight: number,
 	hubCenter: Vector3,
 	hubSpawnPos: Vector3,
 	arenaSpawnPos: Vector3,
@@ -75,16 +83,16 @@ local function applyBioMaterial(part: BasePart, variantName: string, fallback: E
 	end
 end
 
--- Balanced emissive bloom + wine-crimson color grading echoing hud.png.
+-- Muted emissive bloom + desaturated wine-crimson grading easy on the eyes.
 local function tuneAtmosphere(tintColor: Color3)
 	local bloom = Lighting:FindFirstChildOfClass("BloomEffect")
 	if not bloom then
 		bloom = Instance.new("BloomEffect")
 		bloom.Parent = Lighting
 	end
-	bloom.Intensity = 0.42
-	bloom.Threshold = 1.25
-	bloom.Size = 22
+	bloom.Intensity = 0.24
+	bloom.Threshold = 1.45
+	bloom.Size = 18
 
 	local cc = Lighting:FindFirstChild("ImmuneGrade")
 	if not cc or not cc:IsA("ColorCorrectionEffect") then
@@ -95,10 +103,10 @@ local function tuneAtmosphere(tintColor: Color3)
 		cc.Name = "ImmuneGrade"
 		cc.Parent = Lighting
 	end
-	cc.Contrast = 0.08
-	cc.Saturation = 0.14
+	cc.Contrast = 0.04
+	cc.Saturation = -0.26
 	cc.TintColor = tintColor
-	Lighting.ExposureCompensation = -0.22
+	Lighting.ExposureCompensation = -0.18
 end
 
 local function makeCylinder(
@@ -380,6 +388,91 @@ local function populateProceduralDetail(
 	end
 end
 
+-- Smooth analytical undulating terrain height so floor hills, slopes, and bumps have no flat planes.
+function ArenaBuilder.getFloorY(stageId: string, x: number, z: number): number
+	local phase = if stageId == "lungs" then 1.4 elseif stageId == "liver" then 2.6 else 0.3
+	local dist = math.sqrt(x * x + z * z)
+	local bowl = math.clamp((dist - 22) / 170, 0, 1) * 11.0
+	local swell = math.sin(x * 0.032 + phase) * math.cos(z * 0.030 - phase) * 5.2
+		+ math.sin((x + z) * 0.022 + phase * 0.7) * 3.4
+	local crest = math.max(0, 1 - dist / 28) * 3.5
+	return bowl + swell + crest
+end
+
+-- Recessed organic tunnel / cavern mouth (used in walls, floor burrows, and ceiling orifices).
+local function buildSpawnTunnel(
+	parent: Instance,
+	name: string,
+	pos: Vector3,
+	normal: Vector3,
+	radius: number,
+	rimColor: Color3,
+	rimMat: string,
+	glowColor: Color3
+)
+	local up = if math.abs(normal.Y) > 0.9 then Vector3.new(0, 0, 1) else Vector3.new(0, 1, 0)
+	local basis = CFrame.lookAt(pos, pos + normal, up)
+
+	-- Thick fleshy sphincter collar framing the cavern opening.
+	local collar = makeCylinder(
+		parent,
+		`{name}_Rim`,
+		radius * 0.55,
+		radius * 2.35,
+		basis * CFrame.Angles(math.rad(90), 0, 0),
+		rimColor,
+		rimMat,
+		Enum.Material.Leather,
+		false
+	)
+	collar.CanQuery = false
+
+	-- Outer fleshy lobes for organic irregular silhouette.
+	for j = 0, 5 do
+		local a = (j / 6) * math.pi * 2
+		local off = Vector3.new(math.cos(a) * radius * 1.05, math.sin(a) * radius * 1.05, -1.2)
+		local lobe = makeBlob(
+			parent,
+			`{name}_Lobe_{j}`,
+			Vector3.new(radius * 0.95, radius * 0.85, radius * 1.0),
+			basis * CFrame.new(off),
+			rimColor,
+			rimMat,
+			Enum.Material.Leather,
+			false
+		)
+		lobe.CanQuery = false
+	end
+
+	-- Deep dark abyss tunnel bore inside the rim.
+	local bore = makeCylinder(
+		parent,
+		`{name}_Abyss`,
+		radius * 0.9,
+		radius * 1.65,
+		basis * CFrame.new(0, 0, 0.8) * CFrame.Angles(math.rad(90), 0, 0),
+		Color3.fromRGB(16, 10, 14),
+		"__none__",
+		Enum.Material.SmoothPlastic,
+		false
+	)
+	bore.CanQuery = false
+
+	-- Subtle inner bioluminescent rim cue so players can read spawn orifices.
+	local cue = makeBlob(
+		parent,
+		`{name}_Glow`,
+		Vector3.new(radius * 0.9, radius * 0.9, radius * 0.4),
+		basis * CFrame.new(0, 0, 1.4),
+		glowColor,
+		"__none__",
+		Enum.Material.Neon,
+		false
+	)
+	cue.Transparency = 0.58
+	cue.CanQuery = false
+end
+
 local function buildOrganicChamber(
 	arena: Folder,
 	stageId: string,
@@ -394,19 +487,84 @@ local function buildOrganicChamber(
 	lightColor: Color3,
 	veinColor: Color3,
 	wallHeight: number,
-	obstacles: { CoverObstacle }
+	obstacles: { CoverObstacle },
+	spawnPoints: { SpawnPoint }
 )
+	-- Deep safety basin floor below the undulating slopes so players never see void.
 	makeCylinder(
 		arena,
 		"FloorCore",
-		3,
-		520,
-		CFrame.new(0, -1.5, 0),
+		4,
+		540,
+		CFrame.new(0, -10, 0),
+		Color3.fromRGB(58, 44, 50),
+		floorMat,
+		Enum.Material.Slate,
+		true
+	)
+
+	-- Overlapping undulating ellipsoid hills, slopes, and organic bumps (zero flat planes).
+	local rngFloor =
+		Random.new(if stageId == "lungs" then 501 elseif stageId == "liver" then 607 else 409)
+	-- Smooth broad central crest for the Organ & player spawn.
+	makeBlob(
+		arena,
+		"FloorCenterCrest",
+		Vector3.new(112, 24, 112),
+		CFrame.new(0, -8.2, 0),
 		floorColor,
 		floorMat,
 		Enum.Material.Slate,
 		true
 	)
+	for ring = 1, 3 do
+		local count = if ring == 1 then 10 elseif ring == 2 then 14 else 16
+		local rFrac = if ring == 1 then 0.30 elseif ring == 2 then 0.58 else 0.84
+		for i = 0, count - 1 do
+			local theta = (i / count) * math.pi * 2 + ring * 0.42 + rngFloor:NextNumber(-0.14, 0.14)
+			local r = stagePerimeterRadius(stageId, theta)
+				* (rFrac + rngFloor:NextNumber(-0.06, 0.06))
+			local x, z = math.cos(theta) * r, math.sin(theta) * r
+			local surfY = ArenaBuilder.getFloorY(stageId, x, z)
+			local sx = rngFloor:NextNumber(88, 138)
+			local sz = rngFloor:NextNumber(82, 130)
+			local sy = rngFloor:NextNumber(22, 34)
+			makeBlob(
+				arena,
+				`FloorHill_{ring}_{i}`,
+				Vector3.new(sx, sy, sz),
+				CFrame.new(x, surfY - sy * 0.5, z)
+					* CFrame.Angles(
+						rngFloor:NextNumber(-0.05, 0.05),
+						theta,
+						rngFloor:NextNumber(-0.05, 0.05)
+					),
+				if (i + ring) % 2 == 0 then floorColor else ribColor,
+				floorMat,
+				Enum.Material.Slate,
+				true
+			)
+		end
+	end
+	-- Smaller organic floor bumps adding subtle vertical contour.
+	for i = 1, 18 do
+		local a = rngFloor:NextNumber(0, math.pi * 2)
+		local r = stagePerimeterRadius(stageId, a) * rngFloor:NextNumber(0.24, 0.82)
+		local x, z = math.cos(a) * r, math.sin(a) * r
+		local surfY = ArenaBuilder.getFloorY(stageId, x, z)
+		local w = rngFloor:NextNumber(28, 46)
+		local h = rngFloor:NextNumber(9, 16)
+		makeBlob(
+			arena,
+			`FloorBump_{i}`,
+			Vector3.new(w, h, w * rngFloor:NextNumber(0.75, 1.2)),
+			CFrame.new(x, surfY - h * 0.42, z) * CFrame.Angles(0, a, 0),
+			ribColor,
+			ribMat,
+			Enum.Material.Leather,
+			true
+		)
+	end
 
 	local segs = 40
 	for i = 0, segs - 1 do
@@ -419,14 +577,14 @@ local function buildOrganicChamber(
 			math.sin(theta + math.pi * 2 / segs) * nextR
 		local chord = Vector2.new(nx - x, nz - z).Magnitude
 		local diam = math.max(38, chord * 1.48)
-		local hVar = wallHeight + math.sin(i * 1.7) * 8
+		local hVar = wallHeight + math.sin(i * 1.7) * 10
 		local wColor = if i % 2 == 0 then wallColorA else wallColorB
 		makeCylinder(
 			arena,
 			`OrgWall_{i}`,
-			hVar,
+			hVar + 18,
 			diam,
-			CFrame.new(x, hVar * 0.44, z)
+			CFrame.new(x, hVar * 0.42, z)
 				* CFrame.Angles(math.sin(i * 0.9) * 0.08, 0, math.cos(i * 1.3) * 0.08),
 			wColor,
 			wallMat,
@@ -441,7 +599,7 @@ local function buildOrganicChamber(
 				arena,
 				`WallLobe_{i}`,
 				Vector3.new(bs * 1.2, bs * 0.9, bs * 1.1),
-				CFrame.new(bx, bs * 0.28 + (i % 3) * 4, bz),
+				CFrame.new(bx, bs * 0.28 + (i % 3) * 10, bz),
 				ribColor,
 				ribMat,
 				Enum.Material.Leather,
@@ -452,8 +610,8 @@ local function buildOrganicChamber(
 		if i % 4 == 0 then
 			local rx, rz = math.cos(theta) * (r * 0.88), math.sin(theta) * (r * 0.88)
 			local tilt = CFrame.lookAt(
-				Vector3.new(rx, wallHeight * 0.42, rz),
-				Vector3.new(0, wallHeight * 0.95, 0)
+				Vector3.new(rx, wallHeight * 0.44, rz),
+				Vector3.new(0, wallHeight * 0.96, 0)
 			) * CFrame.Angles(math.rad(-26), 0, 0)
 			makeBlob(
 				arena,
@@ -473,30 +631,95 @@ local function buildOrganicChamber(
 				arena,
 				`BioLamp_{i}`,
 				Vector3.new(7, 4, 7),
-				CFrame.new(lx, wallHeight * 0.68, lz),
+				CFrame.new(lx, wallHeight * 0.74, lz),
 				lightColor,
 				ribMat,
 				Enum.Material.Neon,
 				false
 			)
-			lamp.Transparency = 0.25
+			lamp.Transparency = 0.35
 			local pl = Instance.new("PointLight")
 			pl.Color = lightColor
-			pl.Brightness = 1.65
-			pl.Range = 145
+			pl.Brightness = 1.35
+			pl.Range = 165
 			pl.Parent = lamp
 			-- Volumetric beam angled organically down from selected upper bioluminescent pores.
 			addVolumetricShaft(
 				arena,
 				`VolShaft_{i}`,
-				Vector3.new(lx, wallHeight * 0.72, lz),
+				Vector3.new(lx, wallHeight * 0.76, lz),
 				Vector3.new(lx * 0.62, 0.5, lz * 0.62),
 				lightColor,
 				8,
-				34,
-				0.22
+				36,
+				0.18
 			)
 		end
+	end
+
+	-- Organic spawn tunnels/caverns in WALLS (8 varied elevations), FLOOR (4 burrows), and CEILING (5 orifices).
+	local tunnelsFolder = Instance.new("Folder")
+	tunnelsFolder.Name = "SpawnTunnels"
+	tunnelsFolder.Parent = arena
+	for i = 0, 7 do
+		local a = (i / 8) * math.pi * 2 + 0.19
+		local r = stagePerimeterRadius(stageId, a) - 18
+		local elev = if i % 3 == 0 then 58 elseif i % 3 == 1 then 34 else 80
+		local pos = Vector3.new(math.cos(a) * r, elev, math.sin(a) * r)
+		local normal = Vector3.new(-math.cos(a), 0, -math.sin(a)).Unit
+		buildSpawnTunnel(
+			tunnelsFolder,
+			`WallTunnel_{i}`,
+			pos,
+			normal,
+			12,
+			ribColor,
+			ribMat,
+			veinColor
+		)
+		table.insert(spawnPoints, { pos = pos + normal * 14, kind = "wall", normal = normal })
+	end
+	for i = 0, 3 do
+		local a = (i / 4) * math.pi * 2 + 0.62
+		local r = stagePerimeterRadius(stageId, a) * 0.66
+		local x, z = math.cos(a) * r, math.sin(a) * r
+		local fy = ArenaBuilder.getFloorY(stageId, x, z)
+		local pos = Vector3.new(x, fy + 0.5, z)
+		local normal = Vector3.new(0, 1, 0)
+		buildSpawnTunnel(
+			tunnelsFolder,
+			`FloorBurrow_{i}`,
+			pos,
+			normal,
+			11.5,
+			ribColor,
+			ribMat,
+			veinColor
+		)
+		table.insert(
+			spawnPoints,
+			{ pos = pos + Vector3.new(0, 8, 0), kind = "floor", normal = normal }
+		)
+	end
+	for i = 0, 4 do
+		local a = (i / 5) * math.pi * 2 + 0.4
+		local r = if i == 0 then 28 else stagePerimeterRadius(stageId, a) * 0.52
+		local pos = Vector3.new(math.cos(a) * r, wallHeight - 10, math.sin(a) * r)
+		local normal = Vector3.new(0, -1, 0)
+		buildSpawnTunnel(
+			tunnelsFolder,
+			`CeilingCavern_{i}`,
+			pos,
+			normal,
+			14,
+			ribColor,
+			ribMat,
+			lightColor
+		)
+		table.insert(
+			spawnPoints,
+			{ pos = pos + Vector3.new(0, -12, 0), kind = "ceiling", normal = normal }
+		)
 	end
 
 	-- Central hero volumetric light shaft bathing the organ objective.
@@ -507,15 +730,15 @@ local function buildOrganicChamber(
 		Vector3.new(0, 0.5, 0),
 		lightColor,
 		18,
-		54,
-		0.30
+		56,
+		0.24
 	)
 
 	makeBlob(
 		arena,
 		"DomeCapCenter",
 		Vector3.new(540, 56, 540),
-		CFrame.new(0, wallHeight + 4, 0),
+		CFrame.new(0, wallHeight + 12, 0),
 		ceilColor,
 		wallMat,
 		Enum.Material.Slate,
@@ -528,7 +751,7 @@ local function buildOrganicChamber(
 			arena,
 			`DomeLobe_{i}`,
 			Vector3.new(240 + (i % 3) * 40, 62, 220 + ((i + 1) % 3) * 35),
-			CFrame.new(math.cos(a) * rad, wallHeight - 4, math.sin(a) * rad),
+			CFrame.new(math.cos(a) * rad, wallHeight + 4, math.sin(a) * rad),
 			ceilColor,
 			wallMat,
 			Enum.Material.Slate,
@@ -536,20 +759,21 @@ local function buildOrganicChamber(
 		)
 	end
 
-	-- Asymmetric organic interior cover mounds and curved stalks (well spaced from spawn ring).
+	-- Asymmetric organic interior cover mounds and curved stalks (placed flush on undulating hills).
 	local coverCount = if stageId == "liver" then 9 elseif stageId == "lungs" then 8 else 8
 	for i = 1, coverCount do
 		local theta = (i * 2.39996)
 			+ (if stageId == "lungs" then 0.8 elseif stageId == "liver" then 1.9 else 0.1)
-		local frac = 0.28 + ((i * 37) % 100) / 100 * 0.24
+		local frac = 0.30 + ((i * 37) % 100) / 100 * 0.22
 		local cr = stagePerimeterRadius(stageId, theta) * frac
 		local px, pz = math.cos(theta) * cr, math.sin(theta) * cr
+		local fy = ArenaBuilder.getFloorY(stageId, px, pz)
 		if i % 3 == 0 then
 			local d = 14 + (i % 4) * 3.5
 			makeCylinder(
 				arena,
 				`OrganPillar_{i}`,
-				wallHeight + 10,
+				wallHeight + 16,
 				d,
 				CFrame.new(px, wallHeight * 0.48, pz)
 					* CFrame.Angles(math.sin(i) * 0.11, 0, math.cos(i) * 0.11),
@@ -562,13 +786,13 @@ local function buildOrganicChamber(
 				arena,
 				`PillarNode_{i}`,
 				Vector3.new(d * 1.45, d * 1.1, d * 1.4),
-				CFrame.new(px, 14 + (i % 3) * 6, pz),
+				CFrame.new(px, fy + 14 + (i % 3) * 6, pz),
 				wallColorA,
 				wallMat,
 				Enum.Material.Mud,
 				false
 			)
-			table.insert(obstacles, { pos = Vector3.new(px, 0, pz), radius = d * 0.65 + 4.0 })
+			table.insert(obstacles, { pos = Vector3.new(px, fy, pz), radius = d * 0.65 + 4.0 })
 		else
 			local w = 17 + (i % 4) * 4.5
 			local h = 7.0 + (i % 3) * 2.0
@@ -577,7 +801,7 @@ local function buildOrganicChamber(
 				arena,
 				`TissueMound_{i}`,
 				Vector3.new(w, h * 2, len),
-				CFrame.new(px, 0.5, pz) * CFrame.Angles(0, theta + 0.4, 0),
+				CFrame.new(px, fy + 0.5, pz) * CFrame.Angles(0, theta + 0.4, 0),
 				ribColor,
 				ribMat,
 				Enum.Material.Leather,
@@ -585,7 +809,7 @@ local function buildOrganicChamber(
 			)
 			table.insert(
 				obstacles,
-				{ pos = Vector3.new(px, 0, pz), radius = math.max(w, len) * 0.54 + 2.0 }
+				{ pos = Vector3.new(px, fy, pz), radius = math.max(w, len) * 0.54 + 2.0 }
 			)
 		end
 	end
@@ -597,9 +821,9 @@ local function buildOrganicChamber(
 		ribColor,
 		ribMat,
 		veinColor,
-		Color3.fromRGB(239, 222, 152)
+		Color3.fromRGB(224, 210, 162)
 	)
-	addAmbientMotes(arena, Vector3.new(0, 26, 0), 150, lightColor)
+	addAmbientMotes(arena, Vector3.new(0, 46, 0), 155, lightColor)
 end
 
 local function placeOrganObjective(
@@ -615,9 +839,9 @@ local function placeOrganObjective(
 	makeCylinder(
 		arena,
 		"OrganPedestal",
-		3.0,
+		4.5,
 		18,
-		CFrame.new(pos.X, 1.0, pos.Z),
+		CFrame.new(pos.X, pos.Y - 3.6, pos.Z),
 		pedColor,
 		matName,
 		Enum.Material.Leather,
@@ -641,7 +865,7 @@ local function placeOrganObjective(
 			organ.Transparency = 1
 			local visual = organTpl:Clone()
 			visual.Name = "OrganVisual"
-			visual:PivotTo(CFrame.new(pos.X, 1.0, pos.Z))
+			visual:PivotTo(CFrame.new(pos.X, pos.Y - 2.6, pos.Z))
 			visual.Parent = arena
 		end
 	end
@@ -735,7 +959,9 @@ end
 
 function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): BuiltWorld
 	local obstacles: { CoverObstacle } = {}
+	local spawnPoints: { SpawnPoint } = {}
 	local stagePads: { [string]: BasePart } = {}
+	local wallHeight = 122
 
 	local old = Workspace:FindFirstChild("ImmuneArena")
 	if old then
@@ -762,105 +988,111 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 
 	Lighting.ClockTime = 0
 	if stage.shape == "corridors" then
-		tuneAtmosphere(Color3.fromRGB(244, 232, 240))
-		Lighting.Brightness = 1.45
-		Lighting.Ambient = Color3.fromRGB(88, 68, 92)
-		Lighting.OutdoorAmbient = Color3.fromRGB(60, 46, 66)
-		Lighting.FogColor = Color3.fromRGB(42, 30, 48)
-		Lighting.FogStart = 125
-		Lighting.FogEnd = 470
+		wallHeight = 116
+		tuneAtmosphere(Color3.fromRGB(238, 232, 238))
+		Lighting.Brightness = 1.4
+		Lighting.Ambient = Color3.fromRGB(82, 74, 86)
+		Lighting.OutdoorAmbient = Color3.fromRGB(58, 52, 62)
+		Lighting.FogColor = Color3.fromRGB(46, 40, 50)
+		Lighting.FogStart = 135
+		Lighting.FogEnd = 490
 		buildOrganicChamber(
 			arena,
 			"lungs",
-			Color3.fromRGB(205, 190, 200),
+			Color3.fromRGB(186, 178, 184),
 			"AlveolarMembrane",
-			Color3.fromRGB(215, 195, 205),
-			Color3.fromRGB(190, 170, 185),
+			Color3.fromRGB(190, 182, 188),
+			Color3.fromRGB(172, 162, 170),
 			"AlveolarMembrane",
-			Color3.fromRGB(195, 155, 170),
+			Color3.fromRGB(172, 154, 164),
 			"CardiacRib",
-			Color3.fromRGB(110, 90, 110),
-			Color3.fromRGB(214, 224, 255),
-			Color3.fromRGB(198, 128, 186),
-			74,
-			obstacles
+			Color3.fromRGB(102, 92, 102),
+			Color3.fromRGB(206, 212, 232),
+			Color3.fromRGB(178, 134, 172),
+			wallHeight,
+			obstacles,
+			spawnPoints
 		)
 		organPart = placeOrganObjective(
 			arena,
 			assets,
 			stage,
-			Vector3.new(0, 4.0, 0),
-			Color3.fromRGB(152, 92, 114),
-			Color3.fromRGB(224, 134, 162),
-			Color3.fromRGB(214, 224, 255),
+			Vector3.new(0, ArenaBuilder.getFloorY("lungs", 0, 0) + 4.0, 0),
+			Color3.fromRGB(132, 96, 112),
+			Color3.fromRGB(196, 128, 152),
+			Color3.fromRGB(206, 212, 232),
 			"AlveolarMembrane"
 		)
 	elseif stage.shape == "hex_hall" then
-		tuneAtmosphere(Color3.fromRGB(255, 236, 222))
-		Lighting.Brightness = 1.5
-		Lighting.Ambient = Color3.fromRGB(98, 56, 40)
-		Lighting.OutdoorAmbient = Color3.fromRGB(68, 38, 26)
-		Lighting.FogColor = Color3.fromRGB(46, 22, 16)
-		Lighting.FogStart = 120
-		Lighting.FogEnd = 450
+		wallHeight = 120
+		tuneAtmosphere(Color3.fromRGB(242, 232, 224))
+		Lighting.Brightness = 1.42
+		Lighting.Ambient = Color3.fromRGB(88, 66, 56)
+		Lighting.OutdoorAmbient = Color3.fromRGB(64, 48, 40)
+		Lighting.FogColor = Color3.fromRGB(48, 34, 28)
+		Lighting.FogStart = 130
+		Lighting.FogEnd = 480
 		buildOrganicChamber(
 			arena,
 			"liver",
-			Color3.fromRGB(220, 195, 185),
+			Color3.fromRGB(194, 178, 170),
 			"HepaticTissue",
-			Color3.fromRGB(215, 188, 175),
-			Color3.fromRGB(195, 170, 158),
+			Color3.fromRGB(192, 174, 166),
+			Color3.fromRGB(176, 158, 150),
 			"HepaticTissue",
-			Color3.fromRGB(198, 148, 128),
+			Color3.fromRGB(178, 146, 132),
 			"CardiacRib",
-			Color3.fromRGB(118, 76, 62),
-			Color3.fromRGB(250, 198, 132),
-			Color3.fromRGB(238, 152, 82),
-			78,
-			obstacles
+			Color3.fromRGB(108, 82, 72),
+			Color3.fromRGB(224, 194, 152),
+			Color3.fromRGB(208, 144, 102),
+			wallHeight,
+			obstacles,
+			spawnPoints
 		)
 		organPart = placeOrganObjective(
 			arena,
 			assets,
 			stage,
-			Vector3.new(0, 4.0, 0),
-			Color3.fromRGB(148, 76, 52),
-			Color3.fromRGB(204, 96, 54),
-			Color3.fromRGB(255, 206, 142),
+			Vector3.new(0, ArenaBuilder.getFloorY("liver", 0, 0) + 4.0, 0),
+			Color3.fromRGB(134, 84, 66),
+			Color3.fromRGB(186, 106, 76),
+			Color3.fromRGB(228, 198, 156),
 			"HepaticTissue"
 		)
 	else
-		tuneAtmosphere(Color3.fromRGB(255, 234, 238))
-		Lighting.Brightness = 1.55
-		Lighting.Ambient = Color3.fromRGB(102, 46, 60)
-		Lighting.OutdoorAmbient = Color3.fromRGB(70, 30, 42)
-		Lighting.FogColor = Color3.fromRGB(46, 16, 24)
-		Lighting.FogStart = 120
-		Lighting.FogEnd = 460
+		wallHeight = 122
+		tuneAtmosphere(Color3.fromRGB(242, 232, 234))
+		Lighting.Brightness = 1.45
+		Lighting.Ambient = Color3.fromRGB(88, 60, 68)
+		Lighting.OutdoorAmbient = Color3.fromRGB(64, 42, 48)
+		Lighting.FogColor = Color3.fromRGB(48, 28, 34)
+		Lighting.FogStart = 130
+		Lighting.FogEnd = 485
 		buildOrganicChamber(
 			arena,
 			"heart",
-			Color3.fromRGB(225, 200, 205),
+			Color3.fromRGB(196, 178, 182),
 			"CardiacTissue",
-			Color3.fromRGB(215, 190, 196),
-			Color3.fromRGB(190, 165, 172),
+			Color3.fromRGB(192, 174, 178),
+			Color3.fromRGB(174, 156, 162),
 			"CardiacTissue",
-			Color3.fromRGB(208, 165, 174),
+			Color3.fromRGB(184, 154, 162),
 			"CardiacRib",
-			Color3.fromRGB(118, 66, 76),
-			Color3.fromRGB(244, 152, 168),
-			Color3.fromRGB(236, 98, 124),
-			80,
-			obstacles
+			Color3.fromRGB(106, 74, 82),
+			Color3.fromRGB(224, 164, 176),
+			Color3.fromRGB(204, 114, 134),
+			wallHeight,
+			obstacles,
+			spawnPoints
 		)
 		organPart = placeOrganObjective(
 			arena,
 			assets,
 			stage,
-			Vector3.new(0, 4.0, 0),
-			Color3.fromRGB(136, 48, 68),
-			Color3.fromRGB(218, 56, 82),
-			Color3.fromRGB(255, 195, 205),
+			Vector3.new(0, ArenaBuilder.getFloorY("heart", 0, 0) + 4.0, 0),
+			Color3.fromRGB(122, 62, 76),
+			Color3.fromRGB(194, 78, 98),
+			Color3.fromRGB(232, 192, 200),
 			"CardiacTissue"
 		)
 	end
@@ -1062,9 +1294,11 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 	return {
 		organPart = organPart,
 		obstacles = obstacles,
+		spawnPoints = spawnPoints,
+		wallHeight = wallHeight,
 		hubCenter = HUB_CENTER,
 		hubSpawnPos = HUB_SPAWN_POS,
-		arenaSpawnPos = Vector3.new(0, 4, 28),
+		arenaSpawnPos = Vector3.new(0, ArenaBuilder.getFloorY(stageId, 0, 28) + 6, 28),
 		labCenter = LAB_CENTER,
 		labSpawnPos = LAB_SPAWN_POS,
 		allyDummy = allyModel,
@@ -1072,12 +1306,23 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 	}
 end
 
--- Clearance-checked spawn sampling: keeps enemies well clear of wall lobes AND interior cover.
+-- Clearance-checked 3D spawn sampling preferring wall tunnels, floor burrows, and ceiling caverns.
 function ArenaBuilder.sampleSpawn(
 	stageId: string,
 	obstacles: { CoverObstacle }?,
-	enemyRadius: number?
+	enemyRadius: number?,
+	spawnPoints: { SpawnPoint }?
 ): Vector3
+	if spawnPoints and #spawnPoints > 0 then
+		local sp = spawnPoints[math.random(1, #spawnPoints)]
+		local jitter = Vector3.new(math.random(-3, 3), math.random(-2, 2), math.random(-3, 3))
+		if sp.kind == "floor" then
+			jitter = Vector3.new(math.random(-3, 3), math.random(0, 4), math.random(-3, 3))
+		elseif sp.kind == "ceiling" then
+			jitter = Vector3.new(math.random(-4, 4), math.random(-4, 0), math.random(-4, 4))
+		end
+		return sp.pos + jitter
+	end
 	local pad = (enemyRadius or 7) + 6
 	for _ = 1, 24 do
 		local theta = math.random() * math.pi * 2
@@ -1095,13 +1340,13 @@ function ArenaBuilder.sampleSpawn(
 			end
 		end
 		if clear then
-			return Vector3.new(x, 3.2, z)
+			return Vector3.new(x, ArenaBuilder.getFloorY(stageId, x, z) + math.random(6, 48), z)
 		end
 	end
-	-- Guaranteed clear fallback ring.
 	local theta = math.random() * math.pi * 2
 	local r = stagePerimeterRadius(stageId, theta) * 0.68
-	return Vector3.new(math.cos(theta) * r, 3.2, math.sin(theta) * r)
+	local x, z = math.cos(theta) * r, math.sin(theta) * r
+	return Vector3.new(x, ArenaBuilder.getFloorY(stageId, x, z) + 22, z)
 end
 
 return ArenaBuilder

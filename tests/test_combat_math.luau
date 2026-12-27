@@ -111,4 +111,22 @@ local sx, sz = CombatMath.steerAroundObstacles(0, 12, 0, -1, { { x = 0, z = 0, r
 assert(math.abs(sx) > 0.35, "expected tangent X deflection, got " .. sx)
 assert(math.abs(sx * sx + sz * sz - 1) < 0.01, "expected unit steering vector")
 
+-- Escalating respawn timer starts at 10s and grows each death.
+assert(CombatMath.getRespawnDuration(1) == 10)
+assert(CombatMath.getRespawnDuration(2) == 15)
+assert(CombatMath.getRespawnDuration(3) == 20)
+assert(CombatMath.getRespawnDuration(0) == 10)
+
+-- Shared 3D swimming steering normalizes vertical dive/climb.
+local vx, vy, vz = CombatMath.steerAroundObstacles3D(0, 60, 40, 0, -50, -40, {}, 1)
+assert(vy < -0.35, "expected downward dive velocity, got " .. vy)
+assert(math.abs(vx * vx + vy * vy + vz * vz - 1) < 0.01, "expected unit 3D vector")
+
+-- Shared swim pose stays bounded and matches rooted quiver vs rod/cocci bob.
+local bobY, pitch, swayYaw, roll = CombatMath.sampleSwimPose(1.1, true, false)
+assert(math.abs(bobY) <= 0.75 and math.abs(pitch) <= 0.1 and math.abs(swayYaw) <= 0.2)
+assert(math.abs(roll) <= 0.1)
+local rBob = CombatMath.sampleSwimPose(1.1, true, true)
+assert(math.abs(rBob) <= 0.15)
+
 print("test_combat_math ok")

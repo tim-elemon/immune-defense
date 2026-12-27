@@ -5,8 +5,8 @@ local TweenService = game:GetService("TweenService")
 -- Inked-organic wine-crimson & cream UI theme adapted from hud.png & hudselection.png.
 local UiStyle = {}
 
-UiStyle.HUD_SLOT_IMAGE = "rbxassetid://75033187775415"
-UiStyle.HUD_SLOT_SELECTED_IMAGE = "rbxassetid://86725240488973"
+UiStyle.HUD_SLOT_IMAGE = "rbxassetid://125327624128567"
+UiStyle.HUD_SLOT_SELECTED_IMAGE = "rbxassetid://109430215027860"
 
 UiStyle.COLORS = {
 	Glass = Color3.fromRGB(24, 15, 20), -- deep plum-charcoal interior backing

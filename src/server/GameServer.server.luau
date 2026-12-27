@@ -15,14 +15,24 @@ local WaveState = require(Shared:WaitForChild("WaveState"))
 
 local ArenaBuilder = require(script.Parent:WaitForChild("ArenaBuilder"))
 
+Players.CharacterAutoLoads = false
+
 local remotes = Remotes.ensureAll()
 local Assets = ReplicatedStorage:FindFirstChild("Assets")
+local VIS_FLIP = CFrame.Angles(0, math.rad(180), 0)
 
 type EnemyEntity = {
 	model: Model,
 	primary: BasePart,
+	visual: Model?,
 	weakpoint: BasePart,
+	weakOffset: Vector3,
 	enemyId: string,
+	isRod: boolean,
+	scale: number,
+	basePos: Vector3,
+	baseRot: CFrame,
+	swimAltBias: number,
 	hp: number,
 	maxHp: number,
 	baseSpeed: number,
@@ -87,6 +97,9 @@ type PlayerData = {
 	bloodlustUntil: number,
 	offered: { [string]: boolean },
 	offeredList: { string },
+	isDead: boolean,
+	deathCount: number,
+	respawnAt: number,
 }
 
 local playerData: { [Player]: PlayerData } = {}
@@ -106,22 +119,22 @@ local function color3FromRgb(c: { number }): Color3
 	return Color3.new(c[1], c[2], c[3])
 end
 
--- Species nameplate stacked directly above the inked-organic health bar.
+-- Distance-scaled world-space health bar + species title with short cutoff (occluded by walls).
 local function makeHealthBar(parent: BasePart, offsetY: number, speciesLabel: string): Frame
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "EnemyStatusGui"
 	gui.Adornee = parent
-	gui.Size = UDim2.fromOffset(156, 36)
+	gui.Size = UDim2.fromScale(7.6, 1.85)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, offsetY, 0)
-	gui.AlwaysOnTop = true
+	gui.AlwaysOnTop = false
 	gui.LightInfluence = 0
-	gui.MaxDistance = 280
+	gui.MaxDistance = 85
 	gui.Enabled = true
 	gui.Parent = parent
 
 	local nameLbl = Instance.new("TextLabel")
-	nameLbl.Size = UDim2.new(1, 0, 0, 18)
-	nameLbl.Position = UDim2.fromOffset(0, 0)
+	nameLbl.Size = UDim2.fromScale(1, 0.48)
+	nameLbl.Position = UDim2.fromScale(0, 0)
 	nameLbl.BackgroundTransparency = 0.28
 	nameLbl.BackgroundColor3 = Color3.fromRGB(24, 15, 20)
 	nameLbl.TextColor3 = Color3.fromRGB(248, 240, 228)
@@ -132,13 +145,13 @@ local function makeHealthBar(parent: BasePart, offsetY: number, speciesLabel: st
 	nameLbl.Text = speciesLabel
 	nameLbl.Parent = gui
 	local nCorner = Instance.new("UICorner")
-	nCorner.CornerRadius = UDim.new(0, 6)
+	nCorner.CornerRadius = UDim.new(0.28, 0)
 	nCorner.Parent = nameLbl
 
 	local bg = Instance.new("Frame")
-	bg.Size = UDim2.fromOffset(124, 12)
+	bg.Size = UDim2.fromScale(0.84, 0.32)
 	bg.AnchorPoint = Vector2.new(0.5, 0)
-	bg.Position = UDim2.new(0.5, 0, 0, 21)
+	bg.Position = UDim2.fromScale(0.5, 0.62)
 	bg.BackgroundColor3 = Color3.fromRGB(24, 15, 20)
 	bg.BackgroundTransparency = 0.1
 	bg.BorderSizePixel = 0
@@ -148,7 +161,7 @@ local function makeHealthBar(parent: BasePart, offsetY: number, speciesLabel: st
 	bgC.Parent = bg
 	local bgS = Instance.new("UIStroke")
 	bgS.Color = Color3.fromRGB(118, 44, 58)
-	bgS.Thickness = 1.6
+	bgS.Thickness = 1.4
 	bgS.Parent = bg
 
 	local fill = Instance.new("Frame")
@@ -256,14 +269,35 @@ local function getConnectedIds(): { number }
 	return ids
 end
 
+local function syncPlayerLife(player: Player, data: PlayerData)
+	player:SetAttribute("IsDead", data.isDead)
+	player:SetAttribute("DeathCount", data.deathCount)
+	player:SetAttribute("RespawnAt", data.respawnAt)
+end
+
+local function respawnPlayerAt(player: Player, data: PlayerData, targetPos: Vector3)
+	data.isDead = false
+	data.respawnAt = 0
+	syncPlayerLife(player, data)
+	player:LoadCharacter()
+	local char = player.Character or player.CharacterAdded:Wait()
+	task.defer(function()
+		if char.Parent then
+			char:PivotTo(CFrame.new(targetPos))
+		end
+	end)
+end
+
 local function teleportSquad(targetPos: Vector3)
 	local squad = getConnectedPlayers()
 	for i, player in squad do
-		local char = player.Character
-		if char then
-			local spread = Vector3.new(((i - 1) - (#squad - 1) / 2) * 5, 0, 0)
-			char:PivotTo(CFrame.new(targetPos + spread))
-			local hum = char:FindFirstChildOfClass("Humanoid")
+		local spread = Vector3.new(((i - 1) - (#squad - 1) / 2) * 5, 0, 0)
+		local data = playerData[player]
+		if data and (data.isDead or not player.Character) then
+			task.spawn(respawnPlayerAt, player, data, targetPos + spread)
+		elseif player.Character then
+			player.Character:PivotTo(CFrame.new(targetPos + spread))
+			local hum = player.Character:FindFirstChildOfClass("Humanoid")
 			if hum then
 				hum.Health = hum.MaxHealth
 			end
@@ -518,10 +552,8 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	local scale = def.sizeScale or 2.2
 	local spawnPos = customPos
 	if not spawnPos then
-		local p = ArenaBuilder.sampleSpawn(state.stageId, world.obstacles, 3.2 * scale)
-		spawnPos = Vector3.new(p.X, 2.35 * scale, p.Z)
-	else
-		spawnPos = Vector3.new(spawnPos.X, 2.35 * scale, spawnPos.Z)
+		spawnPos =
+			ArenaBuilder.sampleSpawn(state.stageId, world.obstacles, 3.2 * scale, world.spawnPoints)
 	end
 
 	local model = Instance.new("Model")
@@ -533,39 +565,39 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	body.Material = Enum.Material.SmoothPlastic
 	body.Color = color3FromRgb(def.color)
 
-	-- Larger, dead-center weakpoints framing the pathogen core cleanly without eclipsing the body.
-	local weakOffset = Vector3.new(0, 0.10, -0.35)
-	local weakSize = Vector3.new(1.75, 1.75, 1.75)
+	-- Exposed front-facing weakpoints (-Z forward) so aiming at an approaching enemy always has a clean shot.
+	local weakOffset = Vector3.new(0, 0.10, -1.75)
+	local weakSize = Vector3.new(1.85, 1.85, 1.85)
 	local tplName: string? = nil
 	if def.id == "EColi" then
 		body.Size = Vector3.new(2.2, 2.2, 4.4)
-		weakOffset = Vector3.new(0, 0.08, -0.55)
-		weakSize = Vector3.new(1.75, 1.75, 1.75)
+		weakOffset = Vector3.new(0, 0.08, -1.85)
+		weakSize = Vector3.new(1.85, 1.85, 1.85)
 		tplName = "EColiModel"
 	elseif def.id == "Staphylococcus" then
 		body.Shape = Enum.PartType.Ball
 		body.Size = Vector3.new(3.2, 3.2, 3.2)
-		weakOffset = Vector3.new(0, 0.15, -0.55)
-		weakSize = Vector3.new(2.05, 2.05, 2.05)
+		weakOffset = Vector3.new(0, 0.12, -1.35)
+		weakSize = Vector3.new(1.95, 1.95, 1.95)
 		tplName = "StaphModel"
 	elseif def.id == "Streptococcus" then
 		body.Size = Vector3.new(2.0, 2.0, 3.8)
-		weakOffset = Vector3.new(0, 0.08, -0.45)
-		weakSize = Vector3.new(1.65, 1.65, 1.65)
+		weakOffset = Vector3.new(0, 0.08, -1.65)
+		weakSize = Vector3.new(1.70, 1.70, 1.70)
 		tplName = "StrepModel"
 	elseif def.id == "Tuberculosis" then
 		body.Size = Vector3.new(1.6, 1.6, 5.2)
-		weakOffset = Vector3.new(0, 0.08, -0.15)
+		weakOffset = Vector3.new(0, 0.08, -2.20)
 		weakSize = Vector3.new(1.55, 1.55, 1.55)
 		tplName = "TuberculosisModel"
 	elseif def.id == "Salmonella" then
 		body.Size = Vector3.new(2.0, 2.0, 4.2)
-		weakOffset = Vector3.new(0, 0.08, -0.45)
-		weakSize = Vector3.new(1.65, 1.65, 1.65)
+		weakOffset = Vector3.new(0, 0.08, -1.78)
+		weakSize = Vector3.new(1.70, 1.70, 1.70)
 		tplName = "SalmonellaModel"
 	elseif def.id == "Klebsiella" then
 		body.Size = Vector3.new(2.8, 2.8, 4.8)
-		weakOffset = Vector3.new(0, 0.12, -0.55)
+		weakOffset = Vector3.new(0, 0.10, -2.05)
 		weakSize = Vector3.new(1.95, 1.95, 1.95)
 		tplName = "KlebsiellaModel"
 	end
@@ -574,18 +606,19 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	weakSize = weakSize * scale
 	weakOffset = weakOffset * scale
 
-	local lookTarget = if isDummy then world.labSpawnPos else Vector3.new(0, spawnPos.Y, 0)
-	body.CFrame = CFrame.lookAt(spawnPos, Vector3.new(lookTarget.X, spawnPos.Y, lookTarget.Z))
+	local lookTarget = if isDummy then world.labSpawnPos else world.organPart.Position
+	local baseCf = CFrame.lookAt(spawnPos, lookTarget)
+	body.CFrame = baseCf
 	body.Parent = model
 
-	local visFlip = CFrame.Angles(0, math.rad(180), 0)
+	local visualClone: Model? = nil
 	local tpl = tplName and Assets and Assets:FindFirstChild(tplName)
 	if tpl and tpl:IsA("Model") then
 		body.Transparency = 1
 		local clone = tpl:Clone()
 		clone.Name = "Visual"
 		clone:ScaleTo(clone:GetScale() * scale)
-		clone:PivotTo(body.CFrame * visFlip)
+		clone:PivotTo(baseCf * VIS_FLIP)
 		for _, d in clone:GetDescendants() do
 			if d:IsA("BasePart") then
 				d.Anchored = true
@@ -594,6 +627,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 			end
 		end
 		clone.Parent = model
+		visualClone = clone
 	end
 
 	local weakpoint = Instance.new("Part")
@@ -604,13 +638,14 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	weakpoint.CanCollide = false
 	weakpoint.Material = Enum.Material.Neon
 	weakpoint.Color = Color3.fromRGB(255, 224, 118)
-	weakpoint.Transparency = 0.08
-	weakpoint.CFrame = body.CFrame * CFrame.new(weakOffset)
+	weakpoint.Transparency = 0.06
+	weakpoint.CFrame = baseCf * CFrame.new(weakOffset)
 	weakpoint.Parent = model
 	weakpoint:SetAttribute("OffsetX", weakOffset.X)
 	weakpoint:SetAttribute("OffsetY", weakOffset.Y)
 	weakpoint:SetAttribute("OffsetZ", weakOffset.Z)
 
+	local isRod = def.id == "EColi" or def.id == "Salmonella" or def.id == "Tuberculosis"
 	local swimPhase = math.random() * math.pi * 2
 	model.PrimaryPart = body
 	model:SetAttribute("IsEnemy", true)
@@ -625,8 +660,15 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	table.insert(enemies, {
 		model = model,
 		primary = body,
+		visual = visualClone,
 		weakpoint = weakpoint,
+		weakOffset = weakOffset,
 		enemyId = def.id,
+		isRod = isRod,
+		scale = scale,
+		basePos = spawnPos,
+		baseRot = baseCf.Rotation,
+		swimAltBias = if isDummy then 0 else math.random(0, 18),
 		hp = if isDummy then def.hp * 2 else def.hp,
 		maxHp = if isDummy then def.hp * 2 else def.hp,
 		baseSpeed = def.speed,
@@ -892,9 +934,9 @@ local function beginReload(player: Player, data: PlayerData)
 	if root and catalytic then
 		spawnBlastFx(root.Position, 12, Color3.fromRGB(239, 222, 152))
 		for _, enemy in enemies do
-			local away = enemy.primary.Position - root.Position
+			local away = enemy.basePos - root.Position
 			if away.Magnitude > 0.1 and away.Magnitude <= 14 then
-				enemy.primary.CFrame = enemy.primary.CFrame + away.Unit * 6
+				enemy.basePos += away.Unit * 6
 			end
 		end
 	end
@@ -931,8 +973,12 @@ local function rebuildWorldAndHub(stageId: string)
 				d.reloadingUntil = 0
 				d.abilityReadyAt = 0
 				d.rallyUntil = 0
+				d.deathCount = 0
+				d.isDead = false
+				d.respawnAt = 0
 				updateOwnedAttribute(p, d)
 				syncPlayerAmmo(p, d)
+				syncPlayerLife(p, d)
 			end
 			teleportSquad(world.arenaSpawnPos)
 			startWaveIfReady()
@@ -945,13 +991,20 @@ local function rebuildWorldAndHub(stageId: string)
 			clearEntities()
 			WaveState.enterTesting(state)
 			teleportSquad(world.labSpawnPos)
-			spawnEnemy("EColi", world.labCenter + Vector3.new(-22, 2.2, -20), true)
-			spawnEnemy("Staphylococcus", world.labCenter + Vector3.new(0, 2.2, -22), true)
-			spawnEnemy("Streptococcus", world.labCenter + Vector3.new(24, 2.2, -20), true)
+			spawnEnemy("EColi", world.labCenter + Vector3.new(-22, 6.2, -20), true)
+			spawnEnemy("Staphylococcus", world.labCenter + Vector3.new(0, 6.8, -22), true)
+			spawnEnemy("Streptococcus", world.labCenter + Vector3.new(24, 6.2, -20), true)
 			syncAttributes()
 		end,
 		onReturnHub = function()
 			clearEntities()
+			for _, p in getConnectedPlayers() do
+				local d = playerData[p]
+				d.deathCount = 0
+				d.isDead = false
+				d.respawnAt = 0
+				syncPlayerLife(p, d)
+			end
 			WaveState.resetToHub(state, #getConnectedPlayers())
 			teleportSquad(world.hubSpawnPos)
 			syncAttributes()
@@ -981,23 +1034,58 @@ local function onPlayerReady(player: Player)
 		bloodlustUntil = 0,
 		offered = {},
 		offeredList = {},
+		isDead = false,
+		deathCount = 0,
+		respawnAt = 0,
 	}
 	playerData[player] = data
 	player:SetAttribute("ClassId", data.classId)
 	syncPlayerAmmo(player, data)
+	syncPlayerLife(player, data)
 	updateOwnedAttribute(player, data)
 
 	player.CharacterAdded:Connect(function(char)
-		if state.phase == "Wave" or state.phase == "Waiting" then
-			task.defer(function()
-				char:PivotTo(CFrame.new(world.arenaSpawnPos))
-			end)
-		elseif state.phase == "Testing" then
-			task.defer(function()
-				char:PivotTo(CFrame.new(world.labSpawnPos))
+		local spawnTarget = if state.phase == "Wave"
+				or state.phase == "Waiting"
+				or state.phase == "Adaptation"
+			then world.arenaSpawnPos
+			elseif state.phase == "Testing" then world.labSpawnPos
+			else world.hubSpawnPos
+		task.defer(function()
+			if char.Parent then
+				char:PivotTo(CFrame.new(spawnTarget))
+			end
+		end)
+		local hum = char:WaitForChild("Humanoid", 5) :: Humanoid?
+		if hum then
+			hum.Died:Connect(function()
+				local d = playerData[player]
+				if not d then
+					return
+				end
+				local inMatch = state.phase == "Wave"
+					or state.phase == "Waiting"
+					or state.phase == "Adaptation"
+				if inMatch then
+					d.deathCount += 1
+					d.respawnAt = Workspace:GetServerTimeNow()
+						+ CombatMath.getRespawnDuration(d.deathCount)
+				else
+					d.respawnAt = Workspace:GetServerTimeNow() + 1.5
+				end
+				d.isDead = true
+				d.reloadingUntil = 0
+				syncPlayerAmmo(player, d)
+				syncPlayerLife(player, d)
 			end)
 		end
 	end)
+
+	if not player.Character then
+		task.spawn(function()
+			player:LoadCharacter()
+		end)
+	end
 end
 
 local function watchPlayer(player: Player)
@@ -1033,6 +1121,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, _origin, dir)
 	local data = playerData[player]
 	if
 		not data
+		or data.isDead
 		or (state.phase ~= "Wave" and state.phase ~= "Waiting" and state.phase ~= "Testing")
 	then
 		return
@@ -1081,9 +1170,9 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, _origin, dir)
 				math.min(mode.magSize, (data.magAmmo[data.ammoMode] or 0) + addAmmo)
 			for _, enemy in enemies do
 				if not enemy.isDummy then
-					local away = enemy.primary.Position - root.Position
+					local away = enemy.basePos - root.Position
 					if away.Magnitude > 0.1 and away.Magnitude <= 20 then
-						enemy.primary.CFrame = enemy.primary.CFrame + away.Unit * 10
+						enemy.basePos += away.Unit * 10
 					end
 				end
 			end
@@ -1172,8 +1261,12 @@ remotes.DeployToLevel.OnServerEvent:Connect(function()
 		d.reloadingUntil = 0
 		d.abilityReadyAt = 0
 		d.rallyUntil = 0
+		d.deathCount = 0
+		d.isDead = false
+		d.respawnAt = 0
 		updateOwnedAttribute(p, d)
 		syncPlayerAmmo(p, d)
+		syncPlayerLife(p, d)
 	end
 	teleportSquad(world.arenaSpawnPos)
 	startWaveIfReady()
@@ -1183,9 +1276,9 @@ remotes.EnterTestingLab.OnServerEvent:Connect(function()
 	clearEntities()
 	WaveState.enterTesting(state)
 	teleportSquad(world.labSpawnPos)
-	spawnEnemy("EColi", world.labCenter + Vector3.new(-22, 2.2, -20), true)
-	spawnEnemy("Staphylococcus", world.labCenter + Vector3.new(0, 2.2, -22), true)
-	spawnEnemy("Streptococcus", world.labCenter + Vector3.new(24, 2.2, -20), true)
+	spawnEnemy("EColi", world.labCenter + Vector3.new(-22, 6.2, -20), true)
+	spawnEnemy("Staphylococcus", world.labCenter + Vector3.new(0, 6.8, -22), true)
+	spawnEnemy("Streptococcus", world.labCenter + Vector3.new(24, 6.2, -20), true)
 	syncAttributes()
 end)
 
@@ -1217,7 +1310,7 @@ remotes.LabSpawnDummy.OnServerEvent:Connect(function(_, enemyId)
 		return
 	end
 	if WaveState.ENEMIES[enemyId] then
-		local jitter = Vector3.new(math.random(-24, 24), 2.2, math.random(-28, -8))
+		local jitter = Vector3.new(math.random(-24, 24), math.random(6, 12), math.random(-28, -8))
 		spawnEnemy(enemyId, world.labCenter + jitter, true)
 	end
 end)
@@ -1227,6 +1320,13 @@ remotes.ReturnToHub.OnServerEvent:Connect(function()
 		return
 	end
 	clearEntities()
+	for _, p in getConnectedPlayers() do
+		local d = playerData[p]
+		d.deathCount = 0
+		d.isDead = false
+		d.respawnAt = 0
+		syncPlayerLife(p, d)
+	end
 	WaveState.resetToHub(state, #getConnectedPlayers())
 	teleportSquad(world.hubSpawnPos)
 	syncAttributes()
@@ -1234,7 +1334,7 @@ end)
 
 remotes.SwitchAmmo.OnServerEvent:Connect(function(player, deltaOrMode)
 	local data = playerData[player]
-	if not data then
+	if not data or data.isDead then
 		return
 	end
 	local prev = data.ammoMode
@@ -1254,7 +1354,7 @@ end)
 
 remotes.Reload.OnServerEvent:Connect(function(player)
 	local d = playerData[player]
-	if d then
+	if d and not d.isDead then
 		beginReload(player, d)
 	end
 end)
@@ -1263,6 +1363,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	local data = playerData[player]
 	if
 		not data
+		or data.isDead
 		or (state.phase ~= "Wave" and state.phase ~= "Waiting" and state.phase ~= "Testing")
 	then
 		return
@@ -1450,7 +1551,20 @@ end)
 RunService.Heartbeat:Connect(function(dt)
 	local now = time()
 
+	local serverNow = Workspace:GetServerTimeNow()
 	for player, data in playerData do
+		if data.isDead and serverNow >= data.respawnAt then
+			local targetPos = if state.phase == "Wave"
+					or state.phase == "Waiting"
+					or state.phase == "Adaptation"
+				then world.arenaSpawnPos
+				elseif state.phase == "Testing" then world.labSpawnPos
+				else world.hubSpawnPos
+			data.isDead = false
+			data.respawnAt = 0
+			syncPlayerLife(player, data)
+			task.spawn(respawnPlayerAt, player, data, targetPos)
+		end
 		if data.reloadingUntil > 0 and now >= data.reloadingUntil then
 			local mode = Classes.getMode(data.classId, data.ammoMode)
 			if mode then
@@ -1459,7 +1573,7 @@ RunService.Heartbeat:Connect(function(dt)
 			data.reloadingUntil = 0
 			syncPlayerAmmo(player, data)
 		end
-		if state.phase == "Wave" then
+		if state.phase == "Wave" and not data.isDead then
 			local cDef = Classes.getClass(data.classId)
 			if cDef and cDef.apoptosisDrain > 0 and player.Character then
 				local hum = player.Character:FindFirstChildOfClass("Humanoid")
@@ -1520,13 +1634,12 @@ RunService.Heartbeat:Connect(function(dt)
 					end
 					if owned.netosis_anchor and not enemy.isDummy then
 						local toCenter = Vector3.new(
-							trap.pos.X - enemy.primary.Position.X,
+							trap.pos.X - enemy.basePos.X,
 							0,
-							trap.pos.Z - enemy.primary.Position.Z
+							trap.pos.Z - enemy.basePos.Z
 						)
 						if toCenter.Magnitude > 1.5 then
-							enemy.primary.CFrame = enemy.primary.CFrame
-								+ toCenter.Unit * math.min(toCenter.Magnitude, 8 * dt)
+							enemy.basePos += toCenter.Unit * math.min(toCenter.Magnitude, 8 * dt)
 						end
 					end
 				end
@@ -1622,10 +1735,27 @@ RunService.Heartbeat:Connect(function(dt)
 		updateHealthBar(enemy, now)
 
 		if enemy.isDummy then
+			-- Keep dummy swim pose locked across Body, Weakpoint, and Visual.
+			local rooted = enemy.rootUntil > now
+			local slowed = enemy.slowUntil > now
+			enemy.swimPhase += dt * (if enemy.isRod then 4.2 else 2.6) * (if rooted
+				then 2.8
+				elseif slowed then 0.5
+				else 1.0)
+			local bobY, pitch, swayYaw, roll =
+				CombatMath.sampleSwimPose(enemy.swimPhase, enemy.isRod, rooted)
+			local poseCf = CFrame.new(enemy.basePos + Vector3.new(0, bobY, 0))
+				* enemy.baseRot
+				* CFrame.Angles(pitch, swayYaw, roll)
+			enemy.primary.CFrame = poseCf
+			enemy.weakpoint.CFrame = poseCf * CFrame.new(enemy.weakOffset)
+			if enemy.visual and enemy.visual.Parent then
+				enemy.visual:PivotTo(poseCf * VIS_FLIP)
+			end
 			continue
 		end
 
-		local ePos = enemy.primary.Position
+		local ePos = enemy.basePos
 		local targetKind, targetIdx =
 			CombatMath.pickEnemyTarget(ePos.X, ePos.Z, aliveCoords, CombatMath.AGGRO_RANGE)
 		local targetPos = world.organPart.Position
@@ -1639,11 +1769,18 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 		end
 
-		if enemy.rootUntil <= now then
+		local rooted = enemy.rootUntil > now
+		local slowed = enemy.slowUntil > now
+		enemy.swimPhase += dt * (if enemy.isRod then 4.2 else 2.6) * (if rooted
+			then 2.8
+			elseif slowed then 0.5
+			else 1.0)
+
+		if not rooted then
 			-- Subtle propulsion surge simulating fluid swimming bursts.
 			local surge = 0.86 + 0.22 * math.sin(now * 3.8 + enemy.swimPhase)
 			local speed = enemy.baseSpeed * surge
-			if enemy.slowUntil > now then
+			if slowed then
 				speed *= enemy.slowFactor
 			else
 				enemy.slowFactor = 1
@@ -1657,30 +1794,41 @@ RunService.Heartbeat:Connect(function(dt)
 					break
 				end
 			end
-			local flatOffset = Vector3.new(targetPos.X - ePos.X, 0, targetPos.Z - ePos.Z)
-			if flatOffset.Magnitude > 3.2 then
-				local sx, sz, nextSign = CombatMath.steerAroundObstacles(
+
+			local horizDist = Vector2.new(targetPos.X - ePos.X, targetPos.Z - ePos.Z).Magnitude
+			local cruiseAlt = if targetKind == "player"
+				then targetPos.Y + 2.2
+				else targetPos.Y + math.clamp(
+					horizDist * 0.25,
+					0,
+					math.max(0, enemy.swimAltBias)
+				)
+			local offset3D =
+				Vector3.new(targetPos.X - ePos.X, cruiseAlt - ePos.Y, targetPos.Z - ePos.Z)
+
+			if offset3D.Magnitude > 3.2 then
+				local sx, sy, sz, nextSign = CombatMath.steerAroundObstacles3D(
 					ePos.X,
+					ePos.Y,
 					ePos.Z,
-					flatOffset.X,
-					flatOffset.Z,
+					offset3D.X,
+					offset3D.Y,
+					offset3D.Z,
 					obsList,
 					enemy.steerSign
 				)
 				enemy.steerSign = nextSign
-				local moveDir = Vector3.new(sx, 0, sz)
+				local moveDir = Vector3.new(sx, sy, sz)
 				local nextPos = ePos + moveDir * speed * dt
+				local minY = ArenaBuilder.getFloorY(state.stageId, nextPos.X, nextPos.Z)
+					+ 3.6 * enemy.scale
+				local maxY = world.wallHeight - 10
+				nextPos = Vector3.new(nextPos.X, math.clamp(nextPos.Y, minY, maxY), nextPos.Z)
 
-				-- Smooth angular turn lerp so pathogens bank organically around mounds.
+				-- Full 3D look rotation so pathogens visibly dive from ceiling or rise from floor burrows.
 				local desiredCf = CFrame.lookAt(nextPos, nextPos + moveDir)
-				local smoothRot =
-					enemy.primary.CFrame.Rotation:Lerp(desiredCf.Rotation, math.min(1, dt * 6.5))
-				local cf = CFrame.new(nextPos) * smoothRot
-				enemy.primary.CFrame = cf
-				local ox = (enemy.weakpoint:GetAttribute("OffsetX") or 0) :: number
-				local oy = (enemy.weakpoint:GetAttribute("OffsetY") or 0) :: number
-				local oz = (enemy.weakpoint:GetAttribute("OffsetZ") or 0) :: number
-				enemy.weakpoint.CFrame = cf * CFrame.new(ox, oy, oz)
+				enemy.baseRot = enemy.baseRot:Lerp(desiredCf.Rotation, math.min(1, dt * 6.5))
+				enemy.basePos = nextPos
 
 				-- Anti-stuck failsafe: detect wedged enemies & slide clear so levels never soft-lock.
 				if (now - enemy.lastProgressTime) >= 2.5 then
@@ -1689,16 +1837,23 @@ RunService.Heartbeat:Connect(function(dt)
 						enemy.stuckCount += 1
 						enemy.steerSign = -enemy.steerSign
 						if enemy.stuckCount >= 2 then
-							local toOrg = Vector3.new(-nextPos.X, 0, -nextPos.Z)
+							local toOrg = world.organPart.Position - nextPos
 							if toOrg.Magnitude > 1 then
 								local side = Vector3.new(-toOrg.Z, 0, toOrg.X).Unit
 									* enemy.steerSign
-								local rescue =
-									ArenaBuilder.sampleSpawn(state.stageId, world.obstacles, 6)
-								local nudge = if enemy.stuckCount >= 3
-									then Vector3.new(rescue.X, nextPos.Y, rescue.Z)
-									else nextPos + toOrg.Unit * 8 + side * 12
-								enemy.primary.CFrame = CFrame.new(nudge) * smoothRot
+								local rescue = ArenaBuilder.sampleSpawn(
+									state.stageId,
+									world.obstacles,
+									6,
+									world.spawnPoints
+								)
+								enemy.basePos = if enemy.stuckCount >= 3
+									then rescue
+									else nextPos + toOrg.Unit * 8 + side * 12 + Vector3.new(
+										0,
+										6,
+										0
+									)
 							end
 							if enemy.stuckCount >= 3 then
 								enemy.stuckCount = 0
@@ -1707,22 +1862,34 @@ RunService.Heartbeat:Connect(function(dt)
 					else
 						enemy.stuckCount = 0
 					end
-					enemy.lastCheckPos = enemy.primary.Position
+					enemy.lastCheckPos = enemy.basePos
 					enemy.lastProgressTime = now
 				end
 			end
 		end
 
+		-- Apply single canonical swim pose to Body, Weakpoint, AND Visual (100% locked hitboxes).
+		local bobY, pitch, swayYaw, roll =
+			CombatMath.sampleSwimPose(enemy.swimPhase, enemy.isRod, rooted)
+		local poseCf = CFrame.new(enemy.basePos + Vector3.new(0, bobY, 0))
+			* enemy.baseRot
+			* CFrame.Angles(pitch, swayYaw, roll)
+		enemy.primary.CFrame = poseCf
+		enemy.weakpoint.CFrame = poseCf * CFrame.new(enemy.weakOffset)
+		if enemy.visual and enemy.visual.Parent then
+			enemy.visual:PivotTo(poseCf * VIS_FLIP)
+		end
+
 		if targetKind == "player" and targetPlayer and targetPlayer.Character then
 			local root = targetPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 			local hum = targetPlayer.Character:FindFirstChildOfClass("Humanoid")
-			if root and hum and (enemy.primary.Position - root.Position).Magnitude <= 8.2 then
+			if root and hum and (enemy.basePos - root.Position).Magnitude <= 9.0 then
 				if (now - enemy.lastAttackTime) >= enemy.attackCooldown then
 					enemy.lastAttackTime = now
 					hum:TakeDamage(enemy.playerDamage)
 				end
 			end
-		elseif (enemy.primary.Position - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
+		elseif (enemy.basePos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
 			WaveState.damageOrgan(state, enemy.organDamage)
 			destroyEnemyAt(i)
 			syncAttributes()
