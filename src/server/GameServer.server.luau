@@ -30,7 +30,8 @@ type EnemyEntity = {
 	slowUntil: number,
 	slowFactor: number,
 	rootUntil: number,
-	label: TextLabel,
+	hpFill: Frame,
+	hpBarBg: Frame,
 }
 
 type PuddleEntity = {
@@ -87,11 +88,21 @@ local function color3FromRgb(c: { number }): Color3
 	return Color3.new(c[1], c[2], c[3])
 end
 
-local function makeLabel(parent: BasePart, text: string, offsetY: number, width: number?): TextLabel
+local function makeLabel(
+	parent: BasePart,
+	text: string,
+	offsetY: number,
+	width: number?,
+	maxDist: number?,
+	alwaysOnTop: boolean?
+): TextLabel
 	local gui = Instance.new("BillboardGui")
 	gui.Size = UDim2.fromOffset(width or 170, 28)
 	gui.StudsOffset = Vector3.new(0, offsetY, 0)
-	gui.AlwaysOnTop = true
+	gui.AlwaysOnTop = if alwaysOnTop ~= nil then alwaysOnTop else true
+	if maxDist then
+		gui.MaxDistance = maxDist
+	end
 	gui.Parent = parent
 
 	local label = Instance.new("TextLabel")
@@ -104,6 +115,46 @@ local function makeLabel(parent: BasePart, text: string, offsetY: number, width:
 	label.Text = text
 	label.Parent = gui
 	return label
+end
+
+-- Compact diegetic health bar above enemies (no text name tags).
+local function makeHealthBar(parent: BasePart, offsetY: number): (Frame, Frame)
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(88, 12)
+	gui.StudsOffset = Vector3.new(0, offsetY, 0)
+	gui.AlwaysOnTop = true
+	gui.MaxDistance = 180
+	gui.Parent = parent
+
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.fromRGB(24, 14, 18)
+	bg.BorderSizePixel = 1
+	bg.BorderColor3 = Color3.fromRGB(10, 6, 8)
+	bg.Parent = gui
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = Color3.fromRGB(80, 224, 108)
+	fill.BorderSizePixel = 0
+	fill.Parent = bg
+	return bg, fill
+end
+
+local function updateHealthBar(enemy: EnemyEntity, now: number)
+	local ratio = math.clamp(enemy.hp / math.max(1, enemy.maxHp), 0, 1)
+	enemy.hpFill.Size = UDim2.fromScale(ratio, 1)
+	if enemy.rootUntil > now then
+		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(120, 232, 255)
+	elseif enemy.slowUntil > now then
+		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(72, 182, 245)
+	elseif ratio > 0.5 then
+		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(80, 224, 108)
+	elseif ratio > 0.25 then
+		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(242, 194, 62)
+	else
+		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(238, 68, 68)
+	end
 end
 
 local selectClass: (player: Player, classId: string) -> ()
@@ -129,12 +180,12 @@ local function buildWorld(): BasePart
 	end
 
 	Lighting.ClockTime = 0
-	Lighting.Brightness = 1.65
-	Lighting.Ambient = Color3.fromRGB(78, 36, 48)
-	Lighting.OutdoorAmbient = Color3.fromRGB(50, 22, 30)
-	Lighting.FogColor = Color3.fromRGB(46, 14, 24)
-	Lighting.FogStart = 70
-	Lighting.FogEnd = 300
+	Lighting.Brightness = 2.2
+	Lighting.Ambient = Color3.fromRGB(118, 58, 72)
+	Lighting.OutdoorAmbient = Color3.fromRGB(82, 36, 48)
+	Lighting.FogColor = Color3.fromRGB(54, 18, 28)
+	Lighting.FogStart = 110
+	Lighting.FogEnd = 440
 
 	local arena = Instance.new("Folder")
 	arena.Name = "ImmuneArena"
@@ -214,9 +265,9 @@ local function buildWorld(): BasePart
 		pillar.Material = Enum.Material.SmoothPlastic
 		pillar.Parent = arena
 		local glow = Instance.new("PointLight")
-		glow.Color = Color3.fromRGB(220, 95, 115)
-		glow.Brightness = 1.1
-		glow.Range = 50
+		glow.Color = Color3.fromRGB(235, 118, 138)
+		glow.Brightness = 2.4
+		glow.Range = 95
 		glow.Parent = pillar
 		table.insert(obstacles, { pos = Vector3.new(pos.X, 0, pos.Z), radius = 9.0 })
 	end
@@ -236,9 +287,28 @@ local function buildWorld(): BasePart
 	end
 
 	local heartLight = Instance.new("PointLight")
-	heartLight.Color = Color3.fromRGB(255, 175, 185)
-	heartLight.Brightness = 3.8
-	heartLight.Range = 130
+	heartLight.Color = Color3.fromRGB(255, 185, 195)
+	heartLight.Brightness = 4.8
+	heartLight.Range = 220
+
+	-- Overhead fill lights scaled for the 380-stud enclosed chamber.
+	for i = 0, 3 do
+		local theta = (i / 4) * math.pi * 2
+		local lamp = Instance.new("Part")
+		lamp.Name = `ChamberLight_{i}`
+		lamp.Size = Vector3.new(2, 2, 2)
+		lamp.Position = Vector3.new(math.cos(theta) * 125, 70, math.sin(theta) * 125)
+		lamp.Anchored = true
+		lamp.CanCollide = false
+		lamp.CanQuery = false
+		lamp.Transparency = 1
+		lamp.Parent = arena
+		local pl = Instance.new("PointLight")
+		pl.Color = Color3.fromRGB(235, 130, 148)
+		pl.Brightness = 3.0
+		pl.Range = 135
+		pl.Parent = lamp
+	end
 
 	local pedestal = Instance.new("Part")
 	pedestal.Name = "OrganPedestal"
@@ -325,9 +395,10 @@ local function buildWorld(): BasePart
 		pad.Transparency = if def.unlocked then 0.25 else 0
 		pad.Parent = arena
 		local tag = if def.unlocked then def.displayName else `{def.displayName}\n[LOCKED]`
-		makeLabel(pad, tag, 4.5, 190)
+		makeLabel(pad, tag, 4.5, 190, 26, false)
 		local sg = Instance.new("SurfaceGui")
 		sg.Face = Enum.NormalId.Top
+		sg.MaxDistance = 30
 		sg.Parent = pad
 		local sl = Instance.new("TextLabel")
 		sl.Size = UDim2.fromScale(1, 1)
@@ -360,9 +431,10 @@ local function buildWorld(): BasePart
 	deployPad.Material = Enum.Material.Neon
 	deployPad.Transparency = 0.2
 	deployPad.Parent = arena
-	makeLabel(deployPad, "STEP TO DEPLOY", 4.5, 200)
+	makeLabel(deployPad, "STEP TO DEPLOY", 4.5, 200, 26, false)
 	local dsg = Instance.new("SurfaceGui")
 	dsg.Face = Enum.NormalId.Top
+	dsg.MaxDistance = 30
 	dsg.Parent = deployPad
 	local dsl = Instance.new("TextLabel")
 	dsl.Size = UDim2.fromScale(1, 1)
@@ -644,7 +716,7 @@ local function spawnEnemy(enemyId: string)
 	model:SetAttribute("IsEnemy", true)
 	model.Parent = Workspace
 
-	local label = makeLabel(body, `{def.label} ({def.hp})`, 3.1, 180)
+	local hpBarBg, hpFill = makeHealthBar(body, 3.1)
 	table.insert(enemies, {
 		model = model,
 		primary = body,
@@ -660,7 +732,8 @@ local function spawnEnemy(enemyId: string)
 		slowUntil = 0,
 		slowFactor = 1,
 		rootUntil = 0,
-		label = label,
+		hpFill = hpFill,
+		hpBarBg = hpBarBg,
 	})
 end
 
@@ -707,8 +780,7 @@ local function applyAreaBlast(
 		local enemy = enemies[i]
 		if (enemy.primary.Position - center).Magnitude <= radius then
 			enemy.hp = math.max(0, enemy.hp - damage)
-			local def = WaveState.ENEMIES[enemy.enemyId]
-			enemy.label.Text = `{def.label} ({math.ceil(enemy.hp)})`
+			updateHealthBar(enemy, time())
 			if enemy.hp <= 0 then
 				destroyEnemyAt(i)
 				local data = playerData[owner]
@@ -744,12 +816,7 @@ local function applyEnemyDamage(
 		enemy.rootUntil = math.max(enemy.rootUntil, now + hit.rootDuration)
 	end
 	enemy.hp = math.max(0, enemy.hp - hit.damage)
-	local status = if enemy.rootUntil > now
-		then " [PIN]"
-		elseif enemy.slowUntil > now then " [SLOW]"
-		else ""
-	local def = WaveState.ENEMIES[enemy.enemyId]
-	enemy.label.Text = `{def.label} ({math.ceil(enemy.hp)}){status}`
+	updateHealthBar(enemy, now)
 
 	if enemy.hp <= 0 then
 		local pos = enemy.primary.Position
@@ -1240,6 +1307,7 @@ RunService.Heartbeat:Connect(function(dt)
 			else
 				enemy.slowFactor = 1
 			end
+			updateHealthBar(enemy, now)
 			for _, puddle in puddles do
 				if
 					Vector2.new(ePos.X - puddle.center.X, ePos.Z - puddle.center.Z).Magnitude
