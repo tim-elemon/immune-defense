@@ -1,13 +1,25 @@
-# Untextured Bacterium pathogen (Z-up, +Y forward, medium silhouette).
+# E. coli (Escherichia coli): rounded rod bacillus with organic ridge collar & smooth sinusoidal flagellum.
 
-_cap_f = sphere(0.38, segs=20, rings=12) | move(0, 0.5, 0.55)
-_cap_b = sphere(0.38, segs=20, rings=12) | move(0, -0.5, 0.55)
-_mid = cyl(0.38, 1.0, segs=20, axis=y) | move(0, 0, 0.55)
+_cap_f = sphere(0.40, segs=24, rings=14) | move(0, 0.54, 0.55)
+_cap_b = sphere(0.38, segs=24, rings=14) | move(0, -0.52, 0.55)
+_mid = cyl(0.40, 1.06, segs=24, axis=y) | move(0, 0.01, 0.55)
+_collar = torus(0.39, 0.055, segs=24, rings=10) | rot(90, 0, 0) | move(0, 0.20, 0.55)
 
 body = _mid
   | add(_cap_f)
   | add(_cap_b)
-  | mat("bacterium_body", color=(0.56, 0.22, 0.72), metallic=0.0, roughness=0.52)
+  | add(_collar)
+  | mat("bacterium_body", color=(0.56, 0.22, 0.72), metallic=0.0, roughness=0.45)
 
-flagellum = tube([(0, -0.82, 0.55), (0.14, -1.18, 0.58), (-0.14, -1.52, 0.52), (0.06, -1.85, 0.55)], r=0.065, segs=12)
-  | mat("bacterium_tail", color=(0.42, 0.14, 0.58), metallic=0.0, roughness=0.62)
+flagellum = tube([
+  (0.0, -0.82, 0.55),
+  (0.08, -1.04, 0.58),
+  (0.15, -1.26, 0.56),
+  (0.06, -1.48, 0.51),
+  (-0.08, -1.70, 0.50),
+  (-0.14, -1.92, 0.55),
+  (-0.04, -2.14, 0.60),
+  (0.08, -2.36, 0.57),
+  (0.02, -2.56, 0.54)
+], r=0.06, segs=16)
+  | mat("bacterium_tail", color=(0.44, 0.16, 0.58), metallic=0.0, roughness=0.52)

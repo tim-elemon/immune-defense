@@ -23,6 +23,8 @@ export type AbilityDef = {
 	id: string,
 	name: string,
 	cooldown: number,
+	duration: number,
+	hpCost: number,
 	description: string,
 }
 
@@ -44,16 +46,18 @@ local Classes = {}
 Classes.MACROPHAGE = {
 	id = "Macrophage",
 	displayName = "MACROPHAGE",
-	summary = "Versatile rifle. [1] Damage [2] CC [3] Heal. [F] Phagocytic Pull.",
+	summary = "Versatile rifle. [1] Damage [2] CC [3] Heal. [F] Rallying Ligands.",
 	unlocked = true,
 	apoptosisDrain = 0,
 	killHeal = 0,
 	aggroBonus = 0,
 	ability = {
-		id = "phagocytic_pull",
-		name = "PHAGOCYTIC PULL",
-		cooldown = 10.0,
-		description = "Drag & slow pathogens in a forward cone toward you.",
+		id = "rallying_ligands",
+		name = "RALLYING LIGANDS",
+		cooldown = 14.0,
+		duration = 6.0,
+		hpCost = 0,
+		description = "Buff you & nearby allies: faster fire rate, move speed, and reload.",
 	},
 	modeOrder = { "Phagocyte", "Cytokine", "Repair" },
 	modes = {
@@ -127,8 +131,10 @@ Classes.NEUTROPHIL = {
 	ability = {
 		id = "netosis_trap",
 		name = "NETOSIS TRAP",
-		cooldown = 8.0,
-		description = "Deploy a floor snare that stuns & slows pathogens (max 2).",
+		cooldown = 0,
+		duration = 0,
+		hpCost = 18,
+		description = "Costs 18 HP (no CD). Deploy a chromatin web snare (max 2).",
 	},
 	modeOrder = { "Burst" },
 	modes = {

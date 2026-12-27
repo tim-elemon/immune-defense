@@ -41,13 +41,22 @@ local CombatMath = {}
 CombatMath.WEAKPOINT_MULT = 2.0
 CombatMath.AGGRO_RANGE = 24
 CombatMath.ROOT_DURATION = 1.25
-CombatMath.TRAP_RADIUS = 12
+CombatMath.TRAP_RADIUS = 13
 CombatMath.TRAP_STUN_DURATION = 2.8
-CombatMath.TRAP_LIFETIME = 12
+CombatMath.TRAP_LIFETIME = 14
 CombatMath.TRAP_MAX_ACTIVE = 2
 CombatMath.TRAP_OVERCHARGE_DAMAGE = 26
 CombatMath.TRAP_SLOW_DURATION = 3.5
 CombatMath.TRAP_STICKY_BONUS = 3.0
+CombatMath.NET_HP_COST = 18
+CombatMath.NET_DEBOUNCE = 0.35
+CombatMath.RALLY_RADIUS = 42
+CombatMath.RALLY_DURATION = 6.0
+CombatMath.RALLY_FIRE_MULT = 1.45
+CombatMath.RALLY_SPEED_MULT = 1.32
+CombatMath.RALLY_RELOAD_MULT = 1.55
+CombatMath.RALLY_SURGE_MAG_FRAC = 0.35
+CombatMath.RALLY_KILL_EXTEND = 1.0
 CombatMath.PULL_RANGE = 42
 CombatMath.PULL_HALF_ANGLE_COS = 0.65
 CombatMath.PULL_VORTEX_DAMAGE = 22
@@ -202,12 +211,89 @@ end
 function CombatMath.getReloadDuration(
 	baseReload: number,
 	owned: { [string]: boolean },
-	hpRatio: number
+	hpRatio: number,
+	rallyActive: boolean?
 ): (number, boolean)
+	local dur = baseReload
+	local catalytic = false
 	if owned.catalytic_reload and hpRatio < 0.5 then
-		return baseReload * CombatMath.CATALYTIC_RELOAD_MULT, true
+		dur *= CombatMath.CATALYTIC_RELOAD_MULT
+		catalytic = true
 	end
-	return baseReload, false
+	if rallyActive then
+		dur /= CombatMath.RALLY_RELOAD_MULT
+	end
+	return dur, catalytic
+end
+
+function CombatMath.getEffectiveFireCooldown(baseCooldown: number, rallyActive: boolean?): number
+	if rallyActive then
+		return baseCooldown / CombatMath.RALLY_FIRE_MULT
+	end
+	return baseCooldown
+end
+
+function CombatMath.canPayAbilityHp(hp: number, hpCost: number): boolean
+	if hpCost <= 0 then
+		return true
+	end
+	return hp > hpCost
+end
+
+-- Tangent-sliding obstacle steering: glides smoothly around cover without head-on stalling.
+function CombatMath.steerAroundObstacles(
+	posX: number,
+	posZ: number,
+	dirX: number,
+	dirZ: number,
+	obstacles: { { x: number, z: number, radius: number } },
+	steerSign: number
+): (number, number, number)
+	local dLen = math.sqrt(dirX * dirX + dirZ * dirZ)
+	if dLen < 0.001 then
+		return 0, 0, steerSign
+	end
+	local ux, uz = dirX / dLen, dirZ / dLen
+	local sign = if steerSign >= 0 then 1 else -1
+
+	local bestGap = math.huge
+	local hitOx, hitOz, hitR = 0, 0, 0
+	for _, obs in obstacles do
+		local dx = posX - obs.x
+		local dz = posZ - obs.z
+		local dist = math.sqrt(dx * dx + dz * dz)
+		local detectR = obs.radius + 7.5
+		if dist < detectR then
+			-- Only steer if moving toward (or already inside) the obstacle.
+			local toObsX, toObsZ = obs.x - posX, obs.z - posZ
+			local dot = toObsX * ux + toObsZ * uz
+			if (dot > 0 or dist < obs.radius) and dist < bestGap then
+				bestGap = dist
+				hitOx, hitOz, hitR = obs.x, obs.z, obs.radius
+			end
+		end
+	end
+
+	if bestGap == math.huge then
+		return ux, uz, sign
+	end
+
+	local awayX, awayZ = posX - hitOx, posZ - hitOz
+	local aLen = math.sqrt(awayX * awayX + awayZ * awayZ)
+	if aLen < 0.01 then
+		return -uz * sign, ux * sign, sign
+	end
+	local nx, nz = awayX / aLen, awayZ / aLen
+	-- Perpendicular tangent around the obstacle; blend gently away if penetrating.
+	local tx, tz = -nz * sign, nx * sign
+	local push = if aLen < hitR + 1.5 then 0.85 else 0.25
+	local sx = tx + nx * push + ux * 0.28
+	local sz = tz + nz * push + uz * 0.28
+	local sLen = math.sqrt(sx * sx + sz * sz)
+	if sLen < 0.001 then
+		return tx, tz, sign
+	end
+	return sx / sLen, sz / sLen, sign
 end
 
 function CombatMath.pickEnemyTarget(

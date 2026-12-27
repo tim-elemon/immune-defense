@@ -1,14 +1,32 @@
-# Salmonella enterica (sleek rod with twin wavy flagella, Z-up, untextured).
+# Salmonella enterica: sleek rounded capsule with smooth undulating twin flagella.
 
-_mid = cyl(0.32, 0.96, segs=18, axis=y) | move(0, 0, 0.55)
-_fcap = sphere(0.32, segs=18, rings=10) | move(0, 0.48, 0.55)
-_bcap = sphere(0.32, segs=18, rings=10) | move(0, -0.48, 0.55)
+_mid = cyl(0.35, 1.02, segs=22, axis=y) | move(0, 0, 0.55)
+_fcap = sphere(0.35, segs=22, rings=12) | move(0, 0.51, 0.55)
+_bcap = sphere(0.34, segs=22, rings=12) | move(0, -0.51, 0.55)
+_band = torus(0.35, 0.045, segs=22, rings=10) | rot(90, 0, 0) | move(0, 0.14, 0.55)
 
-body = _mid | add(_fcap) | add(_bcap)
-  | mat("salm_body", color=(0.88, 0.42, 0.24), metallic=0.0, roughness=0.50)
+body = _mid
+  | add(_fcap)
+  | add(_bcap)
+  | add(_band)
+  | mat("salm_body", color=(0.88, 0.42, 0.24), metallic=0.0, roughness=0.45)
 
-tail_l = tube([(-0.12, -0.72, 0.55), (-0.28, -1.15, 0.62), (-0.10, -1.62, 0.48)], r=0.055, segs=10)
-  | mat("salm_tail", color=(0.70, 0.28, 0.16), metallic=0.0, roughness=0.60)
+tail_l = tube([
+  (-0.12, -0.76, 0.55),
+  (-0.22, -0.98, 0.60),
+  (-0.30, -1.24, 0.62),
+  (-0.22, -1.50, 0.54),
+  (-0.12, -1.78, 0.48),
+  (-0.20, -2.04, 0.52)
+], r=0.052, segs=14)
+  | mat("salm_tail", color=(0.72, 0.26, 0.16), metallic=0.0, roughness=0.52)
 
-tail_r = tube([(0.12, -0.72, 0.55), (0.28, -1.15, 0.48), (0.10, -1.62, 0.62)], r=0.055, segs=10)
-  | mat("salm_tail", color=(0.70, 0.28, 0.16), metallic=0.0, roughness=0.60)
+tail_r = tube([
+  (0.12, -0.76, 0.55),
+  (0.22, -0.98, 0.50),
+  (0.30, -1.24, 0.48),
+  (0.22, -1.50, 0.56),
+  (0.12, -1.78, 0.62),
+  (0.20, -2.04, 0.58)
+], r=0.052, segs=14)
+  | mat("salm_tail", color=(0.72, 0.26, 0.16), metallic=0.0, roughness=0.52)

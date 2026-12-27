@@ -41,6 +41,11 @@ type EnemyEntity = {
 	stickyTrailUntil: number,
 	isDummy: boolean,
 	hpFill: Frame,
+	steerSign: number,
+	swimPhase: number,
+	lastCheckPos: Vector3,
+	lastProgressTime: number,
+	stuckCount: number,
 }
 
 type PuddleEntity = {
@@ -52,8 +57,8 @@ type PuddleEntity = {
 }
 
 type TrapEntity = {
-	part: BasePart,
-	tether: BasePart?,
+	model: Model,
+	tether: Model?,
 	owner: Player,
 	pos: Vector3,
 	radius: number,
@@ -75,6 +80,8 @@ type PlayerData = {
 	lastFireTime: number,
 	lastGolgiTime: number?,
 	abilityReadyAt: number,
+	lastTrapCastTime: number,
+	rallyUntil: number,
 	shotCounter: number,
 	killTimes: { number },
 	bloodlustUntil: number,
@@ -99,32 +106,54 @@ local function color3FromRgb(c: { number }): Color3
 	return Color3.new(c[1], c[2], c[3])
 end
 
-local function makeHealthBar(parent: BasePart, offsetY: number): Frame
+-- Species nameplate stacked directly above the inked-organic health bar.
+local function makeHealthBar(parent: BasePart, offsetY: number, speciesLabel: string): Frame
 	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(108, 12)
-	gui.StudsOffset = Vector3.new(0, offsetY, 0)
+	gui.Name = "EnemyStatusGui"
+	gui.Adornee = parent
+	gui.Size = UDim2.fromOffset(156, 36)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, offsetY, 0)
 	gui.AlwaysOnTop = true
-	gui.MaxDistance = 240
+	gui.LightInfluence = 0
+	gui.MaxDistance = 280
+	gui.Enabled = true
 	gui.Parent = parent
 
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.Size = UDim2.new(1, 0, 0, 18)
+	nameLbl.Position = UDim2.fromOffset(0, 0)
+	nameLbl.BackgroundTransparency = 0.28
+	nameLbl.BackgroundColor3 = Color3.fromRGB(24, 15, 20)
+	nameLbl.TextColor3 = Color3.fromRGB(248, 240, 228)
+	nameLbl.TextStrokeColor3 = Color3.fromRGB(18, 11, 14)
+	nameLbl.TextStrokeTransparency = 0.1
+	nameLbl.Font = Enum.Font.GothamBlack
+	nameLbl.TextScaled = true
+	nameLbl.Text = speciesLabel
+	nameLbl.Parent = gui
+	local nCorner = Instance.new("UICorner")
+	nCorner.CornerRadius = UDim.new(0, 6)
+	nCorner.Parent = nameLbl
+
 	local bg = Instance.new("Frame")
-	bg.Size = UDim2.fromScale(1, 1)
-	bg.BackgroundColor3 = Color3.fromRGB(16, 18, 26)
-	bg.BackgroundTransparency = 0.2
+	bg.Size = UDim2.fromOffset(124, 12)
+	bg.AnchorPoint = Vector2.new(0.5, 0)
+	bg.Position = UDim2.new(0.5, 0, 0, 21)
+	bg.BackgroundColor3 = Color3.fromRGB(24, 15, 20)
+	bg.BackgroundTransparency = 0.1
 	bg.BorderSizePixel = 0
 	bg.Parent = gui
 	local bgC = Instance.new("UICorner")
 	bgC.CornerRadius = UDim.new(1, 0)
 	bgC.Parent = bg
 	local bgS = Instance.new("UIStroke")
-	bgS.Color = Color3.fromRGB(220, 232, 255)
-	bgS.Thickness = 1
-	bgS.Transparency = 0.65
+	bgS.Color = Color3.fromRGB(118, 44, 58)
+	bgS.Thickness = 1.6
 	bgS.Parent = bg
 
 	local fill = Instance.new("Frame")
 	fill.Size = UDim2.fromScale(1, 1)
-	fill.BackgroundColor3 = Color3.fromRGB(64, 224, 128)
+	fill.BackgroundColor3 = Color3.fromRGB(92, 222, 134)
 	fill.BorderSizePixel = 0
 	fill.Parent = bg
 	local fillC = Instance.new("UICorner")
@@ -136,18 +165,26 @@ end
 local function updateHealthBar(enemy: EnemyEntity, now: number)
 	local ratio = math.clamp(enemy.hp / math.max(1, enemy.maxHp), 0, 1)
 	enemy.hpFill.Size = UDim2.fromScale(ratio, 1)
-	if enemy.rootUntil > now then
-		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(120, 232, 255)
+	local rooted = enemy.rootUntil > now
+	local slowed = enemy.slowUntil > now
+	if enemy.model:GetAttribute("IsRooted") ~= rooted then
+		enemy.model:SetAttribute("IsRooted", rooted)
+	end
+	if enemy.model:GetAttribute("IsSlowed") ~= slowed then
+		enemy.model:SetAttribute("IsSlowed", slowed)
+	end
+	if rooted then
+		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(239, 222, 152)
 	elseif enemy.burnUntil > now and enemy.burnStacks > 0 then
 		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(255, 138, 42)
-	elseif enemy.slowUntil > now then
-		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(72, 182, 245)
+	elseif slowed then
+		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(92, 212, 232)
 	elseif ratio > 0.5 then
-		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(80, 224, 108)
+		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(92, 222, 134)
 	elseif ratio > 0.25 then
-		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(242, 194, 62)
+		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(239, 200, 92)
 	else
-		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(238, 68, 68)
+		enemy.hpFill.BackgroundColor3 = Color3.fromRGB(232, 68, 88)
 	end
 end
 
@@ -161,7 +198,7 @@ local function clearEntities()
 	end
 	table.clear(puddles)
 	for _, t in traps do
-		t.part:Destroy()
+		t.model:Destroy()
 		if t.tether then
 			t.tether:Destroy()
 		end
@@ -198,6 +235,7 @@ local function syncPlayerAmmo(player: Player, data: PlayerData)
 	player:SetAttribute("MaxAmmo", mode.magSize)
 	player:SetAttribute("Reloading", now < data.reloadingUntil)
 	player:SetAttribute("AbilityReadyAt", data.abilityReadyAt)
+	player:SetAttribute("RallyUntil", data.rallyUntil)
 end
 
 local function getConnectedPlayers(): { Player }
@@ -293,6 +331,7 @@ local function setPlayerClass(player: Player, classId: string)
 	data.magAmmo = initMagazines(classId)
 	data.reloadingUntil = 0
 	data.abilityReadyAt = 0
+	data.rallyUntil = 0
 	player:SetAttribute("ClassId", classId)
 	syncPlayerAmmo(player, data)
 end
@@ -309,8 +348,8 @@ local function spawnTracer(a: Vector3, b: Vector3, color: Color3)
 	part.CanQuery = false
 	part.Material = Enum.Material.Neon
 	part.Color = color
-	part.Transparency = 0.15
-	part.Size = Vector3.new(0.14, 0.14, dist)
+	part.Transparency = 0.12
+	part.Size = Vector3.new(0.16, 0.16, dist)
 	part.CFrame = CFrame.lookAt((a + b) / 2, b)
 	part.Parent = Workspace
 	table.insert(fxParts, { part = part, expiresAt = time() + 0.06 })
@@ -327,9 +366,132 @@ local function spawnBlastFx(center: Vector3, radius: number, color: Color3)
 	part.CanQuery = false
 	part.Material = Enum.Material.Neon
 	part.Color = color
-	part.Transparency = 0.55
+	part.Transparency = 0.58
 	part.Parent = Workspace
-	table.insert(fxParts, { part = part, expiresAt = time() + 0.16 })
+	table.insert(fxParts, { part = part, expiresAt = time() + 0.22 })
+end
+
+-- Fibrous 3D chromatin web model for Neutrophil NETosis Trap (multi-strand spokes, jagged rings, glowing beads).
+local function buildNetWebModel(center: Vector3, radius: number): Model
+	local m = Instance.new("Model")
+	m.Name = "NETosisTrap"
+	local webColor = Color3.fromRGB(246, 232, 168)
+	local beadColor = Color3.fromRGB(255, 206, 108)
+
+	local function makeStrand(
+		a: Vector3,
+		b: Vector3,
+		thick: number,
+		color: Color3,
+		trans: number
+	): Part
+		local len = (b - a).Magnitude
+		local p = Instance.new("Part")
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.Material = Enum.Material.Neon
+		p.Color = color
+		p.Transparency = trans
+		p.Size = Vector3.new(thick, thick * 0.7, math.max(0.2, len))
+		p.CFrame = CFrame.lookAt((a + b) / 2, b)
+		p.Parent = m
+		return p
+	end
+
+	-- Soft perimeter halo marking exact trigger radius cleanly.
+	local halo = Instance.new("Part")
+	halo.Name = "Halo"
+	halo.Shape = Enum.PartType.Cylinder
+	halo.Size = Vector3.new(0.18, radius * 2, radius * 2)
+	halo.CFrame = CFrame.new(center) * CFrame.Angles(0, 0, math.rad(90))
+	halo.Anchored = true
+	halo.CanCollide = false
+	halo.CanQuery = false
+	halo.Material = Enum.Material.Neon
+	halo.Transparency = 0.86
+	halo.Color = webColor
+	halo.Parent = m
+	m.PrimaryPart = halo
+
+	-- 11 irregular radiating web spokes from center core to edge.
+	local spokes = 11
+	local angles: { number } = {}
+	for i = 1, spokes do
+		local a = (i / spokes) * math.pi * 2 + (math.random() - 0.5) * 0.24
+		angles[i] = a
+		local outerR = radius * (0.9 + math.random() * 0.14)
+		local p0 = center + Vector3.new(0, 0.25, 0)
+		local p1 = center
+			+ Vector3.new(math.cos(a) * outerR, 0.18 + math.random() * 0.35, math.sin(a) * outerR)
+		makeStrand(p0, p1, 0.24, webColor, 0.18)
+	end
+
+	-- 3 concentric jagged web rings bridging adjacent spokes + glistening chromatin beads.
+	for ringIdx, frac in { 0.34, 0.64, 0.92 } do
+		for i = 1, spokes do
+			local a1 = angles[i]
+			local a2 = angles[(i % spokes) + 1]
+			local r1 = radius * (frac + math.sin(i * 2.1 + ringIdx) * 0.05)
+			local r2 = radius * (frac + math.sin((i + 1) * 2.1 + ringIdx) * 0.05)
+			local pt1 = center
+				+ Vector3.new(math.cos(a1) * r1, 0.24 + (i % 2) * 0.18, math.sin(a1) * r1)
+			local pt2 = center
+				+ Vector3.new(math.cos(a2) * r2, 0.24 + ((i + 1) % 2) * 0.18, math.sin(a2) * r2)
+			makeStrand(pt1, pt2, if ringIdx == 3 then 0.22 else 0.17, webColor, 0.22)
+			if i % 2 == 0 then
+				local bead = Instance.new("Part")
+				bead.Shape = Enum.PartType.Ball
+				bead.Size = Vector3.new(0.68, 0.68, 0.68)
+				bead.Position = pt1
+				bead.Anchored = true
+				bead.CanCollide = false
+				bead.CanQuery = false
+				bead.Material = Enum.Material.Neon
+				bead.Color = beadColor
+				bead.Transparency = 0.12
+				bead.Parent = m
+			end
+		end
+	end
+
+	m.Parent = Workspace
+	return m
+end
+
+-- Braided triple-strand web tether connecting paired Chain Snare traps.
+local function buildWebTether(posA: Vector3, posB: Vector3): Model
+	local tm = Instance.new("Model")
+	tm.Name = "NETosisTether"
+	local dir = posB - posA
+	local dist = dir.Magnitude
+	local segs = 6
+	for strand = -1, 1 do
+		local prev = posA + Vector3.new(0, 0.9, 0)
+		for s = 1, segs do
+			local t = s / segs
+			local wave = math.sin(t * math.pi * 2 + strand * 2.1) * 1.15
+			local perp = Vector3.new(-dir.Z, 0, dir.X).Unit * wave
+			local curr = posA
+				+ dir * t
+				+ perp
+				+ Vector3.new(0, 0.9 + math.cos(t * math.pi * 2 + strand) * 0.35, 0)
+			local seg = Instance.new("Part")
+			seg.Anchored = true
+			seg.CanCollide = false
+			seg.CanQuery = false
+			seg.Material = Enum.Material.Neon
+			seg.Color = Color3.fromRGB(255, 232, 148)
+			seg.Transparency = 0.25
+			seg.Size = Vector3.new(0.24, 0.24, math.max(0.2, (curr - prev).Magnitude))
+			seg.CFrame = CFrame.lookAt((prev + curr) / 2, curr)
+			seg.Parent = tm
+			prev = curr
+		end
+	end
+	local _ = dist
+	tm.Parent = Workspace
+	return tm
 end
 
 local function destroyEnemyAt(index: number)
@@ -356,11 +518,10 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	local scale = def.sizeScale or 2.2
 	local spawnPos = customPos
 	if not spawnPos then
-		local stage = Stages.getById(state.stageId)
-		local p = ArenaBuilder.sampleSpawn(state.stageId, stage.spawnMinR, stage.spawnMaxR)
-		spawnPos = Vector3.new(p.X, 2.2 * scale, p.Z)
+		local p = ArenaBuilder.sampleSpawn(state.stageId, world.obstacles, 3.2 * scale)
+		spawnPos = Vector3.new(p.X, 2.35 * scale, p.Z)
 	else
-		spawnPos = Vector3.new(spawnPos.X, 2.2 * scale, spawnPos.Z)
+		spawnPos = Vector3.new(spawnPos.X, 2.35 * scale, spawnPos.Z)
 	end
 
 	local model = Instance.new("Model")
@@ -372,39 +533,45 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	body.Material = Enum.Material.SmoothPlastic
 	body.Color = color3FromRgb(def.color)
 
-	local weakOffset = Vector3.new(0, 1.4, 0)
-	local weakSize = Vector3.new(1.5, 1.5, 1.5)
+	-- Larger, dead-center weakpoints framing the pathogen core cleanly without eclipsing the body.
+	local weakOffset = Vector3.new(0, 0.10, -0.35)
+	local weakSize = Vector3.new(1.75, 1.75, 1.75)
 	local tplName: string? = nil
 	if def.id == "EColi" then
 		body.Size = Vector3.new(2.2, 2.2, 4.4)
-		weakOffset = Vector3.new(0, 0.25, -2.1)
+		weakOffset = Vector3.new(0, 0.08, -0.55)
+		weakSize = Vector3.new(1.75, 1.75, 1.75)
 		tplName = "EColiModel"
 	elseif def.id == "Staphylococcus" then
 		body.Shape = Enum.PartType.Ball
 		body.Size = Vector3.new(3.2, 3.2, 3.2)
-		weakOffset = Vector3.new(0, 1.45, 0)
+		weakOffset = Vector3.new(0, 0.15, -0.55)
+		weakSize = Vector3.new(2.05, 2.05, 2.05)
 		tplName = "StaphModel"
 	elseif def.id == "Streptococcus" then
 		body.Size = Vector3.new(2.0, 2.0, 3.8)
-		weakOffset = Vector3.new(0, 0.2, -1.8)
+		weakOffset = Vector3.new(0, 0.08, -0.45)
+		weakSize = Vector3.new(1.65, 1.65, 1.65)
 		tplName = "StrepModel"
 	elseif def.id == "Tuberculosis" then
 		body.Size = Vector3.new(1.6, 1.6, 5.2)
-		weakOffset = Vector3.new(0, 0.2, -2.5)
+		weakOffset = Vector3.new(0, 0.08, -0.15)
+		weakSize = Vector3.new(1.55, 1.55, 1.55)
 		tplName = "TuberculosisModel"
 	elseif def.id == "Salmonella" then
 		body.Size = Vector3.new(2.0, 2.0, 4.2)
-		weakOffset = Vector3.new(0, 0.2, -2.0)
+		weakOffset = Vector3.new(0, 0.08, -0.45)
+		weakSize = Vector3.new(1.65, 1.65, 1.65)
 		tplName = "SalmonellaModel"
 	elseif def.id == "Klebsiella" then
 		body.Size = Vector3.new(2.8, 2.8, 4.8)
-		weakOffset = Vector3.new(0, 0.3, -2.3)
+		weakOffset = Vector3.new(0, 0.12, -0.55)
+		weakSize = Vector3.new(1.95, 1.95, 1.95)
 		tplName = "KlebsiellaModel"
 	end
 
-	-- Scale up pathogens substantially for imposing silhouettes & readable weakpoints.
 	body.Size = body.Size * scale
-	weakSize = weakSize * (scale * 0.88)
+	weakSize = weakSize * scale
 	weakOffset = weakOffset * scale
 
 	local lookTarget = if isDummy then world.labSpawnPos else Vector3.new(0, spawnPos.Y, 0)
@@ -436,18 +603,25 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	weakpoint.Anchored = true
 	weakpoint.CanCollide = false
 	weakpoint.Material = Enum.Material.Neon
-	weakpoint.Color = Color3.fromRGB(255, 224, 96)
+	weakpoint.Color = Color3.fromRGB(255, 224, 118)
+	weakpoint.Transparency = 0.08
 	weakpoint.CFrame = body.CFrame * CFrame.new(weakOffset)
 	weakpoint.Parent = model
 	weakpoint:SetAttribute("OffsetX", weakOffset.X)
 	weakpoint:SetAttribute("OffsetY", weakOffset.Y)
 	weakpoint:SetAttribute("OffsetZ", weakOffset.Z)
 
+	local swimPhase = math.random() * math.pi * 2
 	model.PrimaryPart = body
 	model:SetAttribute("IsEnemy", true)
+	model:SetAttribute("SwimPhase", swimPhase)
+	model:SetAttribute("IsRooted", false)
+	model:SetAttribute("IsSlowed", false)
 	model.Parent = Workspace
 
-	local hpFill = makeHealthBar(body, 2.5 * scale + 1.2)
+	-- Adorn to visible weakpoint so BillboardGui is never culled when Body hitbox is invisible.
+	local hpFill = makeHealthBar(weakpoint, 1.85 * scale + 1.6, def.label)
+	local now = time()
 	table.insert(enemies, {
 		model = model,
 		primary = body,
@@ -471,6 +645,11 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		stickyTrailUntil = 0,
 		isDummy = isDummy == true,
 		hpFill = hpFill,
+		steerSign = if math.random() < 0.5 then -1 else 1,
+		swimPhase = swimPhase,
+		lastCheckPos = spawnPos,
+		lastProgressTime = now,
+		stuckCount = 0,
 	})
 end
 
@@ -484,7 +663,7 @@ local function spawnPuddle(center: Vector3, radius: number, slowFactor: number, 
 	part.CanCollide = false
 	part.CanQuery = false
 	part.Transparency = 0.45
-	part.Color = Color3.fromRGB(70, 200, 240)
+	part.Color = Color3.fromRGB(92, 212, 232)
 	part.Material = Enum.Material.SmoothPlastic
 	part.Parent = Workspace
 	table.insert(puddles, {
@@ -516,6 +695,11 @@ local function applyKillRewards(owner: Player, mode: Classes.AmmoMode, now: numb
 		if hum then
 			hum.Health = math.min(hum.MaxHealth, hum.Health + cDef.killHeal)
 		end
+	end
+	-- Chemotactic Stride: kills while Rallying Ligands is active extend the buff by +1.0s.
+	if data.owned.engulfment_dash and now < data.rallyUntil then
+		data.rallyUntil += CombatMath.RALLY_KILL_EXTEND
+		syncPlayerAmmo(owner, data)
 	end
 	if data.owned.rapid_phagocytosis then
 		data.magAmmo[data.ammoMode] =
@@ -619,7 +803,7 @@ local function applyEnemyDamage(
 					pos,
 					CombatMath.CASCADE_RADIUS,
 					CombatMath.CASCADE_DAMAGE,
-					Color3.fromRGB(80, 210, 255),
+					Color3.fromRGB(92, 212, 232),
 					owner,
 					mode
 				)
@@ -689,7 +873,8 @@ local function beginReload(player: Player, data: PlayerData)
 	if hum and hum.MaxHealth > 0 then
 		hpRatio = hum.Health / hum.MaxHealth
 	end
-	local dur, catalytic = CombatMath.getReloadDuration(mode.reloadTime, data.owned, hpRatio)
+	local dur, catalytic =
+		CombatMath.getReloadDuration(mode.reloadTime, data.owned, hpRatio, now < data.rallyUntil)
 	data.reloadingUntil = now + dur
 	syncPlayerAmmo(player, data)
 
@@ -705,7 +890,7 @@ local function beginReload(player: Player, data: PlayerData)
 		)
 	end
 	if root and catalytic then
-		spawnBlastFx(root.Position, 12, Color3.fromRGB(255, 224, 96))
+		spawnBlastFx(root.Position, 12, Color3.fromRGB(239, 222, 152))
 		for _, enemy in enemies do
 			local away = enemy.primary.Position - root.Position
 			if away.Magnitude > 0.1 and away.Magnitude <= 14 then
@@ -731,7 +916,7 @@ local function rebuildWorldAndHub(stageId: string)
 			rebuildWorldAndHub(newStageId)
 			syncAttributes()
 		end,
-		onDeploy = function(plr)
+		onDeploy = function()
 			if (time() - deployDebounce) < 1.2 then
 				return
 			end
@@ -745,13 +930,14 @@ local function rebuildWorldAndHub(stageId: string)
 				d.magAmmo = initMagazines(d.classId)
 				d.reloadingUntil = 0
 				d.abilityReadyAt = 0
+				d.rallyUntil = 0
 				updateOwnedAttribute(p, d)
 				syncPlayerAmmo(p, d)
 			end
 			teleportSquad(world.arenaSpawnPos)
 			startWaveIfReady()
 		end,
-		onEnterLab = function(plr)
+		onEnterLab = function()
 			if (time() - deployDebounce) < 1.0 then
 				return
 			end
@@ -788,6 +974,8 @@ local function onPlayerReady(player: Player)
 		lastFireTime = 0,
 		lastGolgiTime = nil,
 		abilityReadyAt = 0,
+		lastTrapCastTime = 0,
+		rallyUntil = 0,
 		shotCounter = 0,
 		killTimes = {},
 		bloodlustUntil = 0,
@@ -840,8 +1028,8 @@ Players.PlayerRemoving:Connect(function(player)
 	end
 end)
 
--- Active Abilities: Macrophage Phagocytic Pull & Neutrophil deployable NETosis Trap.
-remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
+-- Active Abilities: Macrophage Rallying Ligands & Neutrophil HP-cost fibrous NETosis Trap.
+remotes.UseAbility.OnServerEvent:Connect(function(player, _origin, dir)
 	local data = playerData[player]
 	if
 		not data
@@ -854,12 +1042,10 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 		return
 	end
 	local now = time()
-	if now < data.abilityReadyAt then
-		return
-	end
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum then
 		return
 	end
 	local mode = Classes.getMode(data.classId, data.ammoMode)
@@ -867,44 +1053,53 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 		return
 	end
 
-	data.abilityReadyAt = now + cDef.ability.cooldown
-	syncPlayerAmmo(player, data)
-
-	if cDef.ability.id == "phagocytic_pull" then
-		local look = if typeof(dir) == "Vector3" and dir.Magnitude > 0.01
-			then dir.Unit
-			else root.CFrame.LookVector
-		local pulled = 0
-		for i = #enemies, 1, -1 do
-			local enemy = enemies[i]
-			local delta = enemy.primary.Position - root.Position
-			if CombatMath.inPullCone(delta.X, delta.Z, look.X, look.Z) then
-				pulled += 1
-				enemy.slowUntil = math.max(enemy.slowUntil, now + 2.5)
-				enemy.slowFactor = math.min(enemy.slowFactor, 0.45)
-				if not enemy.isDummy then
-					local dest = root.Position + look * 8
-					enemy.primary.CFrame = CFrame.new(dest.X, enemy.primary.Position.Y, dest.Z)
-				end
-				spawnTracer(root.Position, enemy.primary.Position, Color3.fromRGB(90, 210, 255))
-				if data.owned.vortex_engulf then
-					local vHit = CombatMath.resolveHit(mode, data.owned, { kind = "enemy" })
-					vHit.damage = CombatMath.PULL_VORTEX_DAMAGE
-					applyEnemyDamage(i, vHit, player, mode, true, now)
+	if cDef.ability.id == "rallying_ligands" then
+		if now < data.abilityReadyAt then
+			return
+		end
+		data.abilityReadyAt = now + cDef.ability.cooldown
+		local rallyEnd = now + CombatMath.RALLY_DURATION
+		spawnBlastFx(root.Position, CombatMath.RALLY_RADIUS * 0.65, Color3.fromRGB(239, 222, 152))
+		for _, ally in getConnectedPlayers() do
+			local aRoot = ally.Character
+				and ally.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if
+				ally == player
+				or (aRoot and (aRoot.Position - root.Position).Magnitude <= CombatMath.RALLY_RADIUS)
+			then
+				local ad = playerData[ally]
+				if ad then
+					ad.rallyUntil = math.max(ad.rallyUntil, rallyEnd)
+					syncPlayerAmmo(ally, ad)
 				end
 			end
 		end
-		if data.owned.vortex_engulf and pulled >= 2 then
-			data.magAmmo[data.ammoMode] = math.min(
-				mode.magSize,
-				(data.magAmmo[data.ammoMode] or 0) + CombatMath.PULL_VORTEX_REFUND
-			)
-			syncPlayerAmmo(player, data)
+		-- Ligand Surge: refill 35% of magazine & knock close pathogens back.
+		if data.owned.vortex_engulf then
+			local addAmmo = math.ceil(mode.magSize * CombatMath.RALLY_SURGE_MAG_FRAC)
+			data.magAmmo[data.ammoMode] =
+				math.min(mode.magSize, (data.magAmmo[data.ammoMode] or 0) + addAmmo)
+			for _, enemy in enemies do
+				if not enemy.isDummy then
+					local away = enemy.primary.Position - root.Position
+					if away.Magnitude > 0.1 and away.Magnitude <= 20 then
+						enemy.primary.CFrame = enemy.primary.CFrame + away.Unit * 10
+					end
+				end
+			end
 		end
-		if data.owned.engulfment_dash then
-			root.CFrame = root.CFrame - Vector3.new(look.X, 0, look.Z).Unit * 10
-		end
+		syncPlayerAmmo(player, data)
 	elseif cDef.ability.id == "netosis_trap" then
+		-- No cooldown: costs 18 HP (with 0.35s anti-double-tap debounce, won't self-kill).
+		if (now - data.lastTrapCastTime) < CombatMath.NET_DEBOUNCE then
+			return
+		end
+		if not CombatMath.canPayAbilityHp(hum.Health, cDef.ability.hpCost) then
+			return
+		end
+		data.lastTrapCastTime = now
+		hum.Health = math.max(1, hum.Health - cDef.ability.hpCost)
+
 		-- Enforce max 2 active traps per owner.
 		local ownedTraps: { number } = {}
 		for idx, t in traps do
@@ -914,51 +1109,26 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 		end
 		if #ownedTraps >= CombatMath.TRAP_MAX_ACTIVE then
 			local rm = traps[ownedTraps[1]]
-			rm.part:Destroy()
+			rm.model:Destroy()
 			if rm.tether then
 				rm.tether:Destroy()
 			end
 			table.remove(traps, ownedTraps[1])
 		end
+
 		local look = if typeof(dir) == "Vector3" and dir.Magnitude > 0.01
 			then Vector3.new(dir.X, 0, dir.Z).Unit
 			else Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
 		local dropPos =
 			Vector3.new(root.Position.X + look.X * 14, 0.25, root.Position.Z + look.Z * 14)
-		local trapPart = Instance.new("Part")
-		trapPart.Name = "NETosisTrap"
-		trapPart.Shape = Enum.PartType.Cylinder
-		trapPart.Size = Vector3.new(0.4, CombatMath.TRAP_RADIUS * 2, CombatMath.TRAP_RADIUS * 2)
-		trapPart.CFrame = CFrame.new(dropPos) * CFrame.Angles(0, 0, math.rad(90))
-		trapPart.Anchored = true
-		trapPart.CanCollide = false
-		trapPart.CanQuery = false
-		trapPart.Material = Enum.Material.Neon
-		trapPart.Transparency = 0.52
-		trapPart.Color = Color3.fromRGB(242, 232, 168)
-		trapPart.Parent = Workspace
+		local trapModel = buildNetWebModel(dropPos, CombatMath.TRAP_RADIUS)
 
-		local tether: BasePart? = nil
+		local tether: Model? = nil
 		if data.owned.chain_snare then
 			for _, other in traps do
 				if other.owner == player then
-					local d = (other.pos - dropPos).Magnitude
-					if d > 1 then
-						local beam = Instance.new("Part")
-						beam.Name = "NETosisTether"
-						beam.Anchored = true
-						beam.CanCollide = false
-						beam.CanQuery = false
-						beam.Material = Enum.Material.Neon
-						beam.Color = Color3.fromRGB(255, 240, 140)
-						beam.Transparency = 0.3
-						beam.Size = Vector3.new(0.6, 0.6, d)
-						beam.CFrame = CFrame.lookAt(
-							(other.pos + dropPos) / 2 + Vector3.new(0, 1, 0),
-							other.pos + Vector3.new(0, 1, 0)
-						)
-						beam.Parent = Workspace
-						tether = beam
+					if (other.pos - dropPos).Magnitude > 1 then
+						tether = buildWebTether(other.pos, dropPos)
 					end
 					break
 				end
@@ -966,7 +1136,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 		end
 
 		table.insert(traps, {
-			part = trapPart,
+			model = trapModel,
 			tether = tether,
 			owner = player,
 			pos = dropPos,
@@ -1001,6 +1171,7 @@ remotes.DeployToLevel.OnServerEvent:Connect(function()
 		d.magAmmo = initMagazines(d.classId)
 		d.reloadingUntil = 0
 		d.abilityReadyAt = 0
+		d.rallyUntil = 0
 		updateOwnedAttribute(p, d)
 		syncPlayerAmmo(p, d)
 	end
@@ -1104,7 +1275,9 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		return
 	end
 	local now = time()
-	if now < data.reloadingUntil or (now - data.lastFireTime) < mode.fireCooldown then
+	local effCooldown =
+		CombatMath.getEffectiveFireCooldown(mode.fireCooldown, now < data.rallyUntil)
+	if now < data.reloadingUntil or (now - data.lastFireTime) < effCooldown then
 		return
 	end
 	local char = player.Character
@@ -1140,7 +1313,10 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		table.insert(exclude, t.part)
 	end
 	for _, tr in traps do
-		table.insert(exclude, tr.part)
+		table.insert(exclude, tr.model)
+		if tr.tether then
+			table.insert(exclude, tr.tether)
+		end
 	end
 	rayParams.FilterDescendantsInstances = exclude
 
@@ -1203,7 +1379,6 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 			})
 			local killed = false
 			if hit.pierce then
-				-- Chloride Lance: pierce straight through enemies along the shot line.
 				for pi = #enemies, 1, -1 do
 					local other = enemies[pi]
 					local toE = other.primary.Position - origin
@@ -1308,11 +1483,11 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
-	-- Update NETosis Traps (stun, slow, anchor, overcharge, sticky webbing).
+	-- Update fibrous NETosis Traps.
 	for ti = #traps, 1, -1 do
 		local trap = traps[ti]
 		if now >= trap.expiresAt then
-			trap.part:Destroy()
+			trap.model:Destroy()
 			if trap.tether then
 				trap.tether:Destroy()
 			end
@@ -1390,6 +1565,12 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
+	-- Precompute pure obstacle list for tangent-sliding steering.
+	local obsList: { { x: number, z: number, radius: number } } = {}
+	for _, obs in world.obstacles do
+		table.insert(obsList, { x = obs.pos.X, z = obs.pos.Z, radius = obs.radius })
+	end
+
 	local aliveCoords: { { x: number, z: number, aggroRange: number? } } = {}
 	local alivePlayers: { Player } = {}
 	for _, p in getConnectedPlayers() do
@@ -1410,7 +1591,6 @@ RunService.Heartbeat:Connect(function(dt)
 
 	for i = #enemies, 1, -1 do
 		local enemy = enemies[i]
-		-- Myeloperoxidase burn tick.
 		if enemy.burnStacks > 0 and now < enemy.burnUntil then
 			enemy.hp = math.max(0, enemy.hp - enemy.burnStacks * CombatMath.BURN_DPS_PER_STACK * dt)
 			if enemy.hp <= 0 then
@@ -1421,12 +1601,11 @@ RunService.Heartbeat:Connect(function(dt)
 			enemy.burnStacks = 0
 		end
 
-		-- Trap Overcharge burst shock when stun expires.
 		if enemy.trapShockDamage and enemy.rootUntil <= now then
 			enemy.trapShockDamage = false
 			local owner = enemy.trapStunnedBy
 			enemy.hp = math.max(0, enemy.hp - CombatMath.TRAP_OVERCHARGE_DAMAGE)
-			spawnBlastFx(enemy.primary.Position, 5, Color3.fromRGB(255, 224, 96))
+			spawnBlastFx(enemy.primary.Position, 5, Color3.fromRGB(239, 222, 152))
 			if enemy.hp <= 0 then
 				destroyEnemyAt(i)
 				if owner then
@@ -1461,7 +1640,9 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 
 		if enemy.rootUntil <= now then
-			local speed = enemy.baseSpeed
+			-- Subtle propulsion surge simulating fluid swimming bursts.
+			local surge = 0.86 + 0.22 * math.sin(now * 3.8 + enemy.swimPhase)
+			local speed = enemy.baseSpeed * surge
 			if enemy.slowUntil > now then
 				speed *= enemy.slowFactor
 			else
@@ -1478,24 +1659,57 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 			local flatOffset = Vector3.new(targetPos.X - ePos.X, 0, targetPos.Z - ePos.Z)
 			if flatOffset.Magnitude > 3.2 then
-				local nextPos = ePos + flatOffset.Unit * speed * dt
-				for _, obs in world.obstacles do
-					local away = Vector3.new(nextPos.X - obs.pos.X, 0, nextPos.Z - obs.pos.Z)
-					local d = away.Magnitude
-					if d > 0.01 and d < obs.radius then
-						nextPos += away.Unit * (obs.radius - d)
-					end
-				end
-				local cf = CFrame.lookAt(nextPos, nextPos + flatOffset.Unit)
+				local sx, sz, nextSign = CombatMath.steerAroundObstacles(
+					ePos.X,
+					ePos.Z,
+					flatOffset.X,
+					flatOffset.Z,
+					obsList,
+					enemy.steerSign
+				)
+				enemy.steerSign = nextSign
+				local moveDir = Vector3.new(sx, 0, sz)
+				local nextPos = ePos + moveDir * speed * dt
+
+				-- Smooth angular turn lerp so pathogens bank organically around mounds.
+				local desiredCf = CFrame.lookAt(nextPos, nextPos + moveDir)
+				local smoothRot =
+					enemy.primary.CFrame.Rotation:Lerp(desiredCf.Rotation, math.min(1, dt * 6.5))
+				local cf = CFrame.new(nextPos) * smoothRot
 				enemy.primary.CFrame = cf
-				local vis = enemy.model:FindFirstChild("Visual")
-				if vis and vis:IsA("Model") then
-					vis:PivotTo(cf * CFrame.Angles(0, math.rad(180), 0))
-				end
 				local ox = (enemy.weakpoint:GetAttribute("OffsetX") or 0) :: number
 				local oy = (enemy.weakpoint:GetAttribute("OffsetY") or 0) :: number
 				local oz = (enemy.weakpoint:GetAttribute("OffsetZ") or 0) :: number
 				enemy.weakpoint.CFrame = cf * CFrame.new(ox, oy, oz)
+
+				-- Anti-stuck failsafe: detect wedged enemies & slide clear so levels never soft-lock.
+				if (now - enemy.lastProgressTime) >= 2.5 then
+					local moved = (nextPos - enemy.lastCheckPos).Magnitude
+					if moved < 2.0 then
+						enemy.stuckCount += 1
+						enemy.steerSign = -enemy.steerSign
+						if enemy.stuckCount >= 2 then
+							local toOrg = Vector3.new(-nextPos.X, 0, -nextPos.Z)
+							if toOrg.Magnitude > 1 then
+								local side = Vector3.new(-toOrg.Z, 0, toOrg.X).Unit
+									* enemy.steerSign
+								local rescue =
+									ArenaBuilder.sampleSpawn(state.stageId, world.obstacles, 6)
+								local nudge = if enemy.stuckCount >= 3
+									then Vector3.new(rescue.X, nextPos.Y, rescue.Z)
+									else nextPos + toOrg.Unit * 8 + side * 12
+								enemy.primary.CFrame = CFrame.new(nudge) * smoothRot
+							end
+							if enemy.stuckCount >= 3 then
+								enemy.stuckCount = 0
+							end
+						end
+					else
+						enemy.stuckCount = 0
+					end
+					enemy.lastCheckPos = enemy.primary.Position
+					enemy.lastProgressTime = now
+				end
 			end
 		end
 

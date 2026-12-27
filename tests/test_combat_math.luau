@@ -10,8 +10,9 @@ assert(
 	Classes.getMode("Neutrophil", "NET") == nil,
 	"NET gun mode must be replaced by active ability"
 )
-assert(Classes.MACROPHAGE.ability and Classes.MACROPHAGE.ability.id == "phagocytic_pull")
+assert(Classes.MACROPHAGE.ability and Classes.MACROPHAGE.ability.id == "rallying_ligands")
 assert(Classes.NEUTROPHIL.ability and Classes.NEUTROPHIL.ability.id == "netosis_trap")
+assert(Classes.NEUTROPHIL.ability.cooldown == 0 and Classes.NEUTROPHIL.ability.hpCost == 18)
 assert(Classes.getModeBySlot("Macrophage", 1) == "Phagocyte")
 assert(Classes.getModeBySlot("Macrophage", 2) == "Cytokine")
 assert(Classes.getModeBySlot("Macrophage", 3) == "Repair")
@@ -95,5 +96,19 @@ local ak, ai = CombatMath.pickEnemyTarget(
 assert(ak == "player" and ai == 2)
 assert(CombatMath.applyApoptosis(100, 4.0, 2) == 92)
 assert(CombatMath.applyApoptosis(1, 4.0, 2) == 0)
+
+-- Rallying Ligands buffs & HP-cost NETosis Trap checks.
+assert(CombatMath.canPayAbilityHp(19, 18) == true)
+assert(CombatMath.canPayAbilityHp(18, 18) == false)
+assert(CombatMath.getEffectiveFireCooldown(0.11, true) < 0.11)
+local rallyRel = CombatMath.getReloadDuration(1.0, {}, 1.0, true)
+assert(rallyRel < 1.0)
+local comboRel, isCat = CombatMath.getReloadDuration(1.0, nOwned, 0.3, true)
+assert(isCat == true and comboRel < rallyRel)
+
+-- Tangent-sliding obstacle steering must deflect head-on movement sideways (no stall).
+local sx, sz = CombatMath.steerAroundObstacles(0, 12, 0, -1, { { x = 0, z = 0, radius = 10 } }, 1)
+assert(math.abs(sx) > 0.35, "expected tangent X deflection, got " .. sx)
+assert(math.abs(sx * sx + sz * sz - 1) < 0.01, "expected unit steering vector")
 
 print("test_combat_math ok")

@@ -51,8 +51,8 @@ Adaptations.POOL = {
 	{
 		id = "vortex_engulf",
 		classId = "Macrophage",
-		name = "Vortex Engulf",
-		description = "Phagocytic Pull deals impact damage & refunds 4 rounds if pulling 2+ foes.",
+		name = "Ligand Surge",
+		description = "Rallying Ligands refills 35% of your magazine & knocks close foes back.",
 	},
 	{
 		id = "cytokine_echo",
@@ -64,7 +64,7 @@ Adaptations.POOL = {
 		id = "repair_conduit",
 		classId = "Macrophage",
 		name = "Repair Conduit",
-		description = "Healing a teammate trims 3s off your Phagocytic Pull cooldown.",
+		description = "Healing a teammate trims 3s off your Rallying Ligands cooldown.",
 	},
 	{
 		id = "antigen_tag",
@@ -75,8 +75,8 @@ Adaptations.POOL = {
 	{
 		id = "engulfment_dash",
 		classId = "Macrophage",
-		name = "Engulfment Dash",
-		description = "Using Phagocytic Pull shoves you backward to create spacing.",
+		name = "Chemotactic Stride",
+		description = "Kills while Rallying Ligands is active extend the buff by +1.0s.",
 	},
 	{
 		id = "complement_cascade",

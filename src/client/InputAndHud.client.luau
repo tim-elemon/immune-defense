@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Adaptations = require(Shared:WaitForChild("Adaptations"))
 local Classes = require(Shared:WaitForChild("Classes"))
+local CombatMath = require(Shared:WaitForChild("CombatMath"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 
@@ -64,7 +65,7 @@ local function playSfx(ap: AudioPlayer, volOverride: number?)
 	end)
 end
 
--- Modern Input Action System (1/2/3 direct + MouseWheel + F ability + Tab/B Lab menu).
+-- Modern Input Action System.
 local inputContext = Instance.new("InputContext")
 inputContext.Name = "ImmuneDefenseControls"
 inputContext.Enabled = true
@@ -114,7 +115,6 @@ local padNextAction = makeAction("PadNext", Enum.InputActionType.Bool, { Enum.Ke
 local labMenuAction =
 	makeAction("LabMenu", Enum.InputActionType.Bool, { Enum.KeyCode.Tab, Enum.KeyCode.B })
 
--- Per-class organic weapon viewmodels (cloned from ReplicatedStorage.Assets when imported).
 local Assets = ReplicatedStorage:FindFirstChild("Assets")
 local vmModels: { [string]: Model } = {}
 local vmChambers: { [string]: BasePart } = {}
@@ -166,7 +166,6 @@ local vmMuzzleFlash =
 vmMuzzleFlash.Transparency = 1
 fallbackVm.Parent = camera
 
--- Root ScreenGui + modal backdrop blur (Hades / RIVALS glass overlay feel).
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "ImmuneHud"
 screenGui.ResetOnSpawn = false
@@ -182,8 +181,8 @@ modalBlur.Parent = Lighting
 local modalUnlock = Instance.new("TextButton")
 modalUnlock.Name = "ModalCursorUnlock"
 modalUnlock.Size = UDim2.fromScale(1, 1)
-modalUnlock.BackgroundColor3 = Color3.fromRGB(8, 10, 16)
-modalUnlock.BackgroundTransparency = 0.52
+modalUnlock.BackgroundColor3 = Color3.fromRGB(16, 8, 12)
+modalUnlock.BackgroundTransparency = 0.50
 modalUnlock.Text = ""
 modalUnlock.Modal = true
 modalUnlock.Active = false
@@ -191,13 +190,14 @@ modalUnlock.Visible = false
 modalUnlock.ZIndex = 1
 modalUnlock.Parent = screenGui
 
--- TOP CENTER: Compact floating wave & organ capsule pill.
+-- TOP CENTER: Inked-organic wave & organ capsule pill.
 local topPill, topStroke =
 	UiStyle.glassPanel(screenGui, UDim2.fromOffset(520, 58), UDim2.new(0.5, -260, 0, 18), 16, nil)
+UiStyle.addDroplets(topPill, 2)
 
 local topTitle = Instance.new("TextLabel")
-topTitle.Size = UDim2.new(1, -28, 0, 22)
-topTitle.Position = UDim2.fromOffset(14, 7)
+topTitle.Size = UDim2.new(1, -148, 0, 22)
+topTitle.Position = UDim2.fromOffset(18, 7)
 topTitle.BackgroundTransparency = 1
 topTitle.TextColor3 = C.Text
 topTitle.Font = Enum.Font.GothamBlack
@@ -207,33 +207,35 @@ topTitle.Text = "HUB"
 topTitle.Parent = topPill
 
 local enemyBadge = Instance.new("TextLabel")
-enemyBadge.Size = UDim2.fromOffset(112, 20)
+enemyBadge.Size = UDim2.fromOffset(108, 20)
 enemyBadge.Position = UDim2.new(1, -124, 0, 8)
 enemyBadge.BackgroundColor3 = C.Danger
-enemyBadge.BackgroundTransparency = 0.2
+enemyBadge.BackgroundTransparency = 0.14
 enemyBadge.TextColor3 = C.Text
-enemyBadge.Font = Enum.Font.GothamBold
+enemyBadge.Font = Enum.Font.GothamBlack
 enemyBadge.TextSize = 11
 enemyBadge.Text = "0 LEFT"
 enemyBadge.Parent = topPill
 UiStyle.corner(enemyBadge, 10)
+UiStyle.stroke(enemyBadge, C.Ink, 1.2, 0.25)
 
 local organBarBg = Instance.new("Frame")
-organBarBg.Size = UDim2.new(1, -28, 0, 10)
-organBarBg.Position = UDim2.fromOffset(14, 36)
-organBarBg.BackgroundColor3 = Color3.fromRGB(34, 38, 52)
+organBarBg.Size = UDim2.new(1, -36, 0, 11)
+organBarBg.Position = UDim2.fromOffset(18, 36)
+organBarBg.BackgroundColor3 = Color3.fromRGB(36, 18, 24)
 organBarBg.BorderSizePixel = 0
 organBarBg.Parent = topPill
-UiStyle.corner(organBarBg, 5)
+UiStyle.corner(organBarBg, 6)
+UiStyle.stroke(organBarBg, C.Ink, 1, 0.4)
 
 local organBarFill = Instance.new("Frame")
 organBarFill.Size = UDim2.fromScale(1, 1)
-organBarFill.BackgroundColor3 = Color3.fromRGB(238, 68, 98)
+organBarFill.BackgroundColor3 = Color3.fromRGB(224, 64, 92)
 organBarFill.BorderSizePixel = 0
 organBarFill.Parent = organBarBg
-UiStyle.corner(organBarFill, 5)
+UiStyle.corner(organBarFill, 6)
 local organGrad = Instance.new("UIGradient")
-organGrad.Color = ColorSequence.new(Color3.fromRGB(255, 110, 134), Color3.fromRGB(218, 42, 72))
+organGrad.Color = ColorSequence.new(Color3.fromRGB(246, 118, 138), Color3.fromRGB(168, 38, 62))
 organGrad.Parent = organBarFill
 
 local organHpText = Instance.new("TextLabel")
@@ -245,19 +247,38 @@ organHpText.TextSize = 9
 organHpText.Text = ""
 organHpText.Parent = organBarBg
 
--- HUB BOTTOM STRIP: Clean rounded pill guiding pad navigation.
+-- RALLYING LIGANDS buff indicator chip directly under top pill.
+local rallyChip = UiStyle.glassPanel(
+	screenGui,
+	UDim2.fromOffset(220, 24),
+	UDim2.new(0.5, -110, 0, 82),
+	12,
+	C.Gold
+)
+rallyChip.Visible = false
+local rallyText = Instance.new("TextLabel")
+rallyText.Size = UDim2.fromScale(1, 1)
+rallyText.BackgroundTransparency = 1
+rallyText.TextColor3 = C.Gold
+rallyText.Font = Enum.Font.GothamBlack
+rallyText.TextSize = 11
+rallyText.Text = "RALLYING LIGANDS · 6.0s"
+rallyText.Parent = rallyChip
+
+-- HUB BOTTOM STRIP.
 local hubStrip = UiStyle.glassPanel(
 	screenGui,
 	UDim2.fromOffset(500, 46),
 	UDim2.new(0.5, -250, 1, -66),
 	14,
-	C.Accent
+	C.FleshBorder
 )
+UiStyle.addDroplets(hubStrip, 2)
 hubStrip.Visible = false
 
 local hubHint = Instance.new("TextLabel")
-hubHint.Size = UDim2.new(1, -24, 1, 0)
-hubHint.Position = UDim2.fromOffset(12, 0)
+hubHint.Size = UDim2.new(1, -28, 1, 0)
+hubHint.Position = UDim2.fromOffset(14, 0)
 hubHint.BackgroundTransparency = 1
 hubHint.TextColor3 = C.Text
 hubHint.Font = Enum.Font.GothamBold
@@ -265,20 +286,21 @@ hubHint.TextSize = 14
 hubHint.Text = ""
 hubHint.Parent = hubStrip
 
--- BOTTOM LEFT: Player Health card + square Ability tile with vertical cooldown wipe.
+-- BOTTOM LEFT: Player Health + [F] Ability frame.
 local combatLeft = Instance.new("Frame")
-combatLeft.Size = UDim2.fromOffset(296, 68)
-combatLeft.Position = UDim2.new(0, 22, 1, -90)
+combatLeft.Size = UDim2.fromOffset(304, 72)
+combatLeft.Position = UDim2.new(0, 20, 1, -94)
 combatLeft.BackgroundTransparency = 1
 combatLeft.Visible = false
 combatLeft.Parent = screenGui
 
 local hpCard, hpStroke =
-	UiStyle.glassPanel(combatLeft, UDim2.fromOffset(204, 66), UDim2.fromOffset(0, 1), 14, C.Health)
+	UiStyle.glassPanel(combatLeft, UDim2.fromOffset(204, 68), UDim2.fromOffset(0, 2), 14, C.Health)
+UiStyle.addDroplets(hpCard, 2)
 
 local classChip = Instance.new("TextLabel")
 classChip.Size = UDim2.new(1, -24, 0, 18)
-classChip.Position = UDim2.fromOffset(12, 8)
+classChip.Position = UDim2.fromOffset(14, 9)
 classChip.BackgroundTransparency = 1
 classChip.TextColor3 = C.Muted
 classChip.Font = Enum.Font.GothamBold
@@ -289,22 +311,23 @@ classChip.Parent = hpCard
 
 local playerHpValue = Instance.new("TextLabel")
 playerHpValue.Size = UDim2.fromOffset(82, 22)
-playerHpValue.Position = UDim2.new(1, -94, 0, 6)
+playerHpValue.Position = UDim2.new(1, -96, 0, 7)
 playerHpValue.BackgroundTransparency = 1
 playerHpValue.TextColor3 = C.Text
 playerHpValue.Font = Enum.Font.GothamBlack
-playerHpValue.TextSize = 17
+playerHpValue.TextSize = 18
 playerHpValue.TextXAlignment = Enum.TextXAlignment.Right
 playerHpValue.Text = "100"
 playerHpValue.Parent = hpCard
 
 local playerHpBg = Instance.new("Frame")
-playerHpBg.Size = UDim2.new(1, -24, 0, 14)
-playerHpBg.Position = UDim2.fromOffset(12, 38)
-playerHpBg.BackgroundColor3 = Color3.fromRGB(32, 38, 50)
+playerHpBg.Size = UDim2.new(1, -28, 0, 14)
+playerHpBg.Position = UDim2.fromOffset(14, 39)
+playerHpBg.BackgroundColor3 = Color3.fromRGB(36, 18, 24)
 playerHpBg.BorderSizePixel = 0
 playerHpBg.Parent = hpCard
 UiStyle.corner(playerHpBg, 7)
+UiStyle.stroke(playerHpBg, C.Ink, 1, 0.35)
 
 local playerHpFill = Instance.new("Frame")
 playerHpFill.Size = UDim2.fromScale(1, 1)
@@ -314,14 +337,14 @@ playerHpFill.Parent = playerHpBg
 UiStyle.corner(playerHpFill, 7)
 
 local abilityCard, abilityStroke =
-	UiStyle.glassPanel(combatLeft, UDim2.fromOffset(82, 66), UDim2.fromOffset(214, 1), 14, C.Gold)
+	UiStyle.glassPanel(combatLeft, UDim2.fromOffset(90, 68), UDim2.fromOffset(214, 2), 14, C.Gold)
 abilityCard.ClipsDescendants = true
 
 local abilityWipe = Instance.new("Frame")
 abilityWipe.AnchorPoint = Vector2.new(0, 1)
 abilityWipe.Position = UDim2.fromScale(0, 1)
 abilityWipe.Size = UDim2.fromScale(1, 0)
-abilityWipe.BackgroundColor3 = Color3.fromRGB(6, 8, 14)
+abilityWipe.BackgroundColor3 = C.Ink
 abilityWipe.BackgroundTransparency = 0.25
 abilityWipe.BorderSizePixel = 0
 abilityWipe.Parent = abilityCard
@@ -330,7 +353,7 @@ local abilityKey = Instance.new("TextLabel")
 abilityKey.Size = UDim2.fromOffset(22, 18)
 abilityKey.Position = UDim2.fromOffset(6, 5)
 abilityKey.BackgroundColor3 = C.Gold
-abilityKey.TextColor3 = Color3.fromRGB(16, 18, 24)
+abilityKey.TextColor3 = C.Ink
 abilityKey.Font = Enum.Font.GothamBlack
 abilityKey.TextSize = 11
 abilityKey.Text = "F"
@@ -344,7 +367,7 @@ abilityName.Position = UDim2.fromOffset(5, 24)
 abilityName.BackgroundTransparency = 1
 abilityName.TextColor3 = C.Text
 abilityName.Font = Enum.Font.GothamBold
-abilityName.TextSize = 10
+abilityName.TextSize = 9
 abilityName.TextWrapped = true
 abilityName.Text = "ABILITY"
 abilityName.ZIndex = 2
@@ -352,7 +375,7 @@ abilityName.Parent = abilityCard
 
 local abilityCdText = Instance.new("TextLabel")
 abilityCdText.Size = UDim2.new(1, -8, 0, 14)
-abilityCdText.Position = UDim2.new(0, 4, 1, -18)
+abilityCdText.Position = UDim2.new(0, 4, 1, -17)
 abilityCdText.BackgroundTransparency = 1
 abilityCdText.TextColor3 = C.Gold
 abilityCdText.Font = Enum.Font.GothamBlack
@@ -361,7 +384,7 @@ abilityCdText.Text = "READY"
 abilityCdText.ZIndex = 2
 abilityCdText.Parent = abilityCard
 
--- BOTTOM CENTER: Sleek RIVALS-style Ammo Hotbar + subtle micro keybind strip.
+-- BOTTOM CENTER: Custom inked-organic hotbar slots using hud.png & hudselection.png!
 local hotbarFrame = Instance.new("Frame")
 hotbarFrame.Name = "WeaponHotbar"
 hotbarFrame.BackgroundTransparency = 1
@@ -369,8 +392,8 @@ hotbarFrame.Visible = false
 hotbarFrame.Parent = screenGui
 
 local keyStrip = Instance.new("TextLabel")
-keyStrip.Size = UDim2.fromOffset(420, 18)
-keyStrip.Position = UDim2.new(0.5, -210, 1, -24)
+keyStrip.Size = UDim2.fromOffset(440, 18)
+keyStrip.Position = UDim2.new(0.5, -220, 1, -22)
 keyStrip.BackgroundTransparency = 1
 keyStrip.TextColor3 = C.Muted
 keyStrip.Font = Enum.Font.GothamBold
@@ -390,79 +413,103 @@ local function rebuildHotbar(classId: string, activeModeId: string)
 		return
 	end
 	local count = #def.modeOrder
-	local slotW = 122
+	local slotW = 104
 	local gap = 10
 	local totalW = count * slotW + math.max(0, count - 1) * gap
-	hotbarFrame.Size = UDim2.fromOffset(totalW, 60)
-	hotbarFrame.Position = UDim2.new(0.5, -totalW / 2, 1, -90)
+	hotbarFrame.Size = UDim2.fromOffset(totalW, 108)
+	hotbarFrame.Position = UDim2.new(0.5, -totalW / 2, 1, -124)
+
 	for i, modeId in def.modeOrder do
 		local mode = def.modes[modeId]
 		local isActive = (modeId == activeModeId)
 		local accent = Color3.new(mode.color[1], mode.color[2], mode.color[3])
-		local slot, st = UiStyle.glassPanel(
-			hotbarFrame,
-			UDim2.fromOffset(slotW, if isActive then 58 else 48),
-			UDim2.fromOffset((i - 1) * (slotW + gap), if isActive then 0 else 10),
-			12,
-			if isActive then accent else nil
+		local sz = if isActive then 104 else 90
+		local slot = Instance.new("Frame")
+		slot.Size = UDim2.fromOffset(sz, sz)
+		slot.Position = UDim2.fromOffset(
+			(i - 1) * (slotW + gap) + (if isActive then 0 else 7),
+			if isActive then 0 else 10
 		)
-		slot.BackgroundTransparency = if isActive then 0.14 else 0.42
-		st.Thickness = if isActive then 2 else 1
-		st.Transparency = if isActive then 0.05 else 0.72
+		slot.BackgroundTransparency = 1
+		slot.Parent = hotbarFrame
 
-		local topBar = Instance.new("Frame")
-		topBar.Size = UDim2.new(1, -18, 0, 3)
-		topBar.Position = UDim2.fromOffset(9, 4)
-		topBar.BackgroundColor3 = accent
-		topBar.BackgroundTransparency = if isActive then 0 else 0.45
-		topBar.BorderSizePixel = 0
-		topBar.Parent = slot
-		UiStyle.corner(topBar, 2)
+		-- Dark translucent plum interior backing inside the fleshy cutout for high text contrast.
+		local back = Instance.new("Frame")
+		back.Size = UDim2.new(0.76, 0, 0.76, 0)
+		back.AnchorPoint = Vector2.new(0.5, 0.5)
+		back.Position = UDim2.fromScale(0.5, 0.5)
+		back.BackgroundColor3 = if isActive then Color3.fromRGB(36, 20, 28) else C.Glass
+		back.BackgroundTransparency = if isActive then 0.10 else 0.24
+		back.BorderSizePixel = 0
+		back.ZIndex = 1
+		back.Parent = slot
+		UiStyle.corner(back, 10)
+		if isActive then
+			UiStyle.stroke(back, accent, 2, 0.18)
+		end
+
+		-- User's custom inked-organic frame (hud.png / hudselection.png with tendrils!).
+		local frameImg = Instance.new("ImageLabel")
+		frameImg.Size = UDim2.fromScale(1, 1)
+		frameImg.BackgroundTransparency = 1
+		frameImg.ScaleType = Enum.ScaleType.Fit
+		frameImg.Image = if isActive
+			then UiStyle.HUD_SLOT_SELECTED_IMAGE
+			else UiStyle.HUD_SLOT_IMAGE
+		frameImg.ZIndex = 2
+		frameImg.Parent = slot
 
 		local keyPill = Instance.new("TextLabel")
-		keyPill.Size = UDim2.fromOffset(18, 16)
-		keyPill.Position = UDim2.fromOffset(8, 12)
-		keyPill.BackgroundColor3 = if isActive then accent else Color3.fromRGB(40, 46, 62)
-		keyPill.TextColor3 = if isActive then Color3.fromRGB(14, 16, 22) else C.Muted
+		keyPill.Size = UDim2.fromOffset(20, 17)
+		keyPill.AnchorPoint = Vector2.new(0.5, 0)
+		keyPill.Position = UDim2.new(0.5, 0, 0.20, 0)
+		keyPill.BackgroundColor3 = if isActive then accent else Color3.fromRGB(48, 28, 36)
+		keyPill.TextColor3 = if isActive then C.Ink else C.Text
 		keyPill.Font = Enum.Font.GothamBlack
 		keyPill.TextSize = 10
 		keyPill.Text = tostring(i)
+		keyPill.ZIndex = 3
 		keyPill.Parent = slot
-		UiStyle.corner(keyPill, 5)
+		UiStyle.corner(keyPill, 6)
 
 		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(1, -34, 0, 20)
-		lbl.Position = UDim2.fromOffset(30, 10)
+		lbl.Size = UDim2.new(0.72, 0, 0, 22)
+		lbl.AnchorPoint = Vector2.new(0.5, 0.5)
+		lbl.Position = UDim2.fromScale(0.5, 0.54)
 		lbl.BackgroundTransparency = 1
 		lbl.TextColor3 = if isActive then C.Text else C.Muted
 		lbl.Font = Enum.Font.GothamBlack
-		lbl.TextSize = 11
-		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextSize = if isActive then 11 else 10
+		lbl.TextWrapped = true
 		lbl.Text = string.upper(mode.label)
+		lbl.ZIndex = 3
 		lbl.Parent = slot
 
 		local sub = Instance.new("TextLabel")
-		sub.Size = UDim2.new(1, -16, 0, 14)
-		sub.Position = UDim2.fromOffset(8, if isActive then 34 else 28)
+		sub.Size = UDim2.new(0.70, 0, 0, 14)
+		sub.AnchorPoint = Vector2.new(0.5, 0.5)
+		sub.Position = UDim2.fromScale(0.5, 0.72)
 		sub.BackgroundTransparency = 1
 		sub.TextColor3 = if isActive then accent else C.Muted
 		sub.Font = Enum.Font.GothamBold
-		sub.TextSize = 10
-		sub.Text = if isActive then "EQUIPPED" else mode.role
+		sub.TextSize = 9
+		sub.Text = if isActive then "ACTIVE" else mode.role
+		sub.ZIndex = 3
 		sub.Parent = slot
 
 		table.insert(hotbarSlots, slot)
 	end
 end
 
--- BOTTOM RIGHT: High-contrast Ammo Telemetry card + reload sweep bar.
+-- BOTTOM RIGHT: Ammo telemetry card.
 local ammoCard, ammoStroke =
-	UiStyle.glassPanel(screenGui, UDim2.fromOffset(162, 66), UDim2.new(1, -184, 1, -90), 14, nil)
+	UiStyle.glassPanel(screenGui, UDim2.fromOffset(164, 68), UDim2.new(1, -184, 1, -92), 14, nil)
+UiStyle.addDroplets(ammoCard, 2)
 ammoCard.Visible = false
 
 local ammoBig = Instance.new("TextLabel")
 ammoBig.Size = UDim2.fromOffset(84, 40)
-ammoBig.Position = UDim2.fromOffset(14, 6)
+ammoBig.Position = UDim2.fromOffset(14, 7)
 ammoBig.BackgroundTransparency = 1
 ammoBig.TextColor3 = C.Text
 ammoBig.Font = Enum.Font.GothamBlack
@@ -473,7 +520,7 @@ ammoBig.Parent = ammoCard
 
 local ammoRes = Instance.new("TextLabel")
 ammoRes.Size = UDim2.fromOffset(52, 22)
-ammoRes.Position = UDim2.fromOffset(102, 20)
+ammoRes.Position = UDim2.fromOffset(102, 21)
 ammoRes.BackgroundTransparency = 1
 ammoRes.TextColor3 = C.Muted
 ammoRes.Font = Enum.Font.GothamBold
@@ -483,44 +530,43 @@ ammoRes.Text = "/ 24"
 ammoRes.Parent = ammoCard
 
 local ammoBarBg = Instance.new("Frame")
-ammoBarBg.Size = UDim2.new(1, -28, 0, 6)
+ammoBarBg.Size = UDim2.new(1, -28, 0, 7)
 ammoBarBg.Position = UDim2.fromOffset(14, 49)
-ammoBarBg.BackgroundColor3 = Color3.fromRGB(34, 38, 52)
+ammoBarBg.BackgroundColor3 = Color3.fromRGB(36, 18, 24)
 ammoBarBg.BorderSizePixel = 0
 ammoBarBg.Parent = ammoCard
-UiStyle.corner(ammoBarBg, 3)
+UiStyle.corner(ammoBarBg, 4)
 
 local ammoBarFill = Instance.new("Frame")
 ammoBarFill.Size = UDim2.fromScale(1, 1)
-ammoBarFill.BackgroundColor3 = C.Accent
+ammoBarFill.BackgroundColor3 = C.Gold
 ammoBarFill.BorderSizePixel = 0
 ammoBarFill.Parent = ammoBarBg
-UiStyle.corner(ammoBarFill, 3)
+UiStyle.corner(ammoBarFill, 4)
 
--- Minimal crisp tactical crosshair + dynamic hitmarker.
 local crosshairDot = Instance.new("Frame")
 crosshairDot.Size = UDim2.fromOffset(4, 4)
 crosshairDot.AnchorPoint = Vector2.new(0.5, 0.5)
 crosshairDot.Position = UDim2.fromScale(0.5, 0.5)
-crosshairDot.BackgroundColor3 = Color3.new(1, 1, 1)
+crosshairDot.BackgroundColor3 = C.Text
 crosshairDot.BorderSizePixel = 0
 crosshairDot.Parent = screenGui
 UiStyle.corner(crosshairDot, 2)
-UiStyle.stroke(crosshairDot, Color3.new(0, 0, 0), 1, 0.5)
+UiStyle.stroke(crosshairDot, C.Ink, 1, 0.35)
 
 local hitmarker = Instance.new("TextLabel")
 hitmarker.Size = UDim2.fromOffset(44, 44)
 hitmarker.AnchorPoint = Vector2.new(0.5, 0.5)
 hitmarker.Position = UDim2.fromScale(0.5, 0.5)
 hitmarker.BackgroundTransparency = 1
-hitmarker.TextColor3 = Color3.new(1, 1, 1)
+hitmarker.TextColor3 = C.Gold
 hitmarker.Font = Enum.Font.GothamBlack
 hitmarker.TextSize = 26
 hitmarker.Text = "×"
 hitmarker.Visible = false
 hitmarker.Parent = screenGui
 
--- ADAPTATION PICKER: Hades / RIVALS tarot card overlay with CanvasGroup fade.
+-- ADAPTATION PICKER: inked-organic tarot cards.
 local adaptGroup = Instance.new("CanvasGroup")
 adaptGroup.Size = UDim2.fromOffset(740, 400)
 adaptGroup.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -532,7 +578,6 @@ adaptGroup.Parent = screenGui
 
 local adaptHeader = Instance.new("TextLabel")
 adaptHeader.Size = UDim2.new(1, 0, 0, 32)
-adaptHeader.Position = UDim2.fromOffset(0, 0)
 adaptHeader.BackgroundTransparency = 1
 adaptHeader.TextColor3 = C.Text
 adaptHeader.Font = Enum.Font.GothamBlack
@@ -573,10 +618,10 @@ local cardDescs: { TextLabel } = {}
 local cardAccents: { Color3 } = {}
 
 local confirmBtn = Instance.new("TextButton")
-confirmBtn.Size = UDim2.fromOffset(232, 48)
+confirmBtn.Size = UDim2.fromOffset(236, 48)
 confirmBtn.AnchorPoint = Vector2.new(0.5, 0)
 confirmBtn.Position = UDim2.new(0.5, 0, 1, -54)
-confirmBtn.BackgroundColor3 = Color3.fromRGB(48, 54, 70)
+confirmBtn.BackgroundColor3 = C.FleshShadow
 confirmBtn.TextColor3 = C.Muted
 confirmBtn.Font = Enum.Font.GothamBlack
 confirmBtn.TextSize = 16
@@ -585,7 +630,7 @@ confirmBtn.Active = false
 confirmBtn.Modal = true
 confirmBtn.Parent = adaptGroup
 UiStyle.corner(confirmBtn, 24)
-local confirmStroke = UiStyle.stroke(confirmBtn, C.Stroke, 1.5, 0.6)
+local confirmStroke = UiStyle.stroke(confirmBtn, C.FleshBorder, 2, 0.25)
 
 local function updateAdaptHighlight()
 	for i, btn in cardButtons do
@@ -593,26 +638,26 @@ local function updateAdaptHighlight()
 		local acc = cardAccents[i] or C.Gold
 		UiStyle.tween(btn, UiStyle.FAST_TWEEN, {
 			Size = if isSel then UDim2.fromOffset(226, 256) else UDim2.fromOffset(214, 240),
-			BackgroundColor3 = if isSel then Color3.fromRGB(30, 36, 52) else C.Glass,
+			BackgroundColor3 = if isSel then Color3.fromRGB(48, 22, 32) else C.Glass,
 		})
-		cardStrokes[i].Color = if isSel then acc else C.Stroke
-		cardStrokes[i].Thickness = if isSel then 2.5 else 1.2
-		cardStrokes[i].Transparency = if isSel then 0 else 0.62
+		cardStrokes[i].Color = if isSel then acc else C.FleshBorder
+		cardStrokes[i].Thickness = if isSel then 3 else 2
+		cardStrokes[i].Transparency = if isSel then 0 else 0.18
 	end
 	if selectedAdaptId then
 		confirmBtn.Active = true
 		confirmBtn.BackgroundColor3 = C.Gold
-		confirmBtn.TextColor3 = Color3.fromRGB(16, 18, 24)
+		confirmBtn.TextColor3 = C.Ink
 		confirmBtn.Text = "CONFIRM ADAPTATION"
 		confirmStroke.Color = C.Gold
 		confirmStroke.Transparency = 0
 	else
 		confirmBtn.Active = false
-		confirmBtn.BackgroundColor3 = Color3.fromRGB(48, 54, 70)
+		confirmBtn.BackgroundColor3 = C.FleshShadow
 		confirmBtn.TextColor3 = C.Muted
 		confirmBtn.Text = "CHOOSE A CARD"
-		confirmStroke.Color = C.Stroke
-		confirmStroke.Transparency = 0.65
+		confirmStroke.Color = C.FleshBorder
+		confirmStroke.Transparency = 0.25
 	end
 end
 
@@ -620,20 +665,21 @@ for i = 1, 3 do
 	local btn = Instance.new("TextButton")
 	btn.Size = UDim2.fromOffset(214, 240)
 	btn.BackgroundColor3 = C.Glass
-	btn.BackgroundTransparency = 0.14
+	btn.BackgroundTransparency = 0.10
 	btn.Text = ""
 	btn.AutoButtonColor = false
 	btn.Parent = cardRow
 	UiStyle.corner(btn, 16)
-	local st = UiStyle.stroke(btn, C.Stroke, 1.2, 0.62)
+	local st = UiStyle.stroke(btn, C.FleshBorder, 2, 0.18)
 	UiStyle.sheen(btn)
+	UiStyle.addDroplets(btn, 2)
 
 	local badge = Instance.new("TextLabel")
 	badge.Size = UDim2.fromOffset(104, 22)
 	badge.AnchorPoint = Vector2.new(0.5, 0)
 	badge.Position = UDim2.new(0.5, 0, 0, 18)
-	badge.BackgroundColor3 = C.Accent
-	badge.TextColor3 = Color3.fromRGB(12, 14, 20)
+	badge.BackgroundColor3 = C.Gold
+	badge.TextColor3 = C.Ink
 	badge.Font = Enum.Font.GothamBlack
 	badge.TextSize = 10
 	badge.Text = "TRAIT"
@@ -667,7 +713,7 @@ for i = 1, 3 do
 	pickCue.Size = UDim2.new(1, -20, 0, 18)
 	pickCue.Position = UDim2.new(0, 10, 1, -28)
 	pickCue.BackgroundTransparency = 1
-	pickCue.TextColor3 = C.Muted
+	pickCue.TextColor3 = C.RoseSheen
 	pickCue.Font = Enum.Font.GothamBold
 	pickCue.TextSize = 10
 	pickCue.Text = "CLICK TO SELECT"
@@ -698,15 +744,16 @@ for i = 1, 3 do
 	table.insert(cardDescs, desc)
 end
 
--- TESTING LAB GLASS DRAWER ([TAB / B]): class switcher, direct 6-species spawn row, clean toggle list.
+-- TESTING LAB DRAWER ([TAB / B]).
 local labFrame = UiStyle.glassPanel(
 	screenGui,
 	UDim2.fromOffset(590, 470),
 	UDim2.new(0.5, -295, 0.5, -235),
 	18,
-	C.Accent
+	C.FleshBorder
 )
-labFrame.BackgroundTransparency = 0.1
+UiStyle.addDroplets(labFrame, 5)
+labFrame.BackgroundTransparency = 0.08
 labFrame.Visible = false
 labFrame.ZIndex = 4
 
@@ -725,8 +772,8 @@ labTitle.Parent = labFrame
 local labKeyHint = Instance.new("TextLabel")
 labKeyHint.Size = UDim2.fromOffset(120, 22)
 labKeyHint.Position = UDim2.new(1, -138, 0, 17)
-labKeyHint.BackgroundColor3 = Color3.fromRGB(36, 42, 58)
-labKeyHint.TextColor3 = C.Muted
+labKeyHint.BackgroundColor3 = C.FleshShadow
+labKeyHint.TextColor3 = C.Text
 labKeyHint.Font = Enum.Font.GothamBold
 labKeyHint.TextSize = 11
 labKeyHint.Text = "[TAB / B] CLOSE"
@@ -737,7 +784,7 @@ UiStyle.corner(labKeyHint, 8)
 local labClassBtnM = Instance.new("TextButton")
 labClassBtnM.Size = UDim2.fromOffset(168, 34)
 labClassBtnM.Position = UDim2.fromOffset(20, 52)
-labClassBtnM.BackgroundColor3 = Color3.fromRGB(40, 128, 168)
+labClassBtnM.BackgroundColor3 = Color3.fromRGB(48, 128, 158)
 labClassBtnM.TextColor3 = C.Text
 labClassBtnM.Font = Enum.Font.GothamBlack
 labClassBtnM.TextSize = 13
@@ -753,7 +800,7 @@ end)
 local labClassBtnN = Instance.new("TextButton")
 labClassBtnN.Size = UDim2.fromOffset(168, 34)
 labClassBtnN.Position = UDim2.fromOffset(198, 52)
-labClassBtnN.BackgroundColor3 = Color3.fromRGB(184, 124, 34)
+labClassBtnN.BackgroundColor3 = Color3.fromRGB(168, 106, 36)
 labClassBtnN.TextColor3 = C.Text
 labClassBtnN.Font = Enum.Font.GothamBlack
 labClassBtnN.TextSize = 13
@@ -768,7 +815,7 @@ end)
 local labCountBadge = Instance.new("TextLabel")
 labCountBadge.Size = UDim2.fromOffset(194, 34)
 labCountBadge.Position = UDim2.fromOffset(376, 52)
-labCountBadge.BackgroundColor3 = Color3.fromRGB(30, 36, 50)
+labCountBadge.BackgroundColor3 = C.FleshShadow
 labCountBadge.TextColor3 = C.Gold
 labCountBadge.Font = Enum.Font.GothamBold
 labCountBadge.TextSize = 12
@@ -800,7 +847,7 @@ local spawnSpecs = {
 for _, sp in spawnSpecs do
 	local sb = Instance.new("TextButton")
 	sb.Size = UDim2.fromOffset(86, 30)
-	sb.BackgroundColor3 = Color3.fromRGB(58, 38, 78)
+	sb.BackgroundColor3 = C.FleshShadow
 	sb.TextColor3 = C.Text
 	sb.Font = Enum.Font.GothamBold
 	sb.TextSize = 10
@@ -808,7 +855,7 @@ for _, sp in spawnSpecs do
 	sb.ZIndex = 5
 	sb.Parent = spawnRow
 	UiStyle.corner(sb, 8)
-	UiStyle.stroke(sb, C.BioPurple, 1, 0.45)
+	UiStyle.stroke(sb, C.RoseSheen, 1.2, 0.35)
 	sb.Activated:Connect(function()
 		labDummyRemote:FireServer(sp.id)
 	end)
@@ -817,8 +864,8 @@ end
 local labScroll = Instance.new("ScrollingFrame")
 labScroll.Size = UDim2.new(1, -40, 1, -198)
 labScroll.Position = UDim2.fromOffset(20, 138)
-labScroll.BackgroundColor3 = Color3.fromRGB(14, 16, 24)
-labScroll.BackgroundTransparency = 0.25
+labScroll.BackgroundColor3 = Color3.fromRGB(16, 10, 14)
+labScroll.BackgroundTransparency = 0.2
 labScroll.BorderSizePixel = 0
 labScroll.CanvasSize = UDim2.new(0, 0, 0, 620)
 labScroll.ScrollBarThickness = 5
@@ -830,7 +877,7 @@ local labHubBtn = Instance.new("TextButton")
 labHubBtn.Size = UDim2.fromOffset(220, 38)
 labHubBtn.AnchorPoint = Vector2.new(0.5, 1)
 labHubBtn.Position = UDim2.new(0.5, 0, 1, -14)
-labHubBtn.BackgroundColor3 = Color3.fromRGB(48, 118, 214)
+labHubBtn.BackgroundColor3 = C.FleshBorder
 labHubBtn.TextColor3 = C.Text
 labHubBtn.Font = Enum.Font.GothamBlack
 labHubBtn.TextSize = 14
@@ -838,6 +885,7 @@ labHubBtn.Text = "RETURN TO HUB"
 labHubBtn.ZIndex = 5
 labHubBtn.Parent = labFrame
 UiStyle.corner(labHubBtn, 19)
+UiStyle.stroke(labHubBtn, C.Ink, 1.5, 0.2)
 labHubBtn.Activated:Connect(function()
 	labFrame.Visible = false
 	returnHubRemote:FireServer()
@@ -873,7 +921,7 @@ local function rebuildLabList()
 		local b = Instance.new("TextButton")
 		b.Size = UDim2.new(1, -18, 0, 42)
 		b.Position = UDim2.fromOffset(8, (i - 1) * 48 + 6)
-		b.BackgroundColor3 = if has then Color3.fromRGB(28, 66, 48) else Color3.fromRGB(26, 30, 42)
+		b.BackgroundColor3 = if has then Color3.fromRGB(36, 72, 48) else Color3.fromRGB(32, 18, 24)
 		b.TextColor3 = C.Text
 		b.Font = Enum.Font.GothamBold
 		b.TextSize = 12
@@ -886,18 +934,17 @@ local function rebuildLabList()
 		UiStyle.stroke(
 			b,
 			if has then C.Health else tagColor,
-			if has then 1.5 else 1,
-			if has then 0.2 else 0.72
+			if has then 1.8 else 1.2,
+			if has then 0.15 else 0.55
 		)
 		b.Activated:Connect(function()
 			labToggleRemote:FireServer(item.id)
 		end)
-		-- Avoid unused warning on tag label helper by prefixing cleanly.
 		b:SetAttribute("TraitTag", tag)
 	end
 end
 
--- VICTORY / DEFEAT OVERLAY CARD.
+-- VICTORY / DEFEAT CARD.
 local endCard, endStroke = UiStyle.glassPanel(
 	screenGui,
 	UDim2.fromOffset(400, 190),
@@ -905,6 +952,7 @@ local endCard, endStroke = UiStyle.glassPanel(
 	18,
 	C.Gold
 )
+UiStyle.addDroplets(endCard, 5)
 endCard.Visible = false
 endCard.ZIndex = 4
 
@@ -934,7 +982,7 @@ local endBtn = Instance.new("TextButton")
 endBtn.Size = UDim2.fromOffset(220, 44)
 endBtn.AnchorPoint = Vector2.new(0.5, 1)
 endBtn.Position = UDim2.new(0.5, 0, 1, -24)
-endBtn.BackgroundColor3 = Color3.fromRGB(48, 118, 214)
+endBtn.BackgroundColor3 = C.FleshBorder
 endBtn.TextColor3 = C.Text
 endBtn.Font = Enum.Font.GothamBlack
 endBtn.TextSize = 16
@@ -979,6 +1027,9 @@ local function syncCameraLock()
 	keyStrip.Visible = not inHub and not modalOpen
 	ammoCard.Visible = not inHub and not modalOpen
 	crosshairDot.Visible = (not inHub and not modalOpen)
+	if modalOpen then
+		rallyChip.Visible = false
+	end
 	if phase ~= "Testing" then
 		labFrame.Visible = false
 	end
@@ -1054,6 +1105,7 @@ local function refreshHud()
 		enemyBadge.Visible = true
 		enemyBadge.Text = `{timer}s`
 		enemyBadge.BackgroundColor3 = C.Gold
+		enemyBadge.TextColor3 = C.Ink
 		organBarBg.Visible = true
 		topPill.Size = UDim2.fromOffset(520, 58)
 		adaptSub.Text = `{timer}s remaining  ·  Select 1 of 3`
@@ -1062,6 +1114,7 @@ local function refreshHud()
 		enemyBadge.Visible = true
 		enemyBadge.Text = `{activeE + remSpawns} LEFT`
 		enemyBadge.BackgroundColor3 = C.Danger
+		enemyBadge.TextColor3 = C.Text
 		organBarBg.Visible = true
 		topPill.Size = UDim2.fromOffset(520, 58)
 	end
@@ -1077,7 +1130,7 @@ local function refreshHud()
 		end
 		ammoBarFill.BackgroundColor3 = mc
 		ammoStroke.Color = mc
-		ammoStroke.Transparency = 0.45
+		ammoStroke.Transparency = 0.25
 	end
 	classChip.Text = if classDef and classDef.apoptosisDrain > 0
 		then `{classLabel}  ·  DRAINING`
@@ -1104,8 +1157,8 @@ local function refreshHud()
 			{ Size = UDim2.fromScale(ammo / maxAmmo, 1) }
 		)
 	end
-	topStroke.Color = if hpRatio < 0.3 then C.Danger else C.Stroke
-	topStroke.Transparency = if hpRatio < 0.3 then 0.2 else 0.72
+	topStroke.Color = if hpRatio < 0.3 then C.Danger else C.FleshBorder
+	topStroke.Transparency = if hpRatio < 0.3 then 0.05 else 0.18
 
 	if phase == "Testing" and labFrame.Visible then
 		rebuildLabList()
@@ -1143,7 +1196,7 @@ feedbackRemote.OnClientEvent:Connect(function(kind: string)
 		hitmarker.TextSize = 28
 		playSfx(sfxHit, 0.38)
 	else
-		hitmarker.TextColor3 = Color3.new(1, 1, 1)
+		hitmarker.TextColor3 = C.Text
 		hitmarker.TextSize = 26
 		playSfx(sfxHit, 0.40)
 	end
@@ -1236,7 +1289,7 @@ offerRemote.OnClientEvent:Connect(function(picks)
 	syncCameraLock()
 end)
 
-for _, attr in { "ClassId", "AmmoMode", "Ammo", "MaxAmmo", "OwnedAdaptationIds" } do
+for _, attr in { "ClassId", "AmmoMode", "Ammo", "MaxAmmo", "OwnedAdaptationIds", "RallyUntil" } do
 	player:GetAttributeChangedSignal(attr):Connect(function()
 		refreshHud()
 		if attr == "ClassId" then
@@ -1278,6 +1331,13 @@ RunService.RenderStepped:Connect(function(dt)
 	local classDef = Classes.getClass(classId)
 	local mode = Classes.getMode(classId, tostring(player:GetAttribute("AmmoMode") or "Phagocyte"))
 
+	local rallyRem = math.max(0, ((player:GetAttribute("RallyUntil") or 0) :: number) - now)
+	local rallyActive = rallyRem > 0.05
+	rallyChip.Visible = inCombat and not modalOpen and rallyActive
+	if rallyActive then
+		rallyText.Text = `RALLYING LIGANDS · {string.format("%.1fs", rallyRem)}`
+	end
+
 	if modalOpen then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		UserInputService.MouseIconEnabled = true
@@ -1292,31 +1352,43 @@ RunService.RenderStepped:Connect(function(dt)
 		local hpCol = if r > 0.55 then C.Health elseif r > 0.25 then C.Gold else C.Danger
 		playerHpFill.BackgroundColor3 = hpCol
 		hpStroke.Color = hpCol
-		hpStroke.Transparency = if r < 0.3 then 0.1 else 0.5
+		hpStroke.Transparency = if r < 0.3 then 0.05 else 0.32
 	end
 
-	-- Update active ability vertical cooldown wipe & border glow.
+	-- Update [F] Ability card: HP-cost display (Neutrophil) vs cooldown wipe (Macrophage).
 	if classDef and classDef.ability and combatLeft.Visible then
-		local readyAt = (player:GetAttribute("AbilityReadyAt") or 0) :: number
-		local rem = math.max(0, readyAt - now)
-		local cdMax = math.max(0.1, classDef.ability.cooldown)
-		abilityWipe.Size = UDim2.fromScale(1, math.clamp(rem / cdMax, 0, 1))
-		if rem <= 0.05 then
-			abilityCdText.Text = "READY"
-			abilityCdText.TextColor3 = C.Gold
-			abilityStroke.Color = C.Gold
-			abilityStroke.Transparency = 0.2
+		if classDef.ability.hpCost > 0 then
+			abilityWipe.Size = UDim2.fromScale(1, 0)
+			local canPay = hum ~= nil
+				and CombatMath.canPayAbilityHp(hum.Health, classDef.ability.hpCost)
+			abilityCdText.Text = `-{classDef.ability.hpCost} HP`
+			abilityCdText.TextColor3 = if canPay then C.Danger else C.Muted
+			abilityStroke.Color = if canPay then C.Danger else C.FleshShadow
+			abilityStroke.Transparency = if canPay then 0.08 else 0.55
 		else
-			abilityCdText.Text = string.format("%.1fs", rem)
-			abilityCdText.TextColor3 = C.Muted
-			abilityStroke.Color = C.Stroke
-			abilityStroke.Transparency = 0.72
+			local readyAt = (player:GetAttribute("AbilityReadyAt") or 0) :: number
+			local rem = math.max(0, readyAt - now)
+			local cdMax = math.max(0.1, classDef.ability.cooldown)
+			abilityWipe.Size = UDim2.fromScale(1, math.clamp(rem / cdMax, 0, 1))
+			if rem <= 0.05 then
+				abilityCdText.Text = "READY"
+				abilityCdText.TextColor3 = C.Gold
+				abilityStroke.Color = C.Gold
+				abilityStroke.Transparency = 0.08
+			else
+				abilityCdText.Text = string.format("%.1fs", rem)
+				abilityCdText.TextColor3 = C.Muted
+				abilityStroke.Color = C.FleshBorder
+				abilityStroke.Transparency = 0.35
+			end
 		end
 	end
 
-	-- Reload sweep bar animation.
 	if player:GetAttribute("Reloading") == true and mode then
-		local frac = math.clamp((now - reloadStartedAt) / math.max(0.1, mode.reloadTime), 0, 1)
+		local dur = if rallyActive
+			then mode.reloadTime / CombatMath.RALLY_RELOAD_MULT
+			else mode.reloadTime
+		local frac = math.clamp((now - reloadStartedAt) / math.max(0.1, dur), 0, 1)
 		ammoBarFill.Size = UDim2.fromScale(frac, 1)
 	end
 
@@ -1328,12 +1400,13 @@ RunService.RenderStepped:Connect(function(dt)
 		and hum ~= nil
 		and hum.MoveDirection.Magnitude > 0.1
 	if hum then
-		hum.WalkSpeed = if sprinting then 25 elseif aiming then 11 else 16
+		local speedMult = if rallyActive then CombatMath.RALLY_SPEED_MULT else 1.0
+		hum.WalkSpeed = (if sprinting then 25 elseif aiming then 11 else 16) * speedMult
 	end
 
 	adsAlpha += ((if aiming then 1 else 0) - adsAlpha) * math.min(1, dt * 16)
 	sprintAlpha += ((if sprinting then 1 else 0) - sprintAlpha) * math.min(1, dt * 12)
-	local baseFov = 75 + sprintAlpha * 7
+	local baseFov = 75 + sprintAlpha * 7 + (if rallyActive then 4 else 0)
 	camera.FieldOfView = if mode then (baseFov + (mode.adsFov - baseFov) * adsAlpha) else baseFov
 
 	recoilOffset = math.max(0, recoilOffset - dt * 1.4)
@@ -1342,7 +1415,6 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	vmMuzzleFlash.Transparency = if now < muzzleFlashUntil then 0.1 else 1
 
-	-- Clear ADS sightline: weapon sits comfortably below the crosshair with zero view blockage.
 	local cf = camera.CFrame
 	local hipPos = Vector3.new(0.82, -0.68, -1.65)
 	local adsPos = Vector3.new(0.0, -0.84, -1.75)
@@ -1374,7 +1446,7 @@ RunService.RenderStepped:Connect(function(dt)
 		and (player:GetAttribute("Ammo") or 0) > 0
 		and mode
 	then
-		localFireCooldown = mode.fireCooldown
+		localFireCooldown = CombatMath.getEffectiveFireCooldown(mode.fireCooldown, rallyActive)
 		muzzleFlashUntil = now + 0.045
 		recoilOffset = math.min(0.24, recoilOffset + mode.recoilKick)
 		camera.CFrame = cf * CFrame.Angles(mode.recoilPitch * (1 - adsAlpha * 0.35), 0, 0)
