@@ -335,58 +335,13 @@ function CombatMath.steerAroundObstacles3D(
 	return vx / vLen, vy / vLen, vz / vLen, sign
 end
 
--- Ultrakill-inspired movement & projectile parry constants.
-CombatMath.DASH_SPEED = 58
-CombatMath.DASH_DURATION = 0.18
-CombatMath.DASH_MAX_STAMINA = 3
-CombatMath.DASH_REGEN_RATE = 0.9
-CombatMath.DASH_JUMP_SPEED = 48
+-- High-jump & wall-jump movement constants (paired with infinite momentum slide).
 CombatMath.SLIDE_SPEED = 44
-CombatMath.SLAM_SPEED = -78
-CombatMath.SLAM_JUMP_MULT = 1.45
-CombatMath.PARRY_RANGE = 16
-CombatMath.PARRY_RADIUS = 12
-CombatMath.PARRY_COOLDOWN = 0.45
-CombatMath.PARRY_DAMAGE = 95
-CombatMath.PARRY_HEAL = 35
-CombatMath.PARRY_HITSTOP = 0.095
-CombatMath.PARRY_REFLECT_SPEED = 115
-
-function CombatMath.sampleDashSpeed(elapsed: number, duration: number): number
-	local t = math.clamp(elapsed / math.max(0.05, duration), 0, 1)
-	return CombatMath.DASH_SPEED * (1 - 0.35 * t)
-end
-
-function CombatMath.canParryProjectile(
-	ox: number,
-	oy: number,
-	oz: number,
-	fx: number,
-	fy: number,
-	fz: number,
-	px: number,
-	py: number,
-	pz: number
-): boolean
-	local dx, dy, dz = px - ox, py - oy, pz - oz
-	local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
-	if dist < 0.05 or dist > CombatMath.PARRY_RANGE + CombatMath.PARRY_RADIUS * 0.5 then
-		return false
-	end
-	local fLen = math.sqrt(fx * fx + fy * fy + fz * fz)
-	if fLen < 0.001 then
-		return false
-	end
-	local ux, uy, uz = fx / fLen, fy / fLen, fz / fLen
-	local fwd = dx * ux + dy * uy + dz * uz
-	if fwd < -2.0 then
-		return false
-	end
-	local cx = dx - ux * math.max(0, fwd)
-	local cy = dy - uy * math.max(0, fwd)
-	local cz = dz - uz * math.max(0, fwd)
-	return math.sqrt(cx * cx + cy * cy + cz * cz) <= CombatMath.PARRY_RADIUS
-end
+CombatMath.JUMP_POWER = 66
+CombatMath.WALL_JUMP_UP = 62
+CombatMath.WALL_JUMP_PUSH = 44
+CombatMath.WALL_DETECT_DIST = 4.6
+CombatMath.WALL_JUMP_COOLDOWN = 0.16
 
 -- MW-style slide speed curve: strong burst decaying smoothly down to crouch speed.
 function CombatMath.sampleSlideSpeed(elapsed: number, duration: number): number

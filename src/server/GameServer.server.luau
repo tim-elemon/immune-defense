@@ -84,9 +84,6 @@ type TrapEntity = {
 type EnemyProjEntity = {
 	part: BasePart,
 	enemyId: string,
-	sourceEnemy: Model?,
-	parried: boolean?,
-	parryOwner: Player?,
 	pos: Vector3,
 	vel: Vector3,
 	damage: number,
@@ -141,8 +138,6 @@ local spawnCooldown = 0
 local betweenWaveTimer = 0
 local deployDebounce = 0
 local organRegenAcc = 0
-local hitstopUntil = 0
-local lastParryTimes: { [Player]: number } = {}
 local BETWEEN_WAVE_DELAY = 2.2
 local ORGAN_RADIUS = 11.5
 local world: ArenaBuilder.BuiltWorld
@@ -479,19 +474,72 @@ local function spawnTracer(a: Vector3, b: Vector3, color: Color3, thick: number?
 	if dist < 0.1 then
 		return
 	end
-	local w = thick or 0.16
-	local part = Instance.new("Part")
-	part.Name = "Tracer"
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.Material = Enum.Material.Neon
-	part.Color = color
-	part.Transparency = 0.12
-	part.Size = Vector3.new(w, w, dist)
-	part.CFrame = CFrame.lookAt((a + b) / 2, b)
-	part.Parent = getActiveFxFolder()
-	table.insert(fxParts, { part = part, expiresAt = time() + (dur or 0.06) })
+	local w = thick or 0.24
+	local life = dur or 0.10
+	local cf = CFrame.lookAt((a + b) / 2, b)
+	-- Outer colored plasma halo for high visibility across the organ.
+	local halo = Instance.new("Part")
+	halo.Name = "TracerHalo"
+	halo.Anchored = true
+	halo.CanCollide = false
+	halo.CanQuery = false
+	halo.Material = Enum.Material.Neon
+	halo.Color = color
+	halo.Transparency = 0.52
+	halo.Size = Vector3.new(w * 2.4, w * 2.4, dist)
+	halo.CFrame = cf
+	halo.Parent = getActiveFxFolder()
+	table.insert(fxParts, { part = halo, expiresAt = time() + life })
+	-- Bright white-hot inner core beam.
+	local core = Instance.new("Part")
+	core.Name = "Tracer"
+	core.Anchored = true
+	core.CanCollide = false
+	core.CanQuery = false
+	core.Material = Enum.Material.Neon
+	core.Color = color:Lerp(Color3.new(1, 1, 1), 0.55)
+	core.Transparency = 0.05
+	core.Size = Vector3.new(w, w, dist)
+	core.CFrame = cf
+	core.Parent = getActiveFxFolder()
+	table.insert(fxParts, { part = core, expiresAt = time() + life * 0.85 })
+end
+
+local function spawnImpactBurst(pos: Vector3, color: Color3, isWeak: boolean)
+	local holder = Instance.new("Part")
+	holder.Name = "ImpactBurst"
+	holder.Shape = Enum.PartType.Ball
+	local s = if isWeak then 2.8 else 1.6
+	holder.Size = Vector3.new(s, s, s)
+	holder.Position = pos
+	holder.Anchored = true
+	holder.CanCollide = false
+	holder.CanQuery = false
+	holder.Material = Enum.Material.Neon
+	holder.Color = if isWeak then Color3.fromRGB(255, 224, 96) else color
+	holder.Transparency = 0.25
+	holder.Parent = getActiveFxFolder()
+
+	local em = Instance.new("ParticleEmitter")
+	em.Color = ColorSequence.new(holder.Color, Color3.new(1, 1, 1))
+	em.LightEmission = 0.9
+	em.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, if isWeak then 0.55 else 0.35),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	em.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.05),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	em.Lifetime = NumberRange.new(0.18, 0.38)
+	em.Speed = NumberRange.new(12, if isWeak then 32 else 22)
+	em.SpreadAngle = Vector2.new(180, 180)
+	em.Drag = 4
+	em.Rate = 0
+	em.Parent = holder
+	em:Emit(if isWeak then 16 else 9)
+
+	table.insert(fxParts, { part = holder, expiresAt = time() + 0.42 })
 end
 
 local function spawnBlastFx(center: Vector3, radius: number, color: Color3)
@@ -510,41 +558,42 @@ local function spawnBlastFx(center: Vector3, radius: number, color: Color3)
 	table.insert(fxParts, { part = part, expiresAt = time() + 0.22 })
 end
 
--- Bio-burst cytoplasm death VFX (expanding ring + droplet splatter particles).
+-- High-visibility bio-burst cytoplasm death VFX (shockwave flash + droplet splatter).
 local function spawnDeathBurst(center: Vector3, color: Color3, scale: number)
+	spawnBlastFx(center, 4.2 * scale, color:Lerp(Color3.new(1, 1, 1), 0.35))
 	local holder = Instance.new("Part")
 	holder.Name = "DeathBurst"
 	holder.Shape = Enum.PartType.Ball
-	holder.Size = Vector3.new(2.2 * scale, 2.2 * scale, 2.2 * scale)
+	holder.Size = Vector3.new(3.2 * scale, 3.2 * scale, 3.2 * scale)
 	holder.Position = center
 	holder.Anchored = true
 	holder.CanCollide = false
 	holder.CanQuery = false
 	holder.Material = Enum.Material.Neon
 	holder.Color = color
-	holder.Transparency = 0.25
-	holder.Parent = Workspace
+	holder.Transparency = 0.15
+	holder.Parent = getActiveFxFolder()
 
 	local em = Instance.new("ParticleEmitter")
-	em.Color = ColorSequence.new(color, Color3.fromRGB(255, 232, 168))
-	em.LightEmission = 0.85
+	em.Color = ColorSequence.new(color, Color3.fromRGB(255, 240, 180))
+	em.LightEmission = 0.95
 	em.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.9 * scale * 0.45),
+		NumberSequenceKeypoint.new(0, 1.15 * scale * 0.45),
 		NumberSequenceKeypoint.new(1, 0),
 	})
 	em.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.05),
+		NumberSequenceKeypoint.new(0, 0.02),
 		NumberSequenceKeypoint.new(1, 1),
 	})
-	em.Lifetime = NumberRange.new(0.28, 0.55)
-	em.Speed = NumberRange.new(14, 34)
+	em.Lifetime = NumberRange.new(0.35, 0.72)
+	em.Speed = NumberRange.new(18, 46)
 	em.SpreadAngle = Vector2.new(180, 180)
-	em.Drag = 3.5
+	em.Drag = 3.0
 	em.Rate = 0
 	em.Parent = holder
-	em:Emit(22)
+	em:Emit(38)
 
-	table.insert(fxParts, { part = holder, expiresAt = time() + 0.58 })
+	table.insert(fxParts, { part = holder, expiresAt = time() + 0.76 })
 end
 
 -- Walk up ancestors so hits on ANY part inside Visual (body, tail_l, flagellum) register cleanly.
@@ -1235,6 +1284,8 @@ local function onPlayerReady(player: Player)
 		local hum = char:WaitForChild("Humanoid", 5) :: Humanoid?
 		if hum then
 			hum.MaxSlopeAngle = 82
+			hum.UseJumpPower = true
+			hum.JumpPower = CombatMath.JUMP_POWER
 			hum.Died:Connect(function()
 				local d = playerData[player]
 				if not d then
@@ -1516,81 +1567,6 @@ remotes.Reload.OnServerEvent:Connect(function(player)
 	end
 end)
 
-remotes.Parry.OnServerEvent:Connect(function(player, origin, lookDir)
-	local data = playerData[player]
-	if
-		not data
-		or data.isDead
-		or (state.phase ~= "Wave" and state.phase ~= "Waiting" and state.phase ~= "Testing")
-	then
-		return
-	end
-	if typeof(origin) ~= "Vector3" or typeof(lookDir) ~= "Vector3" or lookDir.Magnitude < 0.01 then
-		return
-	end
-	local now = time()
-	if (now - (lastParryTimes[player] or 0)) < CombatMath.PARRY_COOLDOWN then
-		return
-	end
-	lastParryTimes[player] = now
-	local fwd = lookDir.Unit
-
-	local parriedAny = false
-	for _, ep in enemyProjectiles do
-		if
-			not ep.parried
-			and CombatMath.canParryProjectile(
-				origin.X,
-				origin.Y,
-				origin.Z,
-				fwd.X,
-				fwd.Y,
-				fwd.Z,
-				ep.pos.X,
-				ep.pos.Y,
-				ep.pos.Z
-			)
-		then
-			-- Pick originating enemy if alive, otherwise closest enemy in front.
-			local targetPos = ep.pos + fwd * 80
-			if ep.sourceEnemy and ep.sourceEnemy.Parent then
-				local srcPart = ep.sourceEnemy:FindFirstChild("Body") :: BasePart?
-				if srcPart then
-					targetPos = srcPart.Position
-				end
-			else
-				local bestD = math.huge
-				for _, e in enemies do
-					local d = (e.primary.Position - ep.pos).Magnitude
-					if d < bestD then
-						bestD = d
-						targetPos = e.primary.Position
-					end
-				end
-			end
-			ep.parried = true
-			ep.parryOwner = player
-			ep.vel = (targetPos - ep.pos).Unit * CombatMath.PARRY_REFLECT_SPEED
-			ep.expiresAt = now + 2.5
-			ep.part.Color = Color3.fromRGB(255, 240, 128)
-			ep.part.Size = Vector3.new(3.6, 3.6, 3.6)
-			parriedAny = true
-			spawnBlastFx(ep.pos, 7.5, Color3.fromRGB(255, 242, 138))
-		end
-	end
-
-	if parriedAny then
-		hitstopUntil = now + CombatMath.PARRY_HITSTOP
-		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-		if hum and hum.Health > 0 then
-			hum.Health = math.min(hum.MaxHealth, hum.Health + CombatMath.PARRY_HEAL)
-		end
-		remotes.ParryFeedback:FireClient(player, true)
-	else
-		remotes.ParryFeedback:FireClient(player, false)
-	end
-end)
-
 remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	local data = playerData[player]
 	if
@@ -1782,6 +1758,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 			if hit.puddleDuration > 0 then
 				spawnPuddle(hitPos, mode.splashRadius, mode.slowFactor, hit.puddleDuration)
 			end
+			spawnImpactBurst(endPos, color3FromRgb(mode.color), isWeak)
 			if killed then
 				remotes.ShotFeedback:FireClient(player, if isWeak then "weakpoint_kill" else "kill")
 			elseif isWeak then
@@ -1956,12 +1933,7 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
-	-- Ultrakill parry hitstop freeze-frame: briefly pause enemy & projectile simulation on impact.
-	if now < hitstopUntil then
-		return
-	end
-
-	-- Update enemy ranged bio-bolts (and parried gold bolts reflecting back at enemies!).
+	-- Update enemy ranged bio-bolts.
 	for epi = #enemyProjectiles, 1, -1 do
 		local ep = enemyProjectiles[epi]
 		if now >= ep.expiresAt then
@@ -1970,48 +1942,21 @@ RunService.Heartbeat:Connect(function(dt)
 		else
 			local nextPos = ep.pos + ep.vel * dt
 			local hit = false
-			if ep.parried then
-				for ei = #enemies, 1, -1 do
-					local enemy = enemies[ei]
-					if (nextPos - enemy.primary.Position).Magnitude <= (3.8 * enemy.scale) then
-						enemy.hp = math.max(0, enemy.hp - CombatMath.PARRY_DAMAGE)
-						updateHealthBar(enemy, now)
-						spawnBlastFx(nextPos, 9.5, Color3.fromRGB(255, 236, 118))
-						local owner = ep.parryOwner
-						if enemy.hp <= 0 then
-							destroyEnemyAt(ei)
-							if owner then
-								local d = playerData[owner]
-								local m = d and Classes.getMode(d.classId, d.ammoMode)
-								if m then
-									applyKillRewards(owner, m, now)
-								end
-								remotes.ShotFeedback:FireClient(owner, "weakpoint_kill")
-							end
-						elseif owner then
-							remotes.ShotFeedback:FireClient(owner, "weakpoint")
-						end
-						hit = true
-						break
-					end
-				end
-			else
-				for _, p in getConnectedPlayers() do
-					local ch = p.Character
-					local rt = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
-					local h = ch and ch:FindFirstChildOfClass("Humanoid")
-					if rt and h and h.Health > 0 and (nextPos - rt.Position).Magnitude <= 3.6 then
-						h:TakeDamage(ep.damage)
-						spawnBlastFx(nextPos, 3.0, ep.part.Color)
-						hit = true
-						break
-					end
-				end
-				if not hit and (nextPos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
-					WaveState.damageOrgan(state, ep.organDamage, ep.enemyId)
-					spawnBlastFx(nextPos, 3.5, ep.part.Color)
+			for _, p in getConnectedPlayers() do
+				local ch = p.Character
+				local rt = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
+				local h = ch and ch:FindFirstChildOfClass("Humanoid")
+				if rt and h and h.Health > 0 and (nextPos - rt.Position).Magnitude <= 3.6 then
+					h:TakeDamage(ep.damage)
+					spawnBlastFx(nextPos, 3.0, ep.part.Color)
 					hit = true
+					break
 				end
+			end
+			if not hit and (nextPos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
+				WaveState.damageOrgan(state, ep.organDamage, ep.enemyId)
+				spawnBlastFx(nextPos, 3.5, ep.part.Color)
+				hit = true
 			end
 			if hit then
 				ep.part:Destroy()
@@ -2339,9 +2284,6 @@ RunService.Heartbeat:Connect(function(dt)
 				table.insert(enemyProjectiles, {
 					part = bolt,
 					enemyId = enemy.enemyId,
-					sourceEnemy = enemy.model,
-					parried = false,
-					parryOwner = nil,
 					pos = boltOrigin,
 					vel = boltDir * 52,
 					damage = enemy.rangedDamage,

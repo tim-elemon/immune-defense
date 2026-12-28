@@ -21,8 +21,6 @@ local fireRemote = Remotes.waitFor("FireShot")
 local switchRemote = Remotes.waitFor("SwitchAmmo")
 local reloadRemote = Remotes.waitFor("Reload")
 local abilityRemote = Remotes.waitFor("UseAbility")
-local parryRemote = Remotes.waitFor("Parry")
-local parryFbRemote = Remotes.waitFor("ParryFeedback")
 local pickRemote = Remotes.waitFor("PickAdaptation")
 local offerRemote = Remotes.waitFor("OfferAdaptations")
 local feedbackRemote = Remotes.waitFor("ShotFeedback")
@@ -126,7 +124,7 @@ local slot3Action = makeAction("Slot3", Enum.InputActionType.Bool, { Enum.KeyCod
 local padPrevAction = makeAction("PadPrev", Enum.InputActionType.Bool, { Enum.KeyCode.ButtonL1 })
 local padNextAction = makeAction("PadNext", Enum.InputActionType.Bool, { Enum.KeyCode.ButtonR1 })
 local labMenuAction =
-	makeAction("LabMenu", Enum.InputActionType.Bool, { Enum.KeyCode.Tab, Enum.KeyCode.B })
+	makeAction("LabMenu", Enum.InputActionType.Bool, { Enum.KeyCode.G, Enum.KeyCode.B })
 
 local Assets = ReplicatedStorage:FindFirstChild("Assets")
 local vmModels: { [string]: Model } = {}
@@ -283,15 +281,15 @@ local SharedWaves = require(Shared:WaitForChild("WaveState"))
 
 -- BOTTOM LEFT: Borderless, numberless, barless floating "Cell Integrity:" sprite + [F] Ability.
 local combatLeft = Instance.new("Frame")
-combatLeft.Size = UDim2.fromOffset(230, 122)
-combatLeft.Position = UDim2.new(0, 22, 1, -142)
+combatLeft.Size = UDim2.fromOffset(292, 170)
+combatLeft.Position = UDim2.new(0, 22, 1, -184)
 combatLeft.BackgroundTransparency = 1
 combatLeft.Visible = false
 combatLeft.Parent = screenGui
 
 local integrityTitle = Instance.new("TextLabel")
 integrityTitle.Size = UDim2.fromOffset(118, 20)
-integrityTitle.Position = UDim2.fromOffset(0, 0)
+integrityTitle.Position = UDim2.fromOffset(0, 48)
 integrityTitle.BackgroundTransparency = 1
 integrityTitle.TextColor3 = C.Text
 integrityTitle.TextStrokeColor3 = C.Ink
@@ -304,79 +302,66 @@ integrityTitle.Parent = combatLeft
 local cellIcon = Instance.new("ImageLabel")
 cellIcon.Size = UDim2.fromOffset(88, 88)
 cellIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-cellIcon.Position = UDim2.fromOffset(59, 68)
+cellIcon.Position = UDim2.fromOffset(59, 116)
 cellIcon.BackgroundTransparency = 1
 cellIcon.ScaleType = Enum.ScaleType.Fit
 cellIcon.Image = UiStyle.CELL_HEALTHY_IMAGE
 cellIcon.Parent = combatLeft
 
-local abilityCard, abilityStroke =
-	UiStyle.glassPanel(combatLeft, UDim2.fromOffset(90, 68), UDim2.fromOffset(124, 38), 14, C.Gold)
-abilityCard.ClipsDescendants = true
+-- Hand-drawn organic sphincter ability indicator (abilityready.png / abilitydown.png).
+local abilityCard = Instance.new("Frame")
+abilityCard.Size = UDim2.fromOffset(156, 156)
+abilityCard.Position = UDim2.fromOffset(114, 14)
+abilityCard.BackgroundTransparency = 1
+abilityCard.Parent = combatLeft
 
--- Minimal 3-pip Ultrakill dash stamina ticks beneath the ability card.
-local staminaPips: { Frame } = {}
-for i = 1, 3 do
-	local pip = Instance.new("Frame")
-	pip.Size = UDim2.fromOffset(26, 5)
-	pip.Position = UDim2.fromOffset(124 + (i - 1) * 32, 112)
-	pip.BackgroundColor3 = C.Accent
-	pip.BorderSizePixel = 0
-	pip.Parent = combatLeft
-	UiStyle.corner(pip, 3)
-	table.insert(staminaPips, pip)
-end
-
--- Crisp golden parry impact flash overlay (Ultrakill hitstop cue).
-local parryFlash = Instance.new("Frame")
-parryFlash.Size = UDim2.fromScale(1, 1)
-parryFlash.BackgroundColor3 = Color3.fromRGB(255, 240, 148)
-parryFlash.BackgroundTransparency = 1
-parryFlash.BorderSizePixel = 0
-parryFlash.ZIndex = 20
-parryFlash.Parent = screenGui
-
-local abilityWipe = Instance.new("Frame")
-abilityWipe.AnchorPoint = Vector2.new(0, 1)
-abilityWipe.Position = UDim2.fromScale(0, 1)
-abilityWipe.Size = UDim2.fromScale(1, 0)
-abilityWipe.BackgroundColor3 = C.Ink
-abilityWipe.BackgroundTransparency = 0.25
-abilityWipe.BorderSizePixel = 0
-abilityWipe.Parent = abilityCard
+local abilityImg = Instance.new("ImageLabel")
+abilityImg.Size = UDim2.fromScale(1, 1)
+abilityImg.AnchorPoint = Vector2.new(0.5, 0.5)
+abilityImg.Position = UDim2.fromScale(0.5, 0.5)
+abilityImg.BackgroundTransparency = 1
+abilityImg.ScaleType = Enum.ScaleType.Fit
+abilityImg.Image = UiStyle.ABILITY_READY_IMAGE
+abilityImg.Parent = abilityCard
 
 local abilityKey = Instance.new("TextLabel")
-abilityKey.Size = UDim2.fromOffset(22, 18)
-abilityKey.Position = UDim2.fromOffset(6, 5)
+abilityKey.Size = UDim2.fromOffset(26, 22)
+abilityKey.AnchorPoint = Vector2.new(0.5, 0.5)
+abilityKey.Position = UDim2.fromScale(0.45, 0.14)
 abilityKey.BackgroundColor3 = C.Gold
 abilityKey.TextColor3 = C.Ink
 abilityKey.Font = UiStyle.FONT_TITLE
-abilityKey.TextSize = 11
+abilityKey.TextSize = 13
 abilityKey.Text = "F"
 abilityKey.ZIndex = 2
 abilityKey.Parent = abilityCard
-UiStyle.corner(abilityKey, 6)
+UiStyle.corner(abilityKey, 7)
 
 local abilityName = Instance.new("TextLabel")
-abilityName.Size = UDim2.new(1, -10, 0, 26)
-abilityName.Position = UDim2.fromOffset(5, 24)
+abilityName.Size = UDim2.new(1, 12, 0, 16)
+abilityName.AnchorPoint = Vector2.new(0.5, 0)
+abilityName.Position = UDim2.new(0.45, 0, 1, -18)
 abilityName.BackgroundTransparency = 1
 abilityName.TextColor3 = C.Text
+abilityName.TextStrokeColor3 = C.Ink
+abilityName.TextStrokeTransparency = 0.2
 abilityName.Font = UiStyle.FONT_TITLE
-abilityName.TextSize = 9
-abilityName.TextWrapped = true
+abilityName.TextSize = 11
 abilityName.Text = "ABILITY"
 abilityName.ZIndex = 2
 abilityName.Parent = abilityCard
 
 local abilityCdText = Instance.new("TextLabel")
-abilityCdText.Size = UDim2.new(1, -8, 0, 14)
-abilityCdText.Position = UDim2.new(0, 4, 1, -17)
+abilityCdText.Size = UDim2.fromOffset(68, 26)
+abilityCdText.AnchorPoint = Vector2.new(0.5, 0.5)
+abilityCdText.Position = UDim2.fromScale(0.45, 0.48)
 abilityCdText.BackgroundTransparency = 1
 abilityCdText.TextColor3 = C.Gold
+abilityCdText.TextStrokeColor3 = C.Ink
+abilityCdText.TextStrokeTransparency = 0.1
 abilityCdText.Font = UiStyle.FONT_TITLE
-abilityCdText.TextSize = 11
-abilityCdText.Text = "READY"
+abilityCdText.TextSize = 20
+abilityCdText.Text = ""
 abilityCdText.ZIndex = 2
 abilityCdText.Parent = abilityCard
 
@@ -790,7 +775,7 @@ labKeyHint.BackgroundColor3 = C.FleshShadow
 labKeyHint.TextColor3 = C.Text
 labKeyHint.Font = UiStyle.FONT_TITLE
 labKeyHint.TextSize = 11
-labKeyHint.Text = "[TAB / B] CLOSE"
+labKeyHint.Text = "[G / B] CLOSE"
 labKeyHint.ZIndex = 5
 labKeyHint.Parent = labFrame
 UiStyle.corner(labKeyHint, 8)
@@ -1683,7 +1668,7 @@ local function refreshHud()
 		enemyBadge.Visible = false
 		organBarBg.Visible = false
 	elseif phase == "Testing" then
-		topTitle.Text = "TESTING LAB · [TAB]"
+		topTitle.Text = "TESTING LAB · [G / B]"
 		enemyBadge.Visible = false
 		organBarBg.Visible = false
 		topPill.Size = UDim2.fromOffset(260, 36)
@@ -1810,78 +1795,11 @@ local crouchAlpha = 0
 local slideAlpha = 0
 local isCrouching = false
 local isSliding = false
-local isDashing = false
-local isSlamming = false
-local dashStartedAt = 0
-local dashDir = Vector3.new(0, 0, -1)
-local dashStamina = CombatMath.DASH_MAX_STAMINA
 local slideDir = Vector3.new(0, 0, -1)
 local hopVel: Vector3? = nil
-local slamLandedAt = -10
-local parryPunchUntil = 0
-local hitstopUntilClient = 0
+local lastWallJumpAt = -10
 local bobPhase = 0
 local reloadStartedAt = 0
-
-local function triggerDash()
-	local phase = Workspace:GetAttribute("Phase") or "Hub"
-	if isModalOpen() or isDeadState() or phase == "Hub" then
-		return
-	end
-	if dashStamina < 1 or isDashing then
-		return
-	end
-	local ch = player.Character
-	local h = ch and ch:FindFirstChildOfClass("Humanoid")
-	if not h then
-		return
-	end
-	dashStamina = math.max(0, dashStamina - 1)
-	isDashing = true
-	isSlamming = false
-	isSliding = false
-	dashStartedAt = time()
-	local mv = h.MoveDirection
-	if mv.Magnitude > 0.1 then
-		dashDir = Vector3.new(mv.X, 0, mv.Z).Unit
-	else
-		local look = camera.CFrame.LookVector
-		dashDir = Vector3.new(look.X, 0, look.Z).Unit
-	end
-	playSfx(sfxReloadSquish, 0.24)
-end
-
-local function triggerParry()
-	local phase = Workspace:GetAttribute("Phase") or "Hub"
-	if isModalOpen() or isDeadState() or phase == "Hub" then
-		return
-	end
-	parryPunchUntil = time() + 0.18
-	local cf = camera.CFrame
-	parryRemote:FireServer(cf.Position, cf.LookVector)
-end
-
-parryFbRemote.OnClientEvent:Connect(function(success: boolean)
-	if success then
-		-- Ultrakill hitstop freeze frame + resonant golden chime + full dash refill!
-		hitstopUntilClient = time() + CombatMath.PARRY_HITSTOP
-		dashStamina = CombatMath.DASH_MAX_STAMINA
-		parryFlash.BackgroundTransparency = 0.42
-		UiStyle.tween(parryFlash, UiStyle.FAST_TWEEN, { BackgroundTransparency = 1 })
-		sfxWeak.PlaybackSpeed = 1.48
-		playSfx(sfxWeak, 0.55)
-		sfxKill.PlaybackSpeed = 1.15
-		playSfx(sfxKill, 0.36)
-		sfxHit.PlaybackSpeed = 1.35
-		playSfx(sfxHit, 0.30)
-		hitmarkerUntil = time() + 0.22
-		hitmarker.Visible = true
-		hitmarker.TextColor3 = Color3.fromRGB(255, 240, 128)
-		hitmarker.TextSize = 42
-	else
-		playSfx(sfxReloadSquish, 0.18)
-	end
-end)
 
 feedbackRemote.OnClientEvent:Connect(function(kind: string)
 	hitmarkerUntil = time() + 0.14
@@ -1952,25 +1870,13 @@ padNextAction.Pressed:Connect(function()
 	switchRemote:FireServer(1)
 end)
 UserInputService.InputBegan:Connect(function(input, processed)
-	if processed then
+	if processed or not isDeadState() then
 		return
 	end
-	if isDeadState() then
-		if input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left then
-			cycleSpectate(-1)
-		elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right then
-			cycleSpectate(1)
-		end
-		return
-	end
-	if input.KeyCode == Enum.KeyCode.Q then
-		triggerDash()
-	elseif
-		input.KeyCode == Enum.KeyCode.V
-		or input.KeyCode == Enum.KeyCode.E
-		or input.UserInputType == Enum.UserInputType.MouseButton3
-	then
-		triggerParry()
+	if input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left then
+		cycleSpectate(-1)
+	elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right then
+		cycleSpectate(1)
 	end
 end)
 UserInputService.InputChanged:Connect(function(input, processed)
@@ -1993,10 +1899,6 @@ abilityAction.Pressed:Connect(function()
 		abilityRemote:FireServer(cf.Position, cf.LookVector)
 	end
 end)
-sprintAction.Pressed:Connect(function()
-	triggerDash()
-end)
-
 crouchAction.Pressed:Connect(function()
 	if isModalOpen() or isDeadState() then
 		return
@@ -2007,23 +1909,14 @@ crouchAction.Pressed:Connect(function()
 	if not h or not hrp then
 		return
 	end
-	if h.FloorMaterial == Enum.Material.Air then
-		-- Ultrakill Ground Slam while airborne!
-		isSlamming = true
-		isDashing = false
-		isSliding = false
+	local mv = h.MoveDirection
+	if mv.Magnitude > 0.1 and h.FloorMaterial ~= Enum.Material.Air then
+		isSliding = true
 		isCrouching = true
-		playSfx(sfxReloadSquish, 0.25)
+		slideDir = Vector3.new(mv.X, 0, mv.Z).Unit
+		playSfx(sfxReloadSquish, 0.20)
 	else
-		local mv = h.MoveDirection
-		if mv.Magnitude > 0.1 then
-			isSliding = true
-			isCrouching = true
-			slideDir = Vector3.new(mv.X, 0, mv.Z).Unit
-			playSfx(sfxReloadSquish, 0.20)
-		else
-			isCrouching = not isCrouching
-		end
+		isCrouching = not isCrouching
 	end
 end)
 UserInputService.JumpRequest:Connect(function()
@@ -2034,26 +1927,51 @@ UserInputService.JumpRequest:Connect(function()
 		return
 	end
 	local now = time()
-	if isDashing then
-		-- Ultrakill Dash-Jump: convert dash burst into blistering forward leap!
-		isDashing = false
-		hopVel = dashDir * CombatMath.DASH_JUMP_SPEED
-		hrp.AssemblyLinearVelocity = Vector3.new(hopVel.X, 54, hopVel.Z)
-	elseif isSliding then
-		-- Ultrakill Slide-Hop: keep horizontal momentum while hopping!
+	if isSliding then
+		-- Slide-Hop: keep horizontal slide speed while leaping upward!
 		isSliding = false
 		isCrouching = false
 		hopVel = slideDir * CombatMath.SLIDE_SPEED
-		hrp.AssemblyLinearVelocity = Vector3.new(hopVel.X, 52, hopVel.Z)
-	elseif (now - slamLandedAt) <= 0.20 then
-		-- Slam-Storage super jump right on landing!
-		slamLandedAt = -10
-		hrp.AssemblyLinearVelocity = Vector3.new(
-			hrp.AssemblyLinearVelocity.X,
-			52 * CombatMath.SLAM_JUMP_MULT,
-			hrp.AssemblyLinearVelocity.Z
-		)
-	elseif isCrouching then
+		hrp.AssemblyLinearVelocity = Vector3.new(hopVel.X, CombatMath.JUMP_POWER * 0.92, hopVel.Z)
+		return
+	end
+	if
+		h.FloorMaterial == Enum.Material.Air
+		and (now - lastWallJumpAt) >= CombatMath.WALL_JUMP_COOLDOWN
+	then
+		-- Wall Jump: probe 8 horizontal directions around the player for nearby solid wall/terrain!
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		local ex: { Instance } = { ch }
+		local fxF = Workspace:FindFirstChild("ImmuneActiveFx")
+		if fxF then
+			table.insert(ex, fxF)
+		end
+		rp.FilterDescendantsInstances = ex
+		local bestNormal: Vector3? = nil
+		local bestDist = CombatMath.WALL_DETECT_DIST
+		for k = 0, 7 do
+			local a = (k / 8) * math.pi * 2
+			local dir = Vector3.new(math.cos(a), 0, math.sin(a)) * CombatMath.WALL_DETECT_DIST
+			local hit = Workspace:Raycast(hrp.Position, dir, rp)
+			if hit and hit.Instance.CanCollide and math.abs(hit.Normal.Y) < 0.45 then
+				local d = (hit.Position - hrp.Position).Magnitude
+				if d < bestDist then
+					bestDist = d
+					bestNormal = Vector3.new(hit.Normal.X, 0, hit.Normal.Z).Unit
+				end
+			end
+		end
+		if bestNormal then
+			lastWallJumpAt = now
+			hopVel = bestNormal * CombatMath.WALL_JUMP_PUSH
+			hrp.AssemblyLinearVelocity = Vector3.new(hopVel.X, CombatMath.WALL_JUMP_UP, hopVel.Z)
+			recoilOffset = 0.14
+			playSfx(sfxReloadSquish, 0.24)
+			return
+		end
+	end
+	if isCrouching then
 		isCrouching = false
 	end
 end)
@@ -2247,32 +2165,29 @@ RunService.RenderStepped:Connect(function(dt)
 		cellIcon.Size = UDim2.fromOffset(88 * pulse, 88 * pulse)
 	end
 
-	-- Update [F] Ability card: HP-cost display (Neutrophil) vs cooldown wipe (Macrophage).
+	-- Update [F] Ability graphic (hand-drawn organic sphincter: open ready vs closed cooldown).
 	if classDef and classDef.ability and combatLeft.Visible then
 		if classDef.ability.hpCost > 0 then
-			abilityWipe.Size = UDim2.fromScale(1, 0)
 			local canPay = hum ~= nil
 				and CombatMath.canPayAbilityHp(hum.Health, classDef.ability.hpCost)
-			abilityCdText.Text = `-{classDef.ability.hpCost} HP`
+			abilityImg.Image = if canPay
+				then UiStyle.ABILITY_READY_IMAGE
+				else UiStyle.ABILITY_DOWN_IMAGE
+			local pulse = if canPay then 1 + math.sin(now * 4.5) * 0.04 else 1
+			abilityImg.Size = UDim2.fromScale(pulse, pulse)
+			abilityCdText.Text = `-{classDef.ability.hpCost}`
 			abilityCdText.TextColor3 = if canPay then C.Danger else C.Muted
-			abilityStroke.Color = if canPay then C.Danger else C.FleshShadow
-			abilityStroke.Transparency = if canPay then 0.08 else 0.55
 		else
 			local readyAt = (player:GetAttribute("AbilityReadyAt") or 0) :: number
 			local rem = math.max(0, readyAt - now)
-			local cdMax = math.max(0.1, classDef.ability.cooldown)
-			abilityWipe.Size = UDim2.fromScale(1, math.clamp(rem / cdMax, 0, 1))
-			if rem <= 0.05 then
-				abilityCdText.Text = "READY"
-				abilityCdText.TextColor3 = C.Gold
-				abilityStroke.Color = C.Gold
-				abilityStroke.Transparency = 0.08
-			else
-				abilityCdText.Text = string.format("%.1fs", rem)
-				abilityCdText.TextColor3 = C.Muted
-				abilityStroke.Color = C.FleshBorder
-				abilityStroke.Transparency = 0.35
-			end
+			local isReady = rem <= 0.05
+			abilityImg.Image = if isReady
+				then UiStyle.ABILITY_READY_IMAGE
+				else UiStyle.ABILITY_DOWN_IMAGE
+			local pulse = if isReady then 1 + math.sin(now * 4.5) * 0.05 else 1
+			abilityImg.Size = UDim2.fromScale(pulse, pulse)
+			abilityCdText.Text = if isReady then "" else string.format("%.0f", math.ceil(rem))
+			abilityCdText.TextColor3 = C.Text
 		end
 	end
 
@@ -2338,46 +2253,9 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	-- Ultrakill parry hitstop freeze-frame pause on viewmodel & camera shake.
-	if now < hitstopUntilClient then
-		return
-	end
-
-	-- Fast snappy Ultrakill stamina regeneration + pip rendering.
-	dashStamina =
-		math.min(CombatMath.DASH_MAX_STAMINA, dashStamina + CombatMath.DASH_REGEN_RATE * dt)
-	for i, pip in staminaPips do
-		pip.Visible = combatLeft.Visible
-		local filled = math.clamp(dashStamina - (i - 1), 0, 1)
-		pip.BackgroundColor3 = if filled >= 1 then C.Accent else C.FleshShadow
-		pip.BackgroundTransparency = if filled >= 1 then 0.05 else 0.45
-	end
-
 	local aiming = inCombat and not modalOpen and not reloading and adsAction:GetState() == true
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if isDashing and hrp and hum and inCombat and not modalOpen then
-		local dElapsed = now - dashStartedAt
-		if dElapsed >= CombatMath.DASH_DURATION then
-			isDashing = false
-		else
-			local dSpd = CombatMath.sampleDashSpeed(dElapsed, CombatMath.DASH_DURATION)
-			hrp.AssemblyLinearVelocity = Vector3.new(dashDir.X * dSpd, 0, dashDir.Z * dSpd)
-		end
-	elseif isSlamming and hrp and hum and inCombat and not modalOpen then
-		if hum.FloorMaterial ~= Enum.Material.Air then
-			isSlamming = false
-			isCrouching = false
-			slamLandedAt = now
-			recoilOffset = 0.24
-			playSfx(sfxKill, 0.22)
-		else
-			hrp.AssemblyLinearVelocity = Vector3.new(
-				hrp.AssemblyLinearVelocity.X * 0.4,
-				CombatMath.SLAM_SPEED,
-				hrp.AssemblyLinearVelocity.Z * 0.4
-			)
-		end
-	elseif isSliding and hrp and hum and inCombat and not modalOpen then
+	if isSliding and hrp and hum and inCombat and not modalOpen then
 		if
 			not UserInputService:IsKeyDown(Enum.KeyCode.C)
 			and not UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
@@ -2404,7 +2282,7 @@ RunService.RenderStepped:Connect(function(dt)
 		and not aiming
 		and not isSliding
 		and not isCrouching
-		and (sprintAction:GetState() == true or isDashing)
+		and sprintAction:GetState() == true
 		and hum ~= nil
 		and hum.MoveDirection.Magnitude > 0.1
 	local moving = hum ~= nil and hum.MoveDirection.Magnitude > 0.1
@@ -2418,6 +2296,8 @@ RunService.RenderStepped:Connect(function(dt)
 				elseif isCrouching then 13
 				else 24
 		) * speedMult
+		hum.UseJumpPower = true
+		hum.JumpPower = CombatMath.JUMP_POWER
 		hum.MaxSlopeAngle = 82
 	end
 
@@ -2446,11 +2326,8 @@ RunService.RenderStepped:Connect(function(dt)
 		hum.CameraOffset = Vector3.zero
 	end
 
-	local parryPunch = if now < parryPunchUntil
-		then math.sin(((parryPunchUntil - now) / 0.18) * math.pi) * 0.45
-		else 0
 	local baseFov = 78
-		+ (if isDashing then 10 else sprintAlpha * 6)
+		+ sprintAlpha * 6
 		+ slideAlpha * 9
 		- crouchAlpha * 3
 		+ (if rallyActive then 4 else 0)
@@ -2469,13 +2346,9 @@ RunService.RenderStepped:Connect(function(dt)
 	local slideTilt = slideAlpha * 0.28
 	local vmOffset = hipPos:Lerp(adsPos, adsAlpha)
 		+ Vector3.new(
-			sprintAlpha * 0.14 - slideAlpha * 0.10 + bobX * 0.28 - parryPunch * 0.35,
-			-sprintAlpha * 0.09
-				- crouchAlpha * 0.06
-				- slideAlpha * 0.14
-				+ bobY * 0.28
-				+ parryPunch * 0.12,
-			recoilOffset - parryPunch * 0.85
+			sprintAlpha * 0.14 - slideAlpha * 0.10 + bobX * 0.28,
+			-sprintAlpha * 0.09 - crouchAlpha * 0.06 - slideAlpha * 0.14 + bobY * 0.28,
+			recoilOffset
 		)
 		+ reloadPos
 	local vmCf = cf
