@@ -6,11 +6,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Classes = require(Shared:WaitForChild("Classes"))
 local Flesh = require(Shared:WaitForChild("Flesh"))
 local OrganMotion = require(Shared:WaitForChild("OrganMotion"))
 local Stages = require(Shared:WaitForChild("Stages"))
 local Tuning = require(Shared:WaitForChild("Tuning"))
+local LobbyBuilder = require(script.Parent:WaitForChild("LobbyBuilder"))
 
 export type CoverObstacle = {
 	pos: Vector3,
@@ -25,27 +25,18 @@ export type SpawnPoint = {
 }
 
 export type BuildCallbacks = {
-	onSelectClass: (player: Player, classId: string) -> (),
-	onSelectStage: (player: Player, stageId: string) -> (),
 	onOpenMenu: (player: Player, kind: "class" | "stage") -> (),
-	onDeploy: (player: Player) -> (),
-	onEnterLab: (player: Player) -> (),
-	onReturnHub: (player: Player) -> (),
-	isHubPhase: () -> boolean,
+	onReturnLobby: (player: Player) -> (),
 }
 
 export type BuiltWorld = {
-	organPart: BasePart,
+	spawnPos: Vector3,
+	organPart: BasePart, -- only in a match
 	obstacles: { CoverObstacle },
 	spawnPoints: { SpawnPoint },
 	wallHeight: number,
-	hubCenter: Vector3,
-	hubSpawnPos: Vector3,
-	arenaSpawnPos: Vector3,
 	labCenter: Vector3,
-	labSpawnPos: Vector3,
-	allyDummy: Model?,
-	stagePads: { [string]: BasePart },
+	beds: { LobbyBuilder.Bed }, -- only in the lobby
 }
 
 local ArenaBuilder = {}
@@ -54,8 +45,6 @@ function ArenaBuilder.getVariationIndex(waveIndex: number): number
 	return ((math.max(1, waveIndex) - 1) % 4) + 1
 end
 
-local HUB_CENTER = Vector3.new(0, 0, 420)
-local HUB_SPAWN_POS = Vector3.new(0, 4, 444)
 local LAB_CENTER = Vector3.new(460, 0, 420)
 local LAB_SPAWN_POS = Vector3.new(460, 4, 456)
 
@@ -318,42 +307,6 @@ local function addAmbientMotes(parent: Instance, center: Vector3, radius: number
 	em.Speed = NumberRange.new(1.2, 3.2)
 	em.SpreadAngle = Vector2.new(180, 35)
 	em.Parent = emitterPart
-end
-
-function ArenaBuilder.makeLabel(
-	parent: BasePart,
-	text: string,
-	offsetY: number,
-	width: number?,
-	maxDist: number?,
-	alwaysOnTop: boolean?
-): TextLabel
-	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(width or 170, 28)
-	gui.StudsOffset = Vector3.new(0, offsetY, 0)
-	gui.AlwaysOnTop = if alwaysOnTop ~= nil then alwaysOnTop else true
-	if maxDist then
-		gui.MaxDistance = maxDist
-	end
-	gui.Parent = parent
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 0.16
-	label.BackgroundColor3 = Color3.fromRGB(24, 15, 20)
-	label.TextColor3 = Color3.fromRGB(248, 240, 228)
-	label.TextScaled = true
-	label.Font = Enum.Font.FredokaOne
-	label.Text = text
-	label.Parent = gui
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = label
-	local st = Instance.new("UIStroke")
-	st.Color = Color3.fromRGB(118, 44, 58)
-	st.Thickness = 1.6
-	st.Parent = label
-	return label
 end
 
 local function addPadSurfaceText(pad: BasePart, text: string, maxDist: number)
@@ -998,888 +951,6 @@ local function placeOrganObjective(
 end
 
 -- Simple stylized R6-like medical researcher NPC with lab coat & ProximityPrompt.
-local function buildDoctorNpc(
-	parent: Instance,
-	name: string,
-	roleTitle: string,
-	pos: Vector3,
-	facePos: Vector3,
-	coatAccent: Color3,
-	promptAction: string,
-	onTrigger: (player: Player) -> ()
-): Model
-	local npc = Instance.new("Model")
-	npc.Name = name
-	local cf = CFrame.lookAt(pos, Vector3.new(facePos.X, pos.Y, facePos.Z))
-
-	local function part(n: string, sz: Vector3, off: CFrame, col: Color3, mat: Enum.Material?): Part
-		local p = Instance.new("Part")
-		p.Name = n
-		p.Size = sz
-		p.CFrame = cf * off
-		p.Anchored = true
-		p.CanCollide = true
-		p.Color = col
-		p.Material = mat or Enum.Material.SmoothPlastic
-		p.Parent = npc
-		return p
-	end
-
-	-- Lab coat torso, trousers, legs, arms, head, visor glasses, accent badge.
-	part(
-		"LeftLeg",
-		Vector3.new(0.95, 2.0, 0.95),
-		CFrame.new(-0.52, 1.0, 0),
-		Color3.fromRGB(58, 72, 86)
-	)
-	part(
-		"RightLeg",
-		Vector3.new(0.95, 2.0, 0.95),
-		CFrame.new(0.52, 1.0, 0),
-		Color3.fromRGB(58, 72, 86)
-	)
-	local torso = part(
-		"Torso",
-		Vector3.new(2.2, 2.4, 1.2),
-		CFrame.new(0, 3.2, 0),
-		Color3.fromRGB(244, 248, 252)
-	)
-	part(
-		"CoatSkirt",
-		Vector3.new(2.3, 1.1, 1.3),
-		CFrame.new(0, 1.9, 0),
-		Color3.fromRGB(240, 245, 250)
-	)
-	part(
-		"LeftArm",
-		Vector3.new(0.85, 2.1, 0.85),
-		CFrame.new(-1.55, 3.15, 0),
-		Color3.fromRGB(244, 248, 252)
-	)
-	part(
-		"RightArm",
-		Vector3.new(0.85, 2.1, 0.85),
-		CFrame.new(1.55, 3.15, 0),
-		Color3.fromRGB(244, 248, 252)
-	)
-	part(
-		"ScrubTie",
-		Vector3.new(0.5, 1.4, 0.15),
-		CFrame.new(0, 3.3, -0.62),
-		coatAccent,
-		Enum.Material.Neon
-	)
-	local head = part(
-		"Head",
-		Vector3.new(1.55, 1.55, 1.55),
-		CFrame.new(0, 5.2, 0),
-		Color3.fromRGB(224, 186, 158)
-	)
-	local hMesh = Instance.new("SpecialMesh")
-	hMesh.MeshType = Enum.MeshType.Head
-	hMesh.Scale = Vector3.new(1.1, 1.1, 1.1)
-	hMesh.Parent = head
-	part(
-		"Glasses",
-		Vector3.new(1.3, 0.34, 0.25),
-		CFrame.new(0, 5.28, -0.78),
-		Color3.fromRGB(64, 212, 232),
-		Enum.Material.Glass
-	)
-	part(
-		"HairCap",
-		Vector3.new(1.62, 0.55, 1.62),
-		CFrame.new(0, 5.75, 0.08),
-		Color3.fromRGB(62, 52, 48)
-	)
-
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = promptAction
-	prompt.ObjectText = roleTitle
-	prompt.MaxActivationDistance = 14
-	prompt.HoldDuration = 0
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = torso
-	prompt.Triggered:Connect(onTrigger)
-
-	npc.PrimaryPart = torso
-	npc.Parent = parent
-	return npc
-end
-
--- Build the clean sterile Hospital / Sci-Fi Research Lab Hub + Patient Bed + Walk-In Test Tube.
-local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks: BuildCallbacks)
-	local floor = Instance.new("Part")
-	floor.Name = "HubFloor"
-	floor.Size = Vector3.new(96, 2, 84)
-	floor.Position = HUB_CENTER + Vector3.new(0, -1, 0)
-	floor.Anchored = true
-	floor.Color = Color3.fromRGB(138, 152, 166)
-	floor.Material = Enum.Material.SmoothPlastic
-	floor.Parent = arena
-
-	-- Subtle teal floor aisle guide strip leading from spawn to the patient bed.
-	local guide = Instance.new("Part")
-	guide.Name = "HubAisle"
-	guide.Size = Vector3.new(8, 0.08, 44)
-	guide.Position = HUB_CENTER + Vector3.new(0, 0.04, 6)
-	guide.Anchored = true
-	guide.CanCollide = false
-	guide.Color = Color3.fromRGB(112, 206, 218)
-	guide.Material = Enum.Material.Neon
-	guide.Transparency = 0.62
-	guide.Parent = arena
-
-	-- Sterile laboratory walls with cyan glass observation strips.
-	local wallData = {
-		{ Vector3.new(0, 14, -41), Vector3.new(98, 28, 2) },
-		{ Vector3.new(0, 14, 41), Vector3.new(98, 28, 2) },
-		{ Vector3.new(-48, 14, 0), Vector3.new(2, 28, 84) },
-		{ Vector3.new(48, 14, 0), Vector3.new(2, 28, 84) },
-	}
-	for idx, wd in wallData do
-		local w = Instance.new("Part")
-		w.Name = `HubWall_{idx}`
-		w.Size = wd[2]
-		w.Position = HUB_CENTER + wd[1]
-		w.Anchored = true
-		w.Color = Color3.fromRGB(164, 178, 192)
-		w.Material = Enum.Material.SmoothPlastic
-		w.Parent = arena
-		-- Crisp teal accent band around lab perimeter.
-		local band = Instance.new("Part")
-		band.Size = Vector3.new(wd[2].X + 0.2, 1.2, wd[2].Z + 0.2)
-		band.Position = HUB_CENTER + Vector3.new(wd[1].X, 11, wd[1].Z)
-		band.Anchored = true
-		band.CanCollide = false
-		band.Color = Color3.fromRGB(68, 178, 198)
-		band.Material = Enum.Material.Neon
-		band.Transparency = 0.40
-		band.Parent = arena
-	end
-
-	-- Ceiling & soft clinical fluorescent light panels.
-	local ceil = Instance.new("Part")
-	ceil.Name = "HubCeiling"
-	ceil.Size = Vector3.new(98, 2, 84)
-	ceil.Position = HUB_CENTER + Vector3.new(0, 28, 0)
-	ceil.Anchored = true
-	ceil.Color = Color3.fromRGB(184, 198, 210)
-	ceil.Material = Enum.Material.SmoothPlastic
-	ceil.Parent = arena
-	for _, lx in { -22, 0, 22 } do
-		for _, lz in { -18, 14 } do
-			local panel = Instance.new("Part")
-			panel.Size = Vector3.new(12, 0.5, 4)
-			panel.Position = HUB_CENTER + Vector3.new(lx, 26.8, lz)
-			panel.Anchored = true
-			panel.CanCollide = false
-			panel.Color = Color3.fromRGB(222, 242, 250)
-			panel.Material = Enum.Material.Neon
-			panel.Transparency = 0
-			panel.Parent = arena
-			local pl = Instance.new("PointLight")
-			pl.Color = Color3.fromRGB(214, 234, 246)
-			pl.Brightness = 0.58
-			pl.Range = 54
-			pl.Parent = panel
-		end
-	end
-
-	local hubSpawn = Instance.new("SpawnLocation")
-	hubSpawn.Name = "HubSpawn"
-	hubSpawn.Size = Vector3.new(8, 0.4, 8)
-	hubSpawn.Position = HUB_CENTER + Vector3.new(0, 0.2, 26)
-	hubSpawn.Anchored = true
-	hubSpawn.Neutral = true
-	hubSpawn.Color = Color3.fromRGB(92, 198, 214)
-	hubSpawn.Material = Enum.Material.Neon
-	hubSpawn.Transparency = 0.55
-	hubSpawn.Parent = arena
-
-	-- HIGH-FIDELITY PATIENT #07 & HOSPITAL BED (Deploy trigger lives here!).
-	local bedPos = HUB_CENTER + Vector3.new(0, 0, -24)
-	local function bedPart(
-		n: string,
-		sz: Vector3,
-		off: Vector3,
-		col: Color3,
-		mat: Enum.Material?
-	): Part
-		local p = Instance.new("Part")
-		p.Name = n
-		p.Size = sz
-		p.Position = bedPos + off
-		p.Anchored = true
-		p.Color = col
-		p.Material = mat or Enum.Material.SmoothPlastic
-		p.Parent = arena
-		return p
-	end
-	-- Bed frame, recessed headboard/footboard, side rails, caster legs.
-	bedPart(
-		"BedFrame",
-		Vector3.new(8.2, 1.0, 15.4),
-		Vector3.new(0, 2.2, 0),
-		Color3.fromRGB(96, 114, 128),
-		Enum.Material.Metal
-	)
-	for _, cx in { -3.5, 3.5 } do
-		for _, cz in { -6.5, 6.5 } do
-			bedPart(
-				"BedLeg",
-				Vector3.new(0.45, 2.0, 0.45),
-				Vector3.new(cx, 1.1, cz),
-				Color3.fromRGB(132, 146, 158),
-				Enum.Material.Metal
-			)
-			local wheel = bedPart(
-				"BedWheel",
-				Vector3.new(0.65, 0.65, 0.65),
-				Vector3.new(cx, 0.32, cz),
-				Color3.fromRGB(36, 42, 48),
-				Enum.Material.Rubber
-			)
-			wheel.Shape = Enum.PartType.Ball
-		end
-	end
-	for _, sx in { -4.0, 4.0 } do
-		bedPart(
-			"BedRailTop",
-			Vector3.new(0.22, 0.25, 8.8),
-			Vector3.new(sx, 4.5, -1.6),
-			Color3.fromRGB(186, 198, 210),
-			Enum.Material.Metal
-		)
-		for _, sz in { -5.2, -1.6, 2.0 } do
-			bedPart(
-				"BedRailPost",
-				Vector3.new(0.2, 1.8, 0.2),
-				Vector3.new(sx, 3.6, sz),
-				Color3.fromRGB(168, 182, 196),
-				Enum.Material.Metal
-			)
-		end
-	end
-	bedPart(
-		"BedHeadboard",
-		Vector3.new(8.4, 5.4, 0.8),
-		Vector3.new(0, 3.8, -7.5),
-		Color3.fromRGB(148, 166, 180)
-	)
-	bedPart(
-		"BedHeadPanel",
-		Vector3.new(7.2, 3.2, 0.2),
-		Vector3.new(0, 4.2, -7.05),
-		Color3.fromRGB(108, 178, 194)
-	)
-	bedPart(
-		"BedFootboard",
-		Vector3.new(8.4, 3.4, 0.8),
-		Vector3.new(0, 2.8, 7.5),
-		Color3.fromRGB(148, 166, 180)
-	)
-	bedPart(
-		"BedMattress",
-		Vector3.new(7.5, 1.1, 14.0),
-		Vector3.new(0, 3.2, 0),
-		Color3.fromRGB(232, 238, 242)
-	)
-	bedPart(
-		"BedPillow",
-		Vector3.new(5.2, 0.95, 2.8),
-		Vector3.new(0, 4.05, -5.0),
-		Color3.fromRGB(248, 250, 252)
-	)
-	-- Articulated resting patient silhouette (gown, layered blanket, knees, arms, IV patch, O2 mask).
-	local pTorso = bedPart(
-		"PatientTorso",
-		Vector3.new(3.1, 1.35, 3.6),
-		Vector3.new(0, 4.15, -2.0),
-		Color3.fromRGB(178, 212, 224),
-		Enum.Material.Fabric
-	)
-	bedPart(
-		"PatientBlanketFold",
-		Vector3.new(6.9, 1.5, 1.2),
-		Vector3.new(0, 4.22, -0.8),
-		Color3.fromRGB(224, 236, 242),
-		Enum.Material.Fabric
-	)
-	bedPart(
-		"PatientBlanket",
-		Vector3.new(6.9, 1.65, 7.6),
-		Vector3.new(0, 4.15, 2.8),
-		Color3.fromRGB(58, 144, 162),
-		Enum.Material.Fabric
-	)
-	local pKnees = bedPart(
-		"PatientKneeMound",
-		Vector3.new(5.2, 1.2, 2.6),
-		Vector3.new(0, 4.65, 2.4),
-		Color3.fromRGB(52, 134, 152),
-		Enum.Material.Fabric
-	)
-	pKnees.Shape = Enum.PartType.Ball
-	for _, ax in { -2.1, 2.1 } do
-		bedPart(
-			"PatientArm",
-			Vector3.new(0.85, 0.85, 3.6),
-			Vector3.new(ax, 4.2, -1.6),
-			Color3.fromRGB(218, 182, 154)
-		)
-	end
-	bedPart(
-		"PatientIvPatch",
-		Vector3.new(0.95, 0.25, 0.8),
-		Vector3.new(-2.1, 4.66, -0.4),
-		Color3.fromRGB(246, 248, 250)
-	)
-	local pHead = bedPart(
-		"PatientHead",
-		Vector3.new(2.05, 2.05, 2.05),
-		Vector3.new(0, 4.82, -4.8),
-		Color3.fromRGB(218, 182, 154)
-	)
-	pHead.Shape = Enum.PartType.Ball
-	local pHair = bedPart(
-		"PatientHair",
-		Vector3.new(2.15, 1.1, 2.05),
-		Vector3.new(0, 5.18, -5.05),
-		Color3.fromRGB(56, 46, 42)
-	)
-	pHair.Shape = Enum.PartType.Ball
-	local o2Mask = bedPart(
-		"OxygenMask",
-		Vector3.new(0.95, 0.65, 0.68),
-		Vector3.new(0, 4.72, -3.86),
-		Color3.fromRGB(190, 236, 248),
-		Enum.Material.Glass
-	)
-	o2Mask.Transparency = 0.35
-	o2Mask.Shape = Enum.PartType.Ball
-
-	-- Rolling IV drip stand, glowing saline bag, and tubing down to patient's left arm.
-	bedPart(
-		"IvBase",
-		Vector3.new(2.6, 0.25, 2.6),
-		Vector3.new(-6.0, 0.12, -3.6),
-		Color3.fromRGB(152, 166, 178),
-		Enum.Material.Metal
-	)
-	bedPart(
-		"IvPole",
-		Vector3.new(0.3, 10.5, 0.3),
-		Vector3.new(-6.0, 5.25, -3.6),
-		Color3.fromRGB(198, 208, 216),
-		Enum.Material.Metal
-	)
-	bedPart(
-		"IvCrossbar",
-		Vector3.new(1.8, 0.2, 0.2),
-		Vector3.new(-5.4, 10.2, -3.6),
-		Color3.fromRGB(198, 208, 216),
-		Enum.Material.Metal
-	)
-	bedPart(
-		"IvBag",
-		Vector3.new(1.1, 1.9, 0.52),
-		Vector3.new(-5.0, 9.1, -3.6),
-		Color3.fromRGB(128, 236, 248),
-		Enum.Material.Neon
-	).Transparency =
-		0.22
-	bedPart(
-		"IvTubeTop",
-		Vector3.new(0.12, 4.4, 0.12),
-		Vector3.new(-4.8, 6.2, -3.4),
-		Color3.fromRGB(200, 238, 248),
-		Enum.Material.Glass
-	)
-	local ivLine = bedPart(
-		"IvTubeArm",
-		Vector3.new(0.12, 0.12, 3.8),
-		Vector3.new(-3.45, 4.48, -1.9),
-		Color3.fromRGB(200, 238, 248),
-		Enum.Material.Glass
-	)
-	ivLine.CFrame = CFrame.lookAt(
-		bedPos + Vector3.new(-3.45, 4.48, -1.9),
-		bedPos + Vector3.new(-2.1, 4.62, -0.4)
-	)
-
-	-- Bedside ECG heart-rate monitor + chest lead cable.
-	local mon = bedPart(
-		"VitalsMonitor",
-		Vector3.new(4.6, 3.4, 1.2),
-		Vector3.new(7.4, 6.4, -4.6),
-		Color3.fromRGB(32, 42, 52),
-		Enum.Material.Metal
-	)
-	bedPart(
-		"MonitorStand",
-		Vector3.new(0.45, 5.0, 0.45),
-		Vector3.new(7.4, 2.5, -4.6),
-		Color3.fromRGB(178, 188, 198),
-		Enum.Material.Metal
-	)
-	bedPart(
-		"MonitorBase",
-		Vector3.new(2.8, 0.3, 2.8),
-		Vector3.new(7.4, 0.15, -4.6),
-		Color3.fromRGB(132, 146, 158),
-		Enum.Material.Metal
-	)
-	local ecgLead = bedPart(
-		"EcgCable",
-		Vector3.new(0.1, 0.1, 7.6),
-		Vector3.new(3.7, 4.6, -3.3),
-		Color3.fromRGB(82, 224, 152)
-	)
-	ecgLead.CFrame =
-		CFrame.lookAt(bedPos + Vector3.new(3.7, 4.6, -3.3), bedPos + Vector3.new(0.4, 4.5, -2.0))
-	local sg = Instance.new("SurfaceGui")
-	sg.Face = Enum.NormalId.Back
-	sg.Parent = mon
-	local vitals = Instance.new("TextLabel")
-	vitals.Size = UDim2.fromScale(1, 1)
-	vitals.BackgroundColor3 = Color3.fromRGB(12, 24, 28)
-	vitals.TextColor3 = Color3.fromRGB(92, 238, 162)
-	vitals.Font = Enum.Font.FredokaOne
-	vitals.TextScaled = true
-	vitals.Text = `PATIENT #07\nORGAN: {stage.shortLabel}\nHR 118  --/\\/\\--/\\/\\--`
-	vitals.Parent = sg
-
-	-- Deploy ProximityPrompt directly on Patient #07!
-	local deployPrompt = Instance.new("ProximityPrompt")
-	deployPrompt.ActionText = "Enter Patient"
-	deployPrompt.ObjectText = `Patient #07 · {stage.shortLabel}`
-	deployPrompt.MaxActivationDistance = 16
-	deployPrompt.HoldDuration = 0
-	deployPrompt.RequiresLineOfSight = false
-	deployPrompt.Parent = pTorso
-	deployPrompt.Triggered:Connect(function(plr)
-		callbacks.onDeploy(plr)
-	end)
-
-	-- ENEMY SPECIMEN GLASS TEST TUBES (6 real pathogen models floating inside backlit fluid!).
-	local specimens = {
-		{
-			asset = "EColiModel",
-			name = "E. COLI",
-			tint = Color3.fromRGB(186, 132, 238),
-			x = -36,
-			z = -34,
-		},
-		{
-			asset = "StaphModel",
-			name = "STAPH",
-			tint = Color3.fromRGB(246, 206, 98),
-			x = -24,
-			z = -34,
-		},
-		{
-			asset = "StrepModel",
-			name = "STREP",
-			tint = Color3.fromRGB(112, 198, 246),
-			x = -12,
-			z = -34,
-		},
-		{
-			asset = "TuberculosisModel",
-			name = "TB",
-			tint = Color3.fromRGB(172, 224, 188),
-			x = 12,
-			z = -34,
-		},
-		{
-			asset = "SalmonellaModel",
-			name = "SALMONELLA",
-			tint = Color3.fromRGB(238, 146, 108),
-			x = 24,
-			z = -34,
-		},
-		{
-			asset = "KlebsiellaModel",
-			name = "KLEBSIELLA",
-			tint = Color3.fromRGB(168, 228, 118),
-			x = 36,
-			z = -34,
-		},
-	}
-	local hubAssets = ReplicatedStorage:FindFirstChild("Assets")
-	for _, spec in specimens do
-		local sp = HUB_CENTER + Vector3.new(spec.x, 0, spec.z)
-		makeCylinder(
-			arena,
-			`SpecBase_{spec.name}`,
-			1.8,
-			5.4,
-			CFrame.new(sp + Vector3.new(0, 0.9, 0)),
-			Color3.fromRGB(112, 128, 142),
-			"__none__",
-			Enum.Material.Metal,
-			true
-		)
-		local glass = makeCylinder(
-			arena,
-			`SpecTube_{spec.name}`,
-			11.5,
-			4.6,
-			CFrame.new(sp + Vector3.new(0, 7.5, 0)),
-			spec.tint,
-			"__none__",
-			Enum.Material.Glass,
-			false
-		)
-		glass.Transparency = 0.68
-		glass.CanQuery = false
-		local fluid = makeCylinder(
-			arena,
-			`SpecFluid_{spec.name}`,
-			9.4,
-			4.0,
-			CFrame.new(sp + Vector3.new(0, 6.6, 0)),
-			spec.tint,
-			"__none__",
-			Enum.Material.Neon,
-			false
-		)
-		fluid.Transparency = 0.80
-		fluid.CanQuery = false
-		makeCylinder(
-			arena,
-			`SpecCap_{spec.name}`,
-			1.2,
-			5.2,
-			CFrame.new(sp + Vector3.new(0, 13.7, 0)),
-			Color3.fromRGB(98, 114, 128),
-			"__none__",
-			Enum.Material.Metal,
-			false
-		).CanQuery =
-			false
-		local tpl = hubAssets and hubAssets:FindFirstChild(spec.asset)
-		if tpl and tpl:IsA("Model") then
-			local clone = tpl:Clone()
-			clone.Name = `Specimen_{spec.name}`
-			clone:ScaleTo(clone:GetScale() * 1.15)
-			clone:PivotTo(
-				CFrame.new(sp + Vector3.new(0, 6.8, 0)) * CFrame.Angles(0, math.rad(15), 0)
-			)
-			for _, d in clone:GetDescendants() do
-				if d:IsA("BasePart") then
-					d.Anchored = true
-					d.CanCollide = false
-					d.CanQuery = false
-				end
-			end
-			clone:SetAttribute("BioPulse", "sway")
-			clone:SetAttribute("BioPhase", spec.x * 0.1)
-			clone.Parent = arena
-		end
-		local plaque = Instance.new("Part")
-		plaque.Name = `SpecPlaque_{spec.name}`
-		plaque.Size = Vector3.new(4.2, 1.1, 0.25)
-		plaque.Position = sp + Vector3.new(0, 1.1, 2.75)
-		plaque.Anchored = true
-		plaque.CanCollide = false
-		plaque.Color = Color3.fromRGB(32, 44, 54)
-		plaque.Material = Enum.Material.Metal
-		plaque.Parent = arena
-		addSurfacePlaque(
-			plaque,
-			Enum.NormalId.Back,
-			spec.name,
-			Color3.fromRGB(20, 30, 38),
-			spec.tint
-		)
-	end
-
-	-- Lively Hospital Lab Props: side bench w/ microscope, rolling medical cart, bio-cabinet, potted plant, chairs.
-	local function labProp(
-		n: string,
-		sz: Vector3,
-		off: Vector3,
-		col: Color3,
-		mat: Enum.Material?
-	): Part
-		local p = Instance.new("Part")
-		p.Name = n
-		p.Size = sz
-		p.Position = HUB_CENTER + off
-		p.Anchored = true
-		p.Color = col
-		p.Material = mat or Enum.Material.SmoothPlastic
-		p.Parent = arena
-		return p
-	end
-	-- East wall bench + microscope + glowing vial rack.
-	labProp(
-		"LabBench",
-		Vector3.new(4.8, 3.4, 18),
-		Vector3.new(43, 1.7, -8),
-		Color3.fromRGB(168, 186, 198)
-	)
-	labProp(
-		"LabBenchTop",
-		Vector3.new(5.2, 0.35, 18.4),
-		Vector3.new(43, 3.55, -8),
-		Color3.fromRGB(224, 234, 240)
-	)
-	labProp(
-		"MicroscopeBase",
-		Vector3.new(1.6, 0.35, 2.0),
-		Vector3.new(43, 3.9, -12),
-		Color3.fromRGB(64, 78, 92),
-		Enum.Material.Metal
-	)
-	labProp(
-		"MicroscopeArm",
-		Vector3.new(0.45, 2.4, 0.45),
-		Vector3.new(43.5, 5.1, -12.6),
-		Color3.fromRGB(218, 226, 232),
-		Enum.Material.Metal
-	)
-	labProp(
-		"MicroscopeTube",
-		Vector3.new(0.4, 1.6, 0.4),
-		Vector3.new(42.8, 5.8, -11.9),
-		Color3.fromRGB(48, 58, 68),
-		Enum.Material.Metal
-	)
-	for v = -2, 2 do
-		labProp(
-			`BenchVial_{v}`,
-			Vector3.new(0.45, 1.2, 0.45),
-			Vector3.new(42.8, 4.3, -4 + v * 0.9),
-			Color3.fromRGB(92, 212, 232),
-			Enum.Material.Neon
-		).Transparency =
-			0.25
-	end
-	-- Rolling medical cart near patient bed.
-	labProp(
-		"MedCartTop",
-		Vector3.new(3.2, 0.25, 4.4),
-		Vector3.new(12, 3.4, -18),
-		Color3.fromRGB(204, 216, 226),
-		Enum.Material.Metal
-	)
-	labProp(
-		"MedCartBot",
-		Vector3.new(3.2, 0.25, 4.4),
-		Vector3.new(12, 1.3, -18),
-		Color3.fromRGB(168, 182, 194),
-		Enum.Material.Metal
-	)
-	labProp(
-		"MedCartBox",
-		Vector3.new(1.6, 0.9, 1.6),
-		Vector3.new(12, 3.95, -17.2),
-		Color3.fromRGB(238, 118, 134)
-	)
-	-- Bio-containment storage cabinet on west wall.
-	labProp(
-		"BioCabinet",
-		Vector3.new(4.0, 11.0, 14.0),
-		Vector3.new(-44, 5.5, -14),
-		Color3.fromRGB(118, 142, 158),
-		Enum.Material.Metal
-	)
-	labProp(
-		"BioCabinetDoor",
-		Vector3.new(0.25, 9.2, 11.8),
-		Vector3.new(-41.9, 5.5, -14),
-		Color3.fromRGB(162, 218, 228),
-		Enum.Material.Glass
-	).Transparency =
-		0.42
-	-- Wall diagnostic screen echoing target organ.
-	local wallMon = labProp(
-		"WallDiagScreen",
-		Vector3.new(1.0, 6.0, 11.0),
-		Vector3.new(46.5, 11.5, 10),
-		Color3.fromRGB(26, 36, 46),
-		Enum.Material.Metal
-	)
-	local wsg = Instance.new("SurfaceGui")
-	wsg.Face = Enum.NormalId.Left
-	wsg.Parent = wallMon
-	local wlbl = Instance.new("TextLabel")
-	wlbl.Size = UDim2.fromScale(1, 1)
-	wlbl.BackgroundColor3 = Color3.fromRGB(14, 26, 34)
-	wlbl.TextColor3 = Color3.fromRGB(128, 232, 246)
-	wlbl.Font = Enum.Font.FredokaOne
-	wlbl.TextScaled = true
-	wlbl.Text = `DIAGNOSTICS\n{stage.organName}\nCONTAINMENT READY`
-	wlbl.Parent = wsg
-	-- Waiting chairs & potted biotech fern for warmth.
-	for _, cz in { 18, 26 } do
-		labProp(
-			`ChairSeat_{cz}`,
-			Vector3.new(2.8, 0.45, 2.8),
-			Vector3.new(38, 1.8, cz),
-			Color3.fromRGB(68, 136, 156)
-		)
-		labProp(
-			`ChairBack_{cz}`,
-			Vector3.new(0.45, 2.6, 2.8),
-			Vector3.new(39.2, 3.1, cz),
-			Color3.fromRGB(58, 118, 136)
-		)
-		labProp(
-			`ChairLeg_{cz}`,
-			Vector3.new(0.4, 1.6, 0.4),
-			Vector3.new(38, 0.8, cz),
-			Color3.fromRGB(124, 138, 152),
-			Enum.Material.Metal
-		)
-	end
-	makeCylinder(
-		arena,
-		"PlanterPot",
-		2.8,
-		3.8,
-		CFrame.new(HUB_CENTER + Vector3.new(36, 1.4, 32)),
-		Color3.fromRGB(218, 224, 230),
-		"__none__",
-		Enum.Material.SmoothPlastic,
-		true
-	)
-	local foliage = labProp(
-		"PlanterFern",
-		Vector3.new(4.4, 4.2, 4.4),
-		Vector3.new(36, 4.2, 32),
-		Color3.fromRGB(78, 168, 112),
-		Enum.Material.Grass
-	)
-	foliage.Shape = Enum.PartType.Ball
-
-	-- Class Selection NPC (left) & Level/Organ Selection NPC (right).
-	buildDoctorNpc(
-		arena,
-		"NpcClassSelect",
-		"DR. RYAN · IMMUNOLOGY",
-		HUB_CENTER + Vector3.new(-20, 0, -2),
-		HUB_SPAWN_POS,
-		Color3.fromRGB(82, 206, 238),
-		"Select Class",
-		function(plr)
-			callbacks.onOpenMenu(plr, "class")
-		end
-	)
-	local classDesk = Instance.new("Part")
-	classDesk.Size = Vector3.new(5.5, 3.4, 2.8)
-	classDesk.Position = HUB_CENTER + Vector3.new(-20, 1.7, 2.5)
-	classDesk.Anchored = true
-	classDesk.Color = Color3.fromRGB(114, 148, 168)
-	classDesk.Parent = arena
-	addSurfacePlaque(classDesk, Enum.NormalId.Back, "DR. RYAN\nIMMUNOLOGY")
-
-	buildDoctorNpc(
-		arena,
-		"NpcStageSelect",
-		"DR. BERNSTEIN · DIAGNOSTICS",
-		HUB_CENTER + Vector3.new(20, 0, -2),
-		HUB_SPAWN_POS,
-		Color3.fromRGB(238, 118, 134),
-		"Diagnostic Scan",
-		function(plr)
-			callbacks.onOpenMenu(plr, "stage")
-		end
-	)
-	local stageDesk = Instance.new("Part")
-	stageDesk.Size = Vector3.new(5.5, 3.4, 2.8)
-	stageDesk.Position = HUB_CENTER + Vector3.new(20, 1.7, 2.5)
-	stageDesk.Anchored = true
-	stageDesk.Color = Color3.fromRGB(114, 148, 168)
-	stageDesk.Parent = arena
-	addSurfacePlaque(stageDesk, Enum.NormalId.Back, "DR. BERNSTEIN\nDIAGNOSTICS")
-
-	-- GIANT WALK-IN GLASS TEST TUBE PORTAL leading to the Testing Lab!
-	local tubePos = HUB_CENTER + Vector3.new(-32, 0, 20)
-	local tubeBase = makeCylinder(
-		arena,
-		"TestTubeBase",
-		1.4,
-		14,
-		CFrame.new(tubePos + Vector3.new(0, 0.7, 0)),
-		Color3.fromRGB(168, 182, 196),
-		"__none__",
-		Enum.Material.Metal,
-		true
-	)
-	local tubeGlass = makeCylinder(
-		arena,
-		"TestTubeWall",
-		20,
-		12.6,
-		CFrame.new(tubePos + Vector3.new(0, 10.6, 0)),
-		Color3.fromRGB(142, 232, 246),
-		"__none__",
-		Enum.Material.Glass,
-		false
-	)
-	tubeGlass.Transparency = 0.62
-	tubeGlass.CanQuery = false
-	local tubeCap = makeCylinder(
-		arena,
-		"TestTubeCap",
-		1.8,
-		14.2,
-		CFrame.new(tubePos + Vector3.new(0, 21.2, 0)),
-		Color3.fromRGB(142, 160, 176),
-		"__none__",
-		Enum.Material.Metal,
-		false
-	)
-	tubeCap.CanQuery = false
-	local tubeEm = Instance.new("ParticleEmitter")
-	tubeEm.Color = ColorSequence.new(Color3.fromRGB(132, 242, 255), Color3.fromRGB(255, 255, 255))
-	tubeEm.Size = NumberSequence.new(0.45, 0)
-	tubeEm.Transparency = NumberSequence.new(0.2, 1)
-	tubeEm.Rate = 20
-	tubeEm.Speed = NumberRange.new(3, 7)
-	tubeEm.Lifetime = NumberRange.new(2, 3.5)
-	tubeEm.Parent = tubeBase
-	local labSign = Instance.new("Part")
-	labSign.Name = "TestTubeSign"
-	labSign.Size = Vector3.new(7.4, 1.9, 0.35)
-	labSign.CFrame = CFrame.new(tubePos + Vector3.new(4.2, 2.2, 5.2))
-		* CFrame.Angles(0, math.rad(35), 0)
-	labSign.Anchored = true
-	labSign.CanCollide = false
-	labSign.Color = Color3.fromRGB(36, 48, 58)
-	labSign.Material = Enum.Material.Metal
-	labSign.Parent = arena
-	addSurfacePlaque(
-		labSign,
-		Enum.NormalId.Back,
-		"TESTING LAB",
-		Color3.fromRGB(16, 30, 38),
-		Color3.fromRGB(132, 242, 255)
-	)
-	local trigger = Instance.new("Part")
-	trigger.Name = "TestTubeTrigger"
-	trigger.Size = Vector3.new(9.5, 10, 9.5)
-	trigger.Position = tubePos + Vector3.new(0, 5.2, 0)
-	trigger.Anchored = true
-	trigger.CanCollide = false
-	trigger.CanQuery = false
-	trigger.Transparency = 1
-	trigger.Parent = arena
-	trigger.Touched:Connect(function(hit)
-		if not callbacks.isHubPhase() then
-			return
-		end
-		local plr = Players:GetPlayerFromCharacter(hit.Parent)
-		if plr then
-			callbacks.onEnterLab(plr)
-		end
-	end)
-end
-
 -- Build the Testing Lab as a giant illuminated walk-in glass test tube chamber.
 local function buildTestTubeLab(arena: Folder, callbacks: BuildCallbacks)
 	makeCylinder(
@@ -1977,19 +1048,49 @@ local function buildTestTubeLab(arena: Folder, callbacks: BuildCallbacks)
 		true
 	)
 	exitBase.Transparency = 0.25
-	addPadSurfaceText(exitBase, "HUB", 90)
+	addPadSurfaceText(exitBase, "LOBBY", 90)
 	exitBase.Touched:Connect(function(hit)
 		local plr = Players:GetPlayerFromCharacter(hit.Parent)
 		if plr then
-			callbacks.onReturnHub(plr)
+			callbacks.onReturnLobby(plr)
 		end
 	end)
+
+	local allyModel = Instance.new("Model")
+	allyModel.Name = "AllyDummy"
+	allyModel:SetAttribute("IsAllyDummy", true)
+	local allyRoot = makeBlob(
+		allyModel,
+		"HumanoidRootPart",
+		Vector3.new(4.2, 4.2, 4.2),
+		CFrame.new(LAB_CENTER + Vector3.new(-24, 2.2, 2)),
+		Color3.fromRGB(92, 222, 134),
+		"__none__",
+		Enum.Material.SmoothPlastic,
+		true
+	)
+	local allyHum = Instance.new("Humanoid")
+	allyHum.MaxHealth = 100
+	allyHum.Health = 50
+	allyHum.Parent = allyModel
+	allyModel.PrimaryPart = allyRoot
+	allyModel.Parent = arena
+	addSurfacePlaque(
+		allyRoot,
+		Enum.NormalId.Back,
+		"ALLY",
+		Color3.fromRGB(28, 72, 48),
+		Color3.fromRGB(220, 255, 232)
+	)
 end
 
-function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): BuiltWorld
+function ArenaBuilder.buildWorld(
+	kind: string,
+	stageId: string,
+	callbacks: BuildCallbacks
+): BuiltWorld
 	local obstacles: { CoverObstacle } = {}
 	local spawnPoints: { SpawnPoint } = {}
-	local stagePads: { [string]: BasePart } = {}
 	local wallHeight = 122
 
 	local old = Workspace:FindFirstChild("ImmuneArena")
@@ -2010,6 +1111,24 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 	local arena = Instance.new("Folder")
 	arena.Name = "ImmuneArena"
 	arena.Parent = Workspace
+
+	if kind ~= "match" then
+		local beds: { LobbyBuilder.Bed } = {}
+		if kind == "lobby" then
+			beds = LobbyBuilder.build(arena, callbacks.onOpenMenu)
+		else
+			buildTestTubeLab(arena, callbacks)
+		end
+		return {
+			spawnPos = if kind == "lobby" then LobbyBuilder.SPAWN_POS else LAB_SPAWN_POS,
+			organPart = nil :: any,
+			obstacles = obstacles,
+			spawnPoints = spawnPoints,
+			wallHeight = wallHeight,
+			labCenter = LAB_CENTER,
+			beds = beds,
+		}
+	end
 
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local stage = Stages.getById(stageId)
@@ -2104,48 +1223,14 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 		)
 	end
 
-	buildHospitalHub(arena, stage, callbacks)
-	buildTestTubeLab(arena, callbacks)
-
-	local allyModel = Instance.new("Model")
-	allyModel.Name = "AllyDummy"
-	allyModel:SetAttribute("IsAllyDummy", true)
-	local allyRoot = makeBlob(
-		allyModel,
-		"HumanoidRootPart",
-		Vector3.new(4.2, 4.2, 4.2),
-		CFrame.new(LAB_CENTER + Vector3.new(-24, 2.2, 2)),
-		Color3.fromRGB(92, 222, 134),
-		"__none__",
-		Enum.Material.SmoothPlastic,
-		true
-	)
-	local allyHum = Instance.new("Humanoid")
-	allyHum.MaxHealth = 100
-	allyHum.Health = 50
-	allyHum.Parent = allyModel
-	allyModel.PrimaryPart = allyRoot
-	allyModel.Parent = arena
-	addSurfacePlaque(
-		allyRoot,
-		Enum.NormalId.Back,
-		"ALLY",
-		Color3.fromRGB(28, 72, 48),
-		Color3.fromRGB(220, 255, 232)
-	)
-
 	return {
+		spawnPos = Vector3.new(0, ArenaBuilder.getFloorY(stageId, 0, 28) + 6, 28),
 		organPart = organPart,
 		obstacles = obstacles,
 		spawnPoints = spawnPoints,
 		wallHeight = wallHeight,
-		hubCenter = HUB_CENTER,
-		hubSpawnPos = HUB_SPAWN_POS,
-		arenaSpawnPos = Vector3.new(0, ArenaBuilder.getFloorY(stageId, 0, 28) + 6, 28),
 		labCenter = LAB_CENTER,
-		labSpawnPos = LAB_SPAWN_POS,
-		allyDummy = allyModel,
-		stagePads = stagePads,
+		beds = {},
 	}
 end
 

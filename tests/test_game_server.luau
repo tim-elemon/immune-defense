@@ -3,9 +3,11 @@ local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
 local Adaptations = require("../src/shared/Adaptations")
+local Boarding = require("../src/shared/Boarding")
 local Classes = require("../src/shared/Classes")
 local CombatMath = require("../src/shared/CombatMath")
 local Stages = require("../src/shared/Stages")
+local Tuning = require("../src/shared/Tuning")
 local WaveState = require("../src/shared/WaveState")
 
 local Vector3, CFrame = roblox.Vector3, roblox.CFrame
@@ -124,6 +126,7 @@ function Inst:TakeDamage(amount)
 	self.Health = math.max(0, self.Health - amount)
 end
 function Inst.Emit() end
+function Inst.SetTeleportData() end
 
 -- The client's time() never matches the server's in a live game, so keep the two clocks far apart.
 local SERVER_EPOCH = 1e9
@@ -132,191 +135,252 @@ local spawnPos = Vector3.new(300, 0, 300)
 local rayTarget = nil
 local offerIds = {}
 
-local workspace = newInst("Workspace")
-function Inst.GetServerTimeNow()
-	return SERVER_EPOCH + clock
-end
-function Inst.Raycast()
-	return if rayTarget then { Instance = rayTarget, Position = rayTarget.Position } else nil
-end
+local workspace, heartbeat, fired, remotes, players, callbacks, beds, teleports
+local squad, player, char, hum
+local trips, tripsFail = {}, false
 
-local heartbeat = newSignal()
-local fired = {}
-local remotes = setmetatable({}, {
-	__index = function(self, name)
-		local ev = { OnServerEvent = newSignal() }
-		function ev:FireClient(_, ...)
-			fired[name] = { ... }
-		end
-		function ev:FireAllClients(...)
-			fired[name] = { ... }
-		end
-		rawset(self, name, ev)
-		return ev
-	end,
-})
-
-local player = newInst("Player")
-player.UserId = 1
-player.Presence = "PlayerPresence.Connected"
-local char = newInst("Model")
-for _, partName in { "Head", "HumanoidRootPart" } do
-	newInst("Part", partName).Parent = char
-end
-local hum = newInst("Humanoid")
-hum.Health, hum.MaxHealth = 100, 100
-hum.Parent = char
-char.Parent = workspace
-player.Character = char
-
-local players = newInst("Players")
-player._p.Parent = players
-players.PlayerAdded, players.PlayerRemoving = newSignal(), newSignal()
-function Inst.GetPlayers()
-	return { player }
-end
-function Inst.GetPlayerFromCharacter()
-	return nil
+local function makePlayer(id, joinData)
+	local plr = newInst("Player", `Player{id}`)
+	plr.UserId = id
+	plr.Presence = "PlayerPresence.Connected"
+	local body = newInst("Model")
+	for _, partName in { "Head", "HumanoidRootPart" } do
+		newInst("Part", partName).Parent = body
+	end
+	local humanoid = newInst("Humanoid")
+	humanoid.Health, humanoid.MaxHealth = 100, 100
+	humanoid.Parent = body
+	body.Parent = workspace
+	plr.Character = body
+	plr._p.Parent = players
+	function plr._p.GetJoinData()
+		return { TeleportData = joinData }
+	end
+	return plr
 end
 
-local organ = newInst("Part", "OrganCore")
-organ.Position = Vector3.new(-500, 0, -500)
-local callbacks
-local arenaBuilder = {
-	buildWorld = function(_, cb)
-		callbacks = cb
-		return {
-			organPart = organ,
-			obstacles = {},
-			spawnPoints = {},
-			wallHeight = 120,
-			hubSpawnPos = Vector3.zero,
-			arenaSpawnPos = Vector3.zero,
-			labCenter = Vector3.zero,
-			labSpawnPos = Vector3.new(0, 0, 40),
-		}
-	end,
-	sampleSpawn = function()
-		return spawnPos
-	end,
-	getFloorY = function()
-		return 0
-	end,
-	getVariationIndex = function()
-		return 1
-	end,
-}
+-- Starts a server the way Roblox would: joinData is what the squad's teleport carried, nil for the lobby.
+local function boot(joinData, count, forged)
+	count = count or 1
+	workspace = newInst("Workspace")
+	function Inst.GetServerTimeNow()
+		return SERVER_EPOCH + clock
+	end
+	function Inst.Raycast()
+		return if rayTarget then { Instance = rayTarget, Position = rayTarget.Position } else nil
+	end
 
-local modules = {
-	Adaptations = setmetatable({
-		pickThree = function()
-			local picks = {}
-			for _, id in offerIds do
-				table.insert(picks, Adaptations.getById(id))
+	heartbeat = newSignal()
+	fired = {}
+	remotes = setmetatable({}, {
+		__index = function(self, name)
+			local ev = { OnServerEvent = newSignal() }
+			function ev:FireClient(_, ...)
+				fired[name] = { ... }
 			end
-			return picks
+			function ev:FireAllClients(...)
+				fired[name] = { ... }
+			end
+			rawset(self, name, ev)
+			return ev
 		end,
-	}, { __index = Adaptations }),
-	Classes = Classes,
-	CombatMath = CombatMath,
-	Flesh = {
-		floorOffset = function()
+	})
+
+	players = newInst("Players")
+	players.PlayerAdded, players.PlayerRemoving = newSignal(), newSignal()
+	squad = {}
+	for i = 1, count do
+		squad[i] = makePlayer(i, joinData)
+	end
+	player, char, hum = squad[1], squad[1].Character, squad[1].Character:FindFirstChild("Humanoid")
+	function Inst.GetPlayers()
+		return squad
+	end
+	function Inst.GetPlayerFromCharacter()
+		return nil
+	end
+
+	local organ = newInst("Part", "OrganCore")
+	organ.Position = Vector3.new(-500, 0, -500)
+	local arenaBuilder = {
+		buildWorld = function(kind, _, cb)
+			callbacks = cb
+			beds = if kind == "lobby"
+				then {
+					{
+						kind = "match",
+						stageId = "liver",
+						pos = Vector3.zero,
+						radius = 6,
+						wait = 15,
+						sign = newInst("TextLabel"),
+					},
+				}
+				else {}
+			return {
+				organPart = organ,
+				obstacles = {},
+				spawnPoints = {},
+				wallHeight = 120,
+				spawnPos = if kind == "lab" then Vector3.new(0, 0, 40) else Vector3.zero,
+				labCenter = Vector3.zero,
+				beds = beds,
+			}
+		end,
+		sampleSpawn = function()
+			return spawnPos
+		end,
+		getFloorY = function()
 			return 0
 		end,
-		pose = function() end,
-		setLayout = function() end,
-	},
-	Stages = Stages,
-	WaveState = WaveState,
-	ArenaBuilder = arenaBuilder,
-	Remotes = {
-		ensureAll = function()
-			return remotes
+		getVariationIndex = function()
+			return 1
 		end,
-	},
-}
-local moduleFolder = {
-	WaitForChild = function(_, name)
-		return name
-	end,
-}
-local services = {
-	Players = players,
-	Workspace = workspace,
-	RunService = { Heartbeat = heartbeat },
-	ReplicatedStorage = {
-		WaitForChild = function()
-			return moduleFolder
-		end,
-		FindFirstChild = function()
-			return nil
-		end,
-	},
-}
-local env = {
-	game = {
-		GetService = function(_, name)
-			return services[name]
-		end,
-	},
-	script = { Parent = moduleFolder },
-	require = function(name)
-		return modules[name]
-	end,
-	time = function()
-		return clock
-	end,
-	-- Fixed rolls stack every lab dummy on one spot, inside each other's blast radius.
-	math = setmetatable({
-		random = function(low)
-			return low or 0.5
-		end,
-	}, { __index = math }),
-	task = {
-		spawn = function(fn, ...)
-			fn(...)
-		end,
-		defer = function(fn, ...)
-			fn(...)
-		end,
-		delay = function() end,
-	},
-	Instance = { new = newInst },
-	RaycastParams = {
-		new = function()
-			return {}
-		end,
-	},
-	Enum = setmetatable({}, {
-		__index = function(_, enumName)
-			return setmetatable({}, {
-				__index = function(_, item)
-					return `{enumName}.{item}`
-				end,
-			})
-		end,
-	}),
-}
-for _, name in
-	{
-		"Vector2",
-		"Vector3",
-		"CFrame",
-		"Color3",
-		"ColorSequence",
-		"NumberSequence",
-		"NumberSequenceKeypoint",
-		"NumberRange",
-		"UDim",
-		"UDim2",
 	}
-do
-	env[name] = roblox[name]
+
+	local modules = {
+		Adaptations = setmetatable({
+			pickThree = function()
+				local picks = {}
+				for _, id in offerIds do
+					table.insert(picks, Adaptations.getById(id))
+				end
+				return picks
+			end,
+		}, { __index = Adaptations }),
+		Boarding = Boarding,
+		Classes = Classes,
+		CombatMath = CombatMath,
+		Flesh = {
+			floorOffset = function()
+				return 0
+			end,
+			pose = function() end,
+			setLayout = function() end,
+		},
+		Stages = Stages,
+		Tuning = Tuning,
+		WaveState = WaveState,
+		ArenaBuilder = arenaBuilder,
+		Remotes = {
+			ensureAll = function()
+				return remotes
+			end,
+		},
+	}
+	local moduleFolder = {
+		WaitForChild = function(_, name)
+			return name
+		end,
+	}
+	teleports = {
+		TeleportInitFailed = newSignal(),
+		TeleportAsync = function(_, _, group, options)
+			if tripsFail then
+				error("no servers")
+			end
+			table.insert(trips, { group = table.clone(group), options = options })
+		end,
+	}
+	trips = {}
+	local services = {
+		Players = players,
+		Workspace = workspace,
+		RunService = {
+			Heartbeat = heartbeat,
+			IsStudio = function()
+				return false
+			end,
+		},
+		HttpService = {
+			GenerateGUID = function()
+				return "new-server"
+			end,
+		},
+		TeleportService = teleports,
+		ReplicatedStorage = {
+			WaitForChild = function()
+				return moduleFolder
+			end,
+			FindFirstChild = function()
+				return nil
+			end,
+		},
+	}
+	local env = {
+		game = {
+			PlaceId = 1,
+			PrivateServerId = if joinData and not forged then "reserved" else "",
+			PrivateServerOwnerId = 0,
+			GetService = function(_, name)
+				return services[name]
+			end,
+		},
+		script = { Parent = moduleFolder },
+		require = function(name)
+			return modules[name]
+		end,
+		time = function()
+			return clock
+		end,
+		-- Fixed rolls stack every lab dummy on one spot, inside each other's blast radius.
+		math = setmetatable({
+			random = function(low)
+				return low or 0.5
+			end,
+		}, { __index = math }),
+		task = {
+			spawn = function(fn, ...)
+				fn(...)
+			end,
+			defer = function(fn, ...)
+				fn(...)
+			end,
+			delay = function() end,
+			wait = function() end,
+		},
+		warn = function() end,
+		Instance = { new = newInst },
+		RaycastParams = {
+			new = function()
+				return {}
+			end,
+		},
+		Enum = setmetatable({}, {
+			__index = function(_, enumName)
+				return setmetatable({}, {
+					__index = function(_, item)
+						return `{enumName}.{item}`
+					end,
+				})
+			end,
+		}),
+	}
+	for _, name in
+		{
+			"Vector2",
+			"Vector3",
+			"CFrame",
+			"Color3",
+			"ColorSequence",
+			"NumberSequence",
+			"NumberSequenceKeypoint",
+			"NumberRange",
+			"UDim",
+			"UDim2",
+		}
+	do
+		env[name] = roblox[name]
+	end
+	modules.Travel = luau.load(fs.readFile("src/server/Travel.luau"), {
+		debugName = "Travel",
+		environment = env,
+	})()
+	luau.load(fs.readFile("src/server/GameServer.server.luau"), {
+		debugName = "GameServer",
+		environment = env,
+	})()
 end
-luau.load(fs.readFile("src/server/GameServer.server.luau"), {
-	debugName = "GameServer",
-	environment = env,
-})()
 
 local function step(dt)
 	clock += dt
@@ -357,7 +421,12 @@ local function clearWave()
 end
 
 -- Ability and buff end times must be on the clock both client and server share.
-callbacks.onDeploy(player)
+local function startMatch(class)
+	boot({ kind = "match", stageId = "heart", squad = 1, classes = { ["1"] = class } })
+	step(0.1)
+	step(3)
+end
+startMatch("Macrophage")
 assert(phase() == "Wave")
 send("UseAbility", Vector3.zero, Vector3.zAxis)
 local function remaining(attr)
@@ -367,13 +436,11 @@ assert(math.abs(remaining("AbilityReadyAt") - 14) < 0.01, "ability cooldown is n
 assert(math.abs(remaining("RallyUntil") - 6) < 0.01, "rally buff is not on server time")
 
 -- A client must not be able to drag the squad out of a wave.
-send("EnterTestingLab")
-assert(phase() == "Wave", "a client moved the squad to the lab mid-wave")
+send("ReturnToHub")
+assert(#trips == 0, "a client ended the match for everyone")
 
 -- Cytokine splash whose cascade kills the rest of the pack must neither error nor double-hit.
-callbacks.onReturnHub(player)
-step(2)
-callbacks.onEnterLab(player)
+boot({ kind = "lab", stageId = "heart", squad = 1 })
 for _, enemy in liveEnemies() do
 	enemy.Parent = nil
 end
@@ -393,13 +460,12 @@ for _ = 1, 40 do
 end
 assert(#liveEnemies() == 0, "pack should be dead")
 
--- Kill scaling ignores the lab, counts in a run, and starts again next run.
+-- Kill scaling ignores the lab and counts in a run.
 send("LabSetClass", "BCell")
 assert(player:GetAttribute("BCellKills") == 0, "lab kills must not feed B-Cell scaling")
-callbacks.onReturnHub(player)
-step(2)
 offerIds = { "evasive_reload" }
-callbacks.onDeploy(player)
+startMatch("BCell")
+assert(player:GetAttribute("ClassId") == "BCell", "the class chosen in the lobby must travel along")
 clearWave()
 assert(player:GetAttribute("BCellKills") > 0, "run kills must feed B-Cell scaling")
 
@@ -426,18 +492,11 @@ assert(hum.Health < hpBefore, "expected a melee hit")
 step(1)
 assert(reloadDuration() == baseReload, "a melee hit must cancel Evasive Reload")
 
-callbacks.onReturnHub(player)
-step(2)
-callbacks.onDeploy(player)
-assert(player:GetAttribute("BCellKills") == 0, "B-Cell scaling must reset each run")
-
 print("test_game_server ok")
 
 -- NKT hook: a hooked enemy must end up at the player's face, terrain must reel the player to the hit point,
 -- and a miss must not cost the cooldown.
-callbacks.onReturnHub(player)
-step(2)
-callbacks.onEnterLab(player)
+boot({ kind = "lab", stageId = "heart", squad = 1 })
 send("LabSetClass", "NKT")
 local dummy = liveEnemies()[1]
 local playerRoot = char:FindFirstChild("HumanoidRootPart")
@@ -477,3 +536,87 @@ hook(wall, Vector3.yAxis)
 assert(fired.Fx[3] == wall.Position and fired.Fx[4] == nil and fired.Fx[5] == true)
 
 print("test_game_server hook ok")
+
+-- The lobby: a pad counts down, sends exactly the players on it, and carries their classes along.
+local function stand(plr, pos)
+	plr.Character:FindFirstChild("HumanoidRootPart").Position = pos
+end
+local FAR = Vector3.new(100, 0, 0)
+boot(nil, 6)
+assert(phase() == "Hub")
+for i, plr in squad do
+	stand(plr, if i <= 2 then Vector3.new(i, 3, 0) else FAR)
+end
+send("SelectClass", "BCell")
+step(0.1)
+step(10)
+assert(beds[1].sign.Text == "2/4 · Entering patient in 5", beds[1].sign.Text)
+stand(squad[2], FAR)
+step(1)
+stand(squad[1], FAR)
+step(1)
+assert(beds[1].sign.Text == Boarding.sign(0), "leaving the pad must stop the countdown")
+stand(squad[1], Vector3.zero)
+step(1)
+step(14)
+assert(#trips == 0, "the countdown must start again from the top")
+step(1)
+assert(#trips == 1 and #trips[1].group == 1 and trips[1].group[1] == player)
+assert(trips[1].options.ReservedServerId == "new-server")
+step(20)
+assert(#trips == 1, "a player on their way out must not board again")
+squad[1]._p.Parent = nil
+
+-- Six want in, four fit, and a full pad leaves sooner.
+boot(nil, 6)
+for _, plr in squad do
+	stand(plr, Vector3.zero)
+end
+step(1)
+step(5)
+assert(#trips == 1 and #trips[1].group == 4)
+
+-- A failed trip gives the players back their place in the lobby.
+boot(nil, 1)
+tripsFail = true
+stand(player, Vector3.zero)
+step(1)
+step(15)
+assert(#trips == 0 and fired.Travel[2] == true, "players must be told the trip failed")
+tripsFail = false
+step(1)
+step(15)
+assert(#trips == 1, "the pad must work again after a failed trip")
+
+-- The match waits for the whole squad, but not for ever.
+local two = { kind = "match", stageId = "lungs", squad = 2 }
+boot(two, 1)
+step(0.1)
+step(10)
+assert(phase() == "Waiting" and workspace:GetAttribute("StageId") == "lungs")
+step(10)
+assert(phase() == "Wave")
+boot(two, 2)
+step(0.1)
+step(3)
+assert(phase() == "Wave", "a full squad must not wait")
+
+-- After a lost match everyone goes home together, without pressing anything.
+spawnPos = Vector3.new(-480, 0, -500) -- next to the organ
+for _ = 1, 6000 do
+	if phase() == "Defeat" then
+		break
+	end
+	step(0.05)
+end
+assert(phase() == "Defeat")
+step(0.1)
+step(Tuning.Lobby.ReportTime + 1)
+assert(#trips == 1 and #trips[1].group == 2)
+assert(trips[1].options.ReservedServerId == nil, "home is a public lobby")
+
+-- Data that did not come through one of our own servers is ignored.
+boot({ kind = "match", stageId = "heart" }, 1, true)
+assert(phase() == "Hub")
+
+print("test_game_server lobby ok")

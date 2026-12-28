@@ -7,14 +7,17 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Adaptations = require(Shared:WaitForChild("Adaptations"))
+local Boarding = require(Shared:WaitForChild("Boarding"))
 local Classes = require(Shared:WaitForChild("Classes"))
 local CombatMath = require(Shared:WaitForChild("CombatMath"))
 local Flesh = require(Shared:WaitForChild("Flesh"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Stages = require(Shared:WaitForChild("Stages"))
+local Lobby = require(Shared:WaitForChild("Tuning")).Lobby
 local WaveState = require(Shared:WaitForChild("WaveState"))
 
 local ArenaBuilder = require(script.Parent:WaitForChild("ArenaBuilder"))
+local Travel = require(script.Parent:WaitForChild("Travel"))
 
 Players.CharacterAutoLoads = false
 
@@ -143,11 +146,12 @@ local enemyProjectiles: { EnemyProjEntity } = {}
 local state = WaveState.new(1)
 local spawnCooldown = 0
 local betweenWaveTimer = 0
-local deployDebounce = 0
 local organRegenAcc = 0
 local BETWEEN_WAVE_DELAY = 2.2
 local ORGAN_RADIUS = 11.5
 local world: ArenaBuilder.BuiltWorld
+local session: Travel.Session? = nil -- unknown until the first player arrives
+local reportUntil = 0
 
 local function color3FromRgb(c: { number }): Color3
 	return Color3.new(c[1], c[2], c[3])
@@ -401,14 +405,14 @@ local function getSafeSpawnPos(pos: Vector3): Vector3
 	end
 	local arenaFolder = Workspace:FindFirstChild("ImmuneArena")
 	if arenaFolder then
-		for _, sub in { "SpawnTunnels", "ProceduralBioVfx", "TestTubeTrigger", "HubCeiling" } do
+		for _, sub in { "SpawnTunnels", "ProceduralBioVfx" } do
 			local obj = arenaFolder:FindFirstChild(sub)
 			if obj then
 				table.insert(ex, obj)
 			end
 		end
 	end
-	-- Start just above target height so enclosed Hub/Lab ceilings are never hit.
+	-- Start just above target height so the lobby and lab ceilings are never hit.
 	local hit = castWorld(Vector3.new(pos.X, pos.Y + 20, pos.Z), Vector3.new(0, -64, 0), ex)
 	if hit then
 		return Vector3.new(pos.X, hit.Position.Y + 4.5, pos.Z)
@@ -428,24 +432,6 @@ local function respawnPlayerAt(player: Player, data: PlayerData, targetPos: Vect
 			char:PivotTo(CFrame.new(safePos))
 		end
 	end)
-end
-
-local function teleportSquad(targetPos: Vector3)
-	local squad = getConnectedPlayers()
-	for i, player in squad do
-		local spread = Vector3.new(((i - 1) - (#squad - 1) / 2) * 5, 0, 0)
-		local safePos = getSafeSpawnPos(targetPos + spread)
-		local data = playerData[player]
-		if data and (data.isDead or not player.Character) then
-			task.spawn(respawnPlayerAt, player, data, safePos)
-		elseif player.Character then
-			player.Character:PivotTo(CFrame.new(safePos))
-			local hum = player.Character:FindFirstChildOfClass("Humanoid")
-			if hum then
-				hum.Health = hum.MaxHealth
-			end
-		end
-	end
 end
 
 local function initMagazines(classId: string): { [string]: number }
@@ -711,7 +697,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	weakSize = weakSize * scale
 	weakOffset = weakOffset * scale
 
-	local lookTarget = if isDummy then world.labSpawnPos else world.organPart.Position
+	local lookTarget = if isDummy then world.spawnPos else world.organPart.Position
 	local baseCf = CFrame.lookAt(spawnPos, lookTarget)
 	body.CFrame = baseCf
 	body.Parent = model
@@ -1221,84 +1207,51 @@ local function beginReload(player: Player, data: PlayerData)
 	syncPlayerAmmo(player, data)
 end
 
-local function rebuildWorldAndHub(stageId: string)
-	WaveState.setStage(state, stageId)
+local function travel(group: { Player }, kind: Travel.Kind, stageId: string)
+	for _, player in group do
+		remotes.Travel:FireClient(
+			player,
+			if kind == "match"
+				then "Entering patient…"
+				elseif kind == "lab" then "Entering the testing lab…"
+				else "Returning to the lobby…"
+		)
+	end
+	task.spawn(Travel.send, group, kind, stageId)
+end
+Travel.onFailed = function(player)
+	remotes.Travel:FireClient(player, "The way is blocked. Please try again.", true)
+end
+
+-- The first arrival tells this server what it is, and it builds only that.
+local function openServer(first: Player)
+	local this = Travel.read(first)
+	session = this
+	WaveState.setStage(state, this.stageId)
 	Workspace:SetAttribute("LayoutFrom", 1)
 	Workspace:SetAttribute("LayoutTo", 1)
-	world = ArenaBuilder.buildWorld(stageId, {
-		isHubPhase = function()
-			return state.phase == "Hub"
+	world = ArenaBuilder.buildWorld(this.kind, this.stageId, {
+		onOpenMenu = function(player, menu)
+			remotes.OpenHubMenu:FireClient(player, menu)
 		end,
-		onSelectClass = function(plr, classId)
-			setPlayerClass(plr, classId)
-		end,
-		onSelectStage = function(_, newStageId)
-			if state.stageId == newStageId then
-				return
+		onReturnLobby = function(player)
+			if not Travel.leaving[player] then
+				travel({ player }, "lobby", this.stageId)
 			end
-			rebuildWorldAndHub(newStageId)
-			syncAttributes()
-		end,
-		onOpenMenu = function(plr, kind)
-			remotes.OpenHubMenu:FireClient(plr, kind)
-		end,
-		onDeploy = function()
-			if (Workspace:GetServerTimeNow() - deployDebounce) < 1.2 then
-				return
-			end
-			deployDebounce = Workspace:GetServerTimeNow()
-			clearEntities()
-			for _, p in getConnectedPlayers() do
-				local d = playerData[p]
-				d.owned = {}
-				d.kills = 0
-				d.offered = {}
-				d.offeredList = {}
-				d.magAmmo = initMagazines(d.classId)
-				d.reloadingUntil = 0
-				d.abilityReadyAt = 0
-				d.rallyUntil = 0
-				d.deathCount = 0
-				d.isDead = false
-				d.respawnAt = 0
-				updateOwnedAttribute(p, d)
-				syncPlayerAmmo(p, d)
-				syncPlayerLife(p, d)
-			end
-			teleportSquad(world.arenaSpawnPos)
-			startWaveIfReady()
-		end,
-		onEnterLab = function()
-			if (Workspace:GetServerTimeNow() - deployDebounce) < 1.0 then
-				return
-			end
-			deployDebounce = Workspace:GetServerTimeNow()
-			clearEntities()
-			WaveState.enterTesting(state)
-			teleportSquad(world.labSpawnPos)
-			spawnEnemy("EColi", world.labCenter + Vector3.new(-22, 6.2, -20), true)
-			spawnEnemy("Staphylococcus", world.labCenter + Vector3.new(0, 6.8, -22), true)
-			spawnEnemy("Streptococcus", world.labCenter + Vector3.new(24, 6.2, -20), true)
-			syncAttributes()
-		end,
-		onReturnHub = function()
-			clearEntities()
-			for _, p in getConnectedPlayers() do
-				local d = playerData[p]
-				d.deathCount = 0
-				d.isDead = false
-				d.respawnAt = 0
-				syncPlayerLife(p, d)
-			end
-			WaveState.resetToHub(state, #getConnectedPlayers())
-			teleportSquad(world.hubSpawnPos)
-			syncAttributes()
 		end,
 	})
 	copyFlesh()
+	if this.kind == "match" then
+		state.phase = "Waiting"
+		betweenWaveTimer = Lobby.ArriveWait
+	elseif this.kind == "lab" then
+		WaveState.enterTesting(state)
+		spawnEnemy("EColi", world.labCenter + Vector3.new(-22, 6.2, -20), true)
+		spawnEnemy("Staphylococcus", world.labCenter + Vector3.new(0, 6.8, -22), true)
+		spawnEnemy("Streptococcus", world.labCenter + Vector3.new(24, 6.2, -20), true)
+	end
+	syncAttributes()
 end
-
-rebuildWorldAndHub("heart")
 
 local function onPlayerReady(player: Player)
 	if playerData[player] then
@@ -1335,17 +1288,13 @@ local function onPlayerReady(player: Player)
 	syncPlayerAmmo(player, data)
 	syncPlayerLife(player, data)
 	updateOwnedAttribute(player, data)
+	setPlayerClass(player, Travel.classOf(player) or data.classId)
 
 	player.CharacterAdded:Connect(function(char)
-		local spawnTarget = if state.phase == "Wave"
-				or state.phase == "Waiting"
-				or state.phase == "Adaptation"
-			then world.arenaSpawnPos
-			elseif state.phase == "Testing" then world.labSpawnPos
-			else world.hubSpawnPos
+		local spread = Vector3.new(math.random(-8, 8), 0, math.random(-4, 4))
 		task.defer(function()
 			if char.Parent then
-				char:PivotTo(CFrame.new(getSafeSpawnPos(spawnTarget)))
+				char:PivotTo(CFrame.new(getSafeSpawnPos(world.spawnPos + spread)))
 			end
 		end)
 		local hum = char:WaitForChild("Humanoid", 5) :: Humanoid?
@@ -1381,6 +1330,9 @@ local function onPlayerReady(player: Player)
 end
 
 local function watchPlayer(player: Player)
+	if not session then
+		openServer(player)
+	end
 	if player.Presence == Enum.PlayerPresence.Connected then
 		onPlayerReady(player)
 		return
@@ -1636,13 +1588,6 @@ remotes.SelectClass.OnServerEvent:Connect(function(player, classId)
 	end
 end)
 
-remotes.SelectStage.OnServerEvent:Connect(function(_, stageId)
-	if state.phase == "Hub" and typeof(stageId) == "string" then
-		rebuildWorldAndHub(stageId)
-		syncAttributes()
-	end
-end)
-
 remotes.LabSetClass.OnServerEvent:Connect(function(player, classId)
 	if state.phase == "Testing" and typeof(classId) == "string" then
 		setPlayerClass(player, classId)
@@ -1676,21 +1621,24 @@ remotes.LabSpawnDummy.OnServerEvent:Connect(function(_, enemyId)
 	end
 end)
 
-remotes.ReturnToHub.OnServerEvent:Connect(function()
-	if state.phase ~= "Victory" and state.phase ~= "Defeat" and state.phase ~= "Testing" then
-		return
+local function returnToLobby(group: { Player })
+	local going: { Player } = {}
+	for _, player in group do
+		if not Travel.leaving[player] then
+			table.insert(going, player)
+		end
 	end
-	clearEntities()
-	for _, p in getConnectedPlayers() do
-		local d = playerData[p]
-		d.deathCount = 0
-		d.isDead = false
-		d.respawnAt = 0
-		syncPlayerLife(p, d)
+	if #going > 0 then
+		travel(going, "lobby", state.stageId)
 	end
-	WaveState.resetToHub(state, #getConnectedPlayers())
-	teleportSquad(world.hubSpawnPos)
-	syncAttributes()
+end
+
+remotes.ReturnToHub.OnServerEvent:Connect(function(player)
+	if state.phase == "Testing" then
+		returnToLobby({ player })
+	elseif state.phase == "Victory" or state.phase == "Defeat" then
+		returnToLobby(getConnectedPlayers())
+	end
 end)
 
 remotes.SwitchAmmo.OnServerEvent:Connect(function(player, deltaOrMode)
@@ -2000,30 +1948,67 @@ remotes.PickAdaptation.OnServerEvent:Connect(function(player, adaptationId)
 	syncAttributes()
 end)
 
+-- Beds in the lobby: who stands on the pad, the countdown on the chart, and the trip.
+local waiting: { [any]: { group: { Player }, left: number? } } = {}
+local function updateBeds(dt: number)
+	for _, bed in world.beds do
+		local onPad: { Player } = {}
+		for _, player in getConnectedPlayers() do
+			local char = player.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if root and not Travel.leaving[player] then
+				local offset = root.Position - bed.pos
+				if
+					Vector2.new(offset.X, offset.Z).Magnitude < bed.radius
+					and math.abs(offset.Y) < 10
+				then
+					table.insert(onPad, player)
+				end
+			end
+		end
+		local line = waiting[bed] or { group = {}, left = nil }
+		waiting[bed] = line
+		line.group = Boarding.roster(line.group, onPad)
+		line.left = Boarding.tick(line.left, #line.group, dt, bed.wait, Lobby.FullWait)
+		if line.left == 0 then
+			travel(line.group, bed.kind, bed.stageId)
+			line.group, line.left = {}, nil
+		end
+		local text = Boarding.sign(#line.group, line.left)
+		if bed.sign.Text ~= text then
+			bed.sign.Text = text
+		end
+	end
+end
+
 RunService.Heartbeat:Connect(function(dt)
+	if not session then
+		return
+	end
 	local now = Workspace:GetServerTimeNow()
+	if session.kind == "lobby" then
+		updateBeds(dt)
+	end
 	if
 		(state.phase == "Defeat" or state.phase == "Victory")
 		and lastClearedPhase ~= state.phase
 	then
 		lastClearedPhase = state.phase
+		reportUntil = now + Lobby.ReportTime
 		clearEntities()
 	elseif state.phase ~= "Defeat" and state.phase ~= "Victory" then
 		lastClearedPhase = state.phase
+	elseif now > reportUntil then
+		reportUntil = now + 30 -- if the trip fails, try again after a while
+		returnToLobby(getConnectedPlayers())
 	end
 
 	for player, data in playerData do
 		if data.isDead and now >= data.respawnAt then
-			local targetPos = if state.phase == "Wave"
-					or state.phase == "Waiting"
-					or state.phase == "Adaptation"
-				then world.arenaSpawnPos
-				elseif state.phase == "Testing" then world.labSpawnPos
-				else world.hubSpawnPos
 			data.isDead = false
 			data.respawnAt = 0
 			syncPlayerLife(player, data)
-			task.spawn(respawnPlayerAt, player, data, targetPos)
+			task.spawn(respawnPlayerAt, player, data, world.spawnPos)
 		end
 		if data.reloadingUntil > 0 and now >= data.reloadingUntil then
 			local mode = Classes.getMode(data.classId, data.ammoMode)
@@ -2211,8 +2196,11 @@ RunService.Heartbeat:Connect(function(dt)
 				syncAttributes()
 			end
 		end
-	elseif state.phase == "Waiting" and state.waveIndex > 0 then
+	elseif state.phase == "Waiting" then
 		betweenWaveTimer -= dt
+		if state.waveIndex == 0 and #getConnectedPlayers() >= session.squad then
+			betweenWaveTimer = math.min(betweenWaveTimer, 3) -- everyone is here
+		end
 		Workspace:SetAttribute("ShiftWaitTimer", math.max(0, math.ceil(betweenWaveTimer)))
 		if betweenWaveTimer <= 0 then
 			startWaveIfReady()
@@ -2467,5 +2455,3 @@ RunService.Heartbeat:Connect(function(dt)
 
 	syncAttributes()
 end)
-
-syncAttributes()

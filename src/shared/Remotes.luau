@@ -14,12 +14,12 @@ local NAMES = {
 	"OfferAdaptations",
 	"ShotFeedback",
 	"SelectClass",
-	"SelectStage",
 	"LabSetClass",
 	"LabToggleAdaptation",
 	"LabSpawnDummy",
 	"ReturnToHub",
 	"OpenHubMenu",
+	"Travel",
 	"Fx",
 	"OrganHit",
 }

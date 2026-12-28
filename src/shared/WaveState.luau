@@ -283,20 +283,6 @@ function WaveState.setStage(state: State, stageId: string)
 	state.lastOrganAttackerId = nil
 end
 
-function WaveState.resetToHub(state: State, squadSize: number)
-	local def = Stages.getById(state.stageId)
-	state.phase = "Hub"
-	state.waveIndex = 0
-	state.organMaxHp = def.organMaxHp
-	state.organHp = def.organMaxHp
-	state.squadSize = math.clamp(squadSize, 1, 4)
-	state.remainingSpawns = {}
-	state.activeEnemies = 0
-	state.pendingPicks = {}
-	state.adaptationTimer = 0
-	state.lastOrganAttackerId = nil
-end
-
 function WaveState.enterTesting(state: State)
 	state.phase = "Testing"
 	state.waveIndex = 0

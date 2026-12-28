@@ -31,7 +31,7 @@ WaveState.damageOrgan(st, 999)
 assert(st.phase == "Testing")
 
 -- Lungs stage progression (10 waves, adaptation every 2 waves = 4 picks, organ persists across waves).
-WaveState.resetToHub(st, 2)
+st = WaveState.new(2)
 WaveState.setStage(st, "lungs")
 assert(st.stageId == "lungs" and st.organHp == Stages.getById("lungs").organMaxHp)
 local adaptCount = 0
@@ -79,7 +79,5 @@ for eid in WaveState.ENEMIES do
 end
 local fh, fd = WaveState.getFatalityReport("heart", nil)
 assert(fh:lower():find("succumbed") ~= nil and #fd > 10)
-WaveState.resetToHub(stFail, 1)
-assert(stFail.lastOrganAttackerId == nil)
 
 print("test_wave_state ok")

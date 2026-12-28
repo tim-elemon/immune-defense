@@ -8,7 +8,7 @@
 
 ## 1. What This Game Is
 
-**Immune Defense** is a 1–4 player co-op Roblox **FPS organ-defense** game themed around the human immune system. Players pick an immune-cell class in a Hospital/Sci-Fi Lab Hub, deploy into an anatomically shaped organ arena (Heart, Lungs, or Liver), fight 10 escalating 3D-swimming pathogen waves, choose roguelike **adaptations** every 2 waves (followed by a 10s terrain-shifting intermission), and defend the organ from collapsing.
+**Immune Defense** is a 1–4 player co-op Roblox **FPS organ-defense** game themed around the human immune system. Players pick an immune-cell class in a shared medical-lab lobby, step up to a patient's bed, travel with their squad to a private server inside an anatomically shaped organ arena (Heart, Lungs, or Liver), fight 10 escalating 3D-swimming pathogen waves, choose roguelike **adaptations** every 2 waves (followed by a 10s terrain-shifting intermission), and defend the organ from collapsing.
 
 User preferences:
 - Use **Sculta** (MCP `sculta`) for watertight `.glb` 3D models.
@@ -36,6 +36,7 @@ lune run tests/test_game_server.luau
 lune run tests/test_scene_grade.luau
 lune run tests/test_move_math.luau
 lune run tests/test_organ_motion.luau
+lune run tests/test_boarding.luau
 rojo build -o /tmp/immune-defense.rbxl && rm -f /tmp/immune-defense.rbxl
 ```
 
@@ -61,8 +62,10 @@ Studio & Git notes:
 | `src/client/FxKit.luau`, `src/client/Effects.client.luau` | All combat effects, drawn on each client. `FxKit` holds the pieces (splat, ring, strand, membrane, flesh chunks); `Effects` listens to the `Fx` remote (`shot`, `impact`, `blast`, `death`, `chain`, `strike`, `rally`, `hook`) and dresses the server's plain trap and projectile parts |
 | `src/client/Sfx.luau` | Every sound in the game, behind one low-pass filter. Also removes Roblox's own character sounds |
 | `src/shared/OrganMotion.luau`, `src/shared/Flesh.luau`, `src/client/ArenaMotion.client.luau` | Living arena: how each organ moves (pure maths), tagging and posing of moving parts, the per-frame client driver |
-| `src/shared/Remotes.luau` | `ImmuneDefenseRemotes` folder (`FireShot`, `SwitchAmmo`, `Reload`, `UseAbility`, `PickAdaptation`, `OfferAdaptations`, `ShotFeedback`, `SelectClass`, `SelectStage`, `LabSetClass`, `LabToggleAdaptation`, `LabSpawnDummy`, `ReturnToHub`, `OpenHubMenu`, `Fx`, `OrganHit`) |
-| `src/server/ArenaBuilder.luau` | Hospital Hub (`Dr. Ryan`, `Dr. Bernstein`, `Patient #07` deploy, 6 specimen tubes, Lab test-tube portal), Testing Lab chamber, organ-shaped enclosed arenas (`Heart`, `Lungs`, `Liver`), solid roof/floor slabs, one continuous floor of overlapping flesh, bulging walls and ceiling, spawn tunnels, bloodstream bubbles, smooth shadowless lighting |
+| `src/server/Travel.luau`, `src/client/Travel.client.luau` | Trips between servers: teleports with retries, what an arriving player carries, the black screen |
+| `src/server/LobbyBuilder.luau`, `src/shared/Boarding.luau` | The lobby room, its beds and doctors; the pure rules of who boards and when (tested in Lune) |
+| `src/shared/Remotes.luau` | `ImmuneDefenseRemotes` folder (`FireShot`, `SwitchAmmo`, `Reload`, `UseAbility`, `PickAdaptation`, `OfferAdaptations`, `ShotFeedback`, `SelectClass`, `LabSetClass`, `LabToggleAdaptation`, `LabSpawnDummy`, `ReturnToHub`, `OpenHubMenu`, `Travel`, `Fx`, `OrganHit`) |
+| `src/server/ArenaBuilder.luau` | `buildWorld(kind, stageId, …)` builds only what this server is for: lobby (through `LobbyBuilder`), Testing Lab chamber, or one organ arena (roof and floor slabs, continuous overlapping flesh, bulging walls, spawn tunnels, bubbles) |
 | `src/server/GameServer.server.luau` | Authoritative combat, multi-pellet shotgun path, `fx(kind, …)` events for the clients to draw, trap and projectile parts in `Workspace.ImmuneActiveFx`, 3D swimming enemy AI, anti-stuck failsafe, `NETosisTrap`, `Rallying Ligands`, `Clonal Strike`, `Grappling Hook`, 10s post-adaptation shift wait, `OrganHit` broadcasts |
 | `src/client/InputAndHud.client.luau` | FPS viewmodels + ADS/scope + peristaltic reload, input actions, hand-drawn HUD (`Cell Integrity:`, `156×156` ability sphincter, edge-docked 11-bullet belt, inked hotbar, `[V]` owned-adaptations inspector), Hub NPC menus (`Dr. Ryan` 4-card class picker, `Dr. Bernstein` stage/diagnostic picker), Lab menu (`[G / B]`) |
 | `src/client/TouchControls.client.luau` | Phone/tablet buttons. Drives the same `InputAction`s as the keyboard through scriptable `InputBinding`s, moves HUD pieces out from under the thumbs, optional auto-fire |
@@ -95,7 +98,8 @@ Studio & Git notes:
 - Passive organ regen: `1 HP/s` during active play. Medical defeat screen reports the killing-blow pathogen.
 
 ### Core UX, HUD & Controls
-- **Hub:** `Dr. Ryan` (4-card class menu with 3D weapon previews + line-separated Weapon/Passive/Ability blocks), `Dr. Bernstein` (stage & pathogen preview), `Patient #07` (`ProximityPrompt` to deploy), walk-in glass Test Tube (Testing Lab), 6 specimen tubes, zero top/bottom HUD clutter, zero hovering Hub labels.
+- **Servers:** one Roblox place, three kinds of server. The public **lobby**, a private **match** per squad, and a private **lab**. The first player to arrive decides the kind from their teleport data (`Travel.read`), which is only trusted on a reserved server or in Studio. `Workspace.Phase` starts as `Hub`, `Waiting` or `Testing` accordingly.
+- **Lobby:** each organ has `Tuning.Lobby.BedsPerOrgan` patients. Stepping on a bed's pad starts a countdown (15 s, 5 s when four are on), then that group travels together. The lab tube is a pad too. `Dr. Ryan` opens the class menu, `Dr. Bernstein` shows what lives in each organ. The match waits up to 20 s for the squad, and everyone returns to a lobby 12 s after the final report.
 - **Testing Lab:** Switch between all 4 classes (`MACRO`, `NEUTRO`, `B-CELL`, `NKT`) and toggle adaptations via **`G` / `B`**.
 - **Combat HUD:**
   - Top-center minimal pill (organ HP bar, pathogen count; shows `SHIFTING ARENA · [V] ADAPTATIONS` + countdown during the `10s` post-adaptation shift wait).
@@ -163,12 +167,12 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 
 0. **Server timestamps use `Workspace:GetServerTimeNow()`, never `time()`**, because clients compare them to their own clock and `time()` differs per machine.
 1. **No `Vector3` inside `CombatMath.luau`** — keep functions on pure numbers so Lune unit tests run outside Roblox.
-2. **All transient FX belong in `Workspace.ImmuneActiveFx`** — `clearEntities()` wipes it on return-to-hub, victory, and defeat so `NETosisTrap` never lingers.
+2. **All transient FX belong in `Workspace.ImmuneActiveFx`** — `clearEntities()` wipes it on victory and defeat so `NETosisTrap` never lingers.
 3. **Hitbox lookups use `findEnemyAncestor(inst)`** (not `FindFirstAncestorOfClass("Model")`), because Sculta models nest inside a `Visual` child model.
 4. **Collidable terrain hills use native `Enum.PartType.Ball`** (not `SpecialMesh(Sphere)` on blocks, which create invisible 90° ledges).
 5. **Arenas are sealed by solid `780×28×780` `DomeCapCenter` + `780×18×780` `ArenaFloorCap`** with tall upright `OrgWall_*` cylinders (zero sky gaps, zero wall-tilt snagging).
 6. **Lab `AllyDummy` sits on `LabFloor` (`Y = 0`)** with `LabRimBase` lowered to `Y = -1.85` (top `-0.10`) so it never clips into the base.
-7. **Always reset `CameraType = Custom` & `CameraSubject = ownHum`** when alive / returning to Hub (prevents stuck organ-spectate camera).
+7. **Always reset `CameraType = Custom` & `CameraSubject = ownHum`** when alive (prevents stuck organ-spectate camera).
 8. **Pre-existing asset warning:** Studio console occasionally logs `102286707305265` (`No asset content representation found`); this predates Milestones 12–14.
 
 ---
@@ -205,7 +209,9 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
    - **Look at effects** by firing the `Fx` remote from the server in a loop while capturing the screen.
    - **Model pass:** sculpt in `assets/sculta`, export GLB, run `bake_models.py`, upload through Open Cloud, set the glow masks, match the old model's size and pivot, then judge it in first person in an arena, not only in the bright lab.
 4. For phones, set a device with `StudioDeviceSimulatorService:SetDeviceAsync("iphone_17_pro")` in Edit mode before pressing Play.
-5. Update this file, commit, push, and give the user the options that are still open.
+5. **Several players:** from Edit, `StudioTestService:ExecuteMultiplayerTestAsync(n)` opens a server and `n` clients as extra Studio instances (`list_roblox_studios` shows their ids). End it with `EndTest` on that server. These clients cannot teleport.
+6. **Trips:** a normal Play session does teleport, but the destination runs the version last **saved to Roblox**, not the open edit. To test a match or the lab without saving, let `Travel.read` return that kind for a moment, and put it back.
+7. Update this file, commit, push, and give the user the options that are still open.
 
 ---
 
@@ -234,6 +240,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Parts welded to an anchored part follow `BulkMoveTo`**, so detail rides on the flesh for free. An anchored part's `AssemblyLinearVelocity` tells `Movement` how fast the surface moves.
 - **Switching off the Humanoid's jump also removes Roblox's touch jump button.** Jump is therefore our own `InputAction` with its own button.
 - **Luau reads a local used above its declaration as a global `nil`.** Lune does not load client scripts, so only the Studio console shows it. Read the console after every client change.
+- **One world per server.** The lobby used to live inside the match world, so one player entering the lab or starting a match moved everyone. Now a server builds one thing and has one `spawnPos`.
+- **Studio's private server ids are always empty in Play**, so code must not decide by them alone there.
 - **Roblox's own footsteps speed up with `WalkSpeed`.** At our run speed they became a squeak that no search of our code would find. When hunting a sound, list every `Sound` in the running game.
 - **Speeding a sound up raises its pitch.** `Sfx.play` only allows a speed of 1 or less.
 - **Reel the player to where the body fits, not to the hit point.** Aiming at the surface itself snagged on the way for grazing shots.

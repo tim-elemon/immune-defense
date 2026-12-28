@@ -64,6 +64,16 @@ Tuning.Feel = {
 	FieldOfView = 84,
 }
 
+-- The lobby and the trip to a patient. Times are in seconds.
+Tuning.Lobby = {
+	BedsPerOrgan = 3,
+	Wait = 15, -- from the first player on a bed's pad until the trip
+	FullWait = 5, -- the same once the pad is full
+	LabWait = 5,
+	ArriveWait = 20, -- a match waits this long for the rest of the squad to load
+	ReportTime = 12, -- how long the final report stays before everyone goes back to the lobby
+}
+
 Tuning.Sound = {
 	Volume = 1,
 	CutAbove = 2600, -- nothing above this pitch (Hz) is ever heard; lower is more muffled

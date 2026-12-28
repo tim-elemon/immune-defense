@@ -41,7 +41,6 @@ local labDummyRemote = Remotes.waitFor("LabSpawnDummy")
 local returnHubRemote = Remotes.waitFor("ReturnToHub")
 local openMenuRemote = Remotes.waitFor("OpenHubMenu")
 local selectClassRemote = Remotes.waitFor("SelectClass")
-local selectStageRemote = Remotes.waitFor("SelectStage")
 local organHitRemote = Remotes.waitFor("OrganHit")
 
 -- Modern Input Action System.
@@ -211,7 +210,7 @@ topTitle.TextColor3 = C.Text
 topTitle.Font = UiStyle.FONT_TITLE
 topTitle.TextSize = 15
 topTitle.TextXAlignment = Enum.TextXAlignment.Left
-topTitle.Text = "HUB"
+topTitle.Text = ""
 topTitle.Parent = topPill
 
 local enemyBadge = Instance.new("TextLabel")
@@ -1000,7 +999,7 @@ labHubBtn.BackgroundColor3 = C.FleshBorder
 labHubBtn.TextColor3 = C.Text
 labHubBtn.Font = UiStyle.FONT_TITLE
 labHubBtn.TextSize = 14
-labHubBtn.Text = "RETURN TO HUB"
+labHubBtn.Text = "RETURN TO LOBBY"
 labHubBtn.ZIndex = 5
 labHubBtn.Parent = labFrame
 UiStyle.corner(labHubBtn, 19)
@@ -1107,7 +1106,7 @@ endBtn.BackgroundColor3 = C.FleshBorder
 endBtn.TextColor3 = C.Text
 endBtn.Font = UiStyle.FONT_TITLE
 endBtn.TextSize = 16
-endBtn.Text = "RETURN TO HUB"
+endBtn.Text = "RETURN TO LOBBY"
 endBtn.Modal = true
 endBtn.ZIndex = 5
 endBtn.Parent = endCard
@@ -1424,7 +1423,7 @@ for idx, cDef in Classes.ROSTER do
 	end
 end
 
--- HUB NPC MENU: ORGAN / LEVEL SELECTION (Dr. Park) with arena preview & 3D enemy roster!
+-- LOBBY MENU: what lives in each organ (Dr. Bernstein). Patients are chosen at their beds.
 local stageMenu = UiStyle.glassPanel(
 	screenGui,
 	UDim2.fromOffset(820, 490),
@@ -1475,9 +1474,6 @@ local stageBgMap = {
 	liver = Color3.fromRGB(76, 44, 34),
 }
 
-local stageCards: { [string]: { stroke: UIStroke, btn: TextButton, label: string, color: Color3 } } =
-	{}
-
 local function addStylizedOrganPreview(vp: ViewportFrame, stageId: string)
 	local m = Instance.new("Model")
 	local function addPart(sz: Vector3, pos: Vector3, col: Color3, shape: Enum.PartType?)
@@ -1521,20 +1517,9 @@ local function addStylizedOrganPreview(vp: ViewportFrame, stageId: string)
 	end
 end
 
-local function refreshStageSelectionUi()
-	local selId = tostring(Workspace:GetAttribute("StageId") or "heart")
-	for sid, entry in stageCards do
-		local isSel = (sid == selId)
-		entry.stroke.Color = if isSel then C.Health else entry.color
-		entry.stroke.Thickness = if isSel then 3 else 1.5
-		entry.btn.BackgroundColor3 = if isSel then C.Health else entry.color
-		entry.btn.Text = if isSel then `✓ {entry.label} SELECTED` else `SELECT {entry.label}`
-	end
-end
-
 for idx, stDef in SharedStages.LIST do
 	local baseCol = Color3.new(stDef.padColor[1], stDef.padColor[2], stDef.padColor[3])
-	local card, cardStroke = UiStyle.glassPanel(
+	local card = UiStyle.glassPanel(
 		stageMenu,
 		UDim2.fromOffset(248, 344),
 		UDim2.fromOffset(22 + (idx - 1) * 264, 62),
@@ -1627,30 +1612,7 @@ for idx, stDef in SharedStages.LIST do
 			UiStyle.corner(badge, 6)
 		end
 	end
-
-	local selBtn = Instance.new("TextButton")
-	selBtn.Size = UDim2.new(1, -24, 0, 34)
-	selBtn.Position = UDim2.new(0, 12, 1, -44)
-	selBtn.BackgroundColor3 = baseCol
-	selBtn.TextColor3 = C.Ink
-	selBtn.Font = UiStyle.FONT_TITLE
-	selBtn.TextSize = 13
-	selBtn.Text = `SELECT {stDef.shortLabel}`
-	selBtn.ZIndex = 7
-	selBtn.Parent = card
-	UiStyle.corner(selBtn, 12)
-	selBtn.Activated:Connect(function()
-		selectStageRemote:FireServer(stDef.id)
-	end)
-	stageCards[stDef.id] = {
-		stroke = cardStroke,
-		btn = selBtn,
-		label = stDef.shortLabel,
-		color = baseCol,
-	}
 end
-refreshStageSelectionUi()
-Workspace:GetAttributeChangedSignal("StageId"):Connect(refreshStageSelectionUi)
 
 local deployHint = Instance.new("TextLabel")
 deployHint.Size = UDim2.new(1, -48, 0, 34)
@@ -1660,7 +1622,7 @@ deployHint.BackgroundTransparency = 1
 deployHint.TextColor3 = C.Gold
 deployHint.Font = UiStyle.FONT_TITLE
 deployHint.TextSize = 15
-deployHint.Text = "Visit Patient #07 in the lab bay to begin the procedure."
+deployHint.Text = "Step onto the pad at a patient's bed to begin."
 deployHint.ZIndex = 6
 deployHint.Parent = stageMenu
 
@@ -1771,7 +1733,7 @@ syncCameraLock = function()
 			endTitle.Text = "Infection Cleared"
 			endTitle.TextColor3 = C.Health
 			endStroke.Color = C.Health
-			endSub.Text = `Patient #07 stabilized — {organName} preserved.`
+			endSub.Text = `Patient stabilized — {organName} preserved.`
 		else
 			local killer = tostring(Workspace:GetAttribute("LastOrganKiller") or "")
 			local headline, detail = SharedWaves.getFatalityReport(
@@ -1893,9 +1855,11 @@ local function refreshHud()
 		organBarBg.Visible = false
 		topPill.Size = UDim2.fromOffset(260, 36)
 		topPill.Position = UDim2.new(0.5, -130, 0, 18)
-	elseif phase == "Waiting" and wave > 0 then
+	elseif phase == "Waiting" then
 		local wt = (Workspace:GetAttribute("ShiftWaitTimer") or 0) :: number
-		topTitle.Text = `SHIFTING ARENA · {UiStyle.keyHint("[V]", "TAP FOR")} ADAPTATIONS`
+		topTitle.Text = if wave == 0
+			then "WAITING FOR THE SQUAD"
+			else `SHIFTING ARENA · {UiStyle.keyHint("[V]", "TAP FOR")} ADAPTATIONS`
 		enemyBadge.Visible = true
 		enemyBadge.Text = `{wt}s`
 		enemyBadge.BackgroundColor3 = C.Accent
