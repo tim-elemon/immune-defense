@@ -1,5 +1,6 @@
 --!strict
 
+local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -297,11 +298,10 @@ integrityTitle.Text = "Cell Integrity:"
 integrityTitle.Parent = combatLeft
 
 local cellIcon = Instance.new("ImageLabel")
-cellIcon.Size = UDim2.fromOffset(118, 118)
 cellIcon.AnchorPoint = Vector2.new(0.5, 0.5)
 cellIcon.Position = UDim2.fromOffset(64, 108)
 cellIcon.BackgroundTransparency = 1
-cellIcon.ScaleType = Enum.ScaleType.Fit
+cellIcon.ScaleType = Enum.ScaleType.Stretch
 cellIcon.Image = UiStyle.CELL_HEALTHY_IMAGE
 cellIcon.Parent = combatLeft
 
@@ -318,7 +318,7 @@ abilityImg.Size = UDim2.fromScale(1, 1)
 abilityImg.AnchorPoint = Vector2.new(0.5, 0.5)
 abilityImg.Position = UDim2.fromScale(0.5, 0.5)
 abilityImg.BackgroundTransparency = 1
-abilityImg.ScaleType = Enum.ScaleType.Fit
+abilityImg.ScaleType = Enum.ScaleType.Stretch
 abilityImg.Image = UiStyle.ABILITY_READY_IMAGE
 abilityImg.Parent = abilityCard
 
@@ -512,9 +512,12 @@ local function rebuildHotbar(classId: string, activeModeId: string)
 
 		-- User's custom inked-organic frame (hud.png / hudselection.png with tendrils!).
 		local frameImg = Instance.new("ImageLabel")
-		frameImg.Size = UDim2.fromScale(1, 1)
+		frameImg.Name = "Flesh"
+		frameImg.AnchorPoint = Vector2.new(0.5, 0.5)
+		frameImg.Position = UDim2.fromScale(0.5, 0.5)
+		frameImg.Size = UDim2.fromScale(0.96, 1)
 		frameImg.BackgroundTransparency = 1
-		frameImg.ScaleType = Enum.ScaleType.Fit
+		frameImg.ScaleType = Enum.ScaleType.Stretch
 		frameImg.Image = if isActive
 			then UiStyle.HUD_SLOT_SELECTED_IMAGE
 			else UiStyle.HUD_SLOT_IMAGE
@@ -564,6 +567,9 @@ ammoCard.Position = UDim2.new(1, -100, 1, -248)
 ammoCard.BackgroundTransparency = 1
 ammoCard.Visible = false
 ammoCard.Parent = screenGui
+
+local ammoSwell = Instance.new("UIScale")
+ammoSwell.Parent = ammoCard
 
 local ammoBeltImg = Instance.new("ImageLabel")
 ammoBeltImg.Size = UDim2.fromScale(1, 1)
@@ -2095,6 +2101,13 @@ labMenuAction.Pressed:Connect(function()
 	end
 end)
 
+-- The patient is lost: the monitor's last beats, then the held tone.
+Workspace:GetAttributeChangedSignal("Phase"):Connect(function()
+	if Workspace:GetAttribute("Phase") == "Defeat" then
+		Sfx.play("flatline", 0.5)
+	end
+end)
+
 inspectAdaptAction.Pressed:Connect(function()
 	local phase = Workspace:GetAttribute("Phase") or "Hub"
 	if phase ~= "Hub" and phase ~= "Victory" and phase ~= "Defeat" and not isDeadState() then
@@ -2278,7 +2291,21 @@ RunService.RenderStepped:Connect(function(dt)
 		local r = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
 		cellIcon.Image = UiStyle.cellImageForRatio(r)
 		local pulse = if r <= 0.25 then 1 + math.sin(now * 10) * 0.08 else 1
-		cellIcon.Size = UDim2.fromOffset(118 * pulse, 118 * pulse)
+		-- The drawing is 364 x 379; 118 pixels tall in this 316 x 176 corner. The worse it feels, the more it writhes.
+		local tall = 118 * pulse
+		UiStyle.squirm(cellIcon, tall * 0.96 / 316, tall / 176, 1, 1 + (1 - r) * 1.2)
+	end
+
+	if hotbarFrame.Visible then
+		for i, slot in hotbarSlots do
+			UiStyle.squirm(slot:FindFirstChild("Flesh") :: GuiObject, 0.96, 1, 2 + i, 0.8)
+		end
+	end
+	-- The belt cannot turn, because Roblox stops clipping its bullets then. It sways and swells instead.
+	if ammoCard.Visible then
+		local sway = if GuiService.ReducedMotionEnabled then 0 else Tuning.Feel.Squirm
+		ammoCard.Position = UDim2.new(1, -100 + math.sin(now * 1.4) * 1.6 * sway, 1, -248)
+		ammoSwell.Scale = 1 + math.sin(now * 2.2) * 0.012 * sway
 	end
 
 	-- Update [F] Ability graphic (hand-drawn organic sphincter: open ready vs closed cooldown).
@@ -2290,7 +2317,7 @@ RunService.RenderStepped:Connect(function(dt)
 				then UiStyle.ABILITY_READY_IMAGE
 				else UiStyle.ABILITY_DOWN_IMAGE
 			local pulse = if canPay then 1 + math.sin(now * 4.5) * 0.04 else 1
-			abilityImg.Size = UDim2.fromScale(pulse, pulse)
+			UiStyle.squirm(abilityImg, pulse, pulse * 0.8, 2)
 			abilityCdText.Text = `-{classDef.ability.hpCost}`
 			abilityCdText.TextColor3 = if canPay then C.Danger else C.Muted
 		else
@@ -2301,7 +2328,7 @@ RunService.RenderStepped:Connect(function(dt)
 				then UiStyle.ABILITY_READY_IMAGE
 				else UiStyle.ABILITY_DOWN_IMAGE
 			local pulse = if isReady then 1 + math.sin(now * 4.5) * 0.05 else 1
-			abilityImg.Size = UDim2.fromScale(pulse, pulse)
+			UiStyle.squirm(abilityImg, pulse, pulse * 0.8, 2)
 			if isReady and classId == "BCell" then
 				local pct = (player:GetAttribute("BCellAbilityPct") or 10) :: number
 				abilityCdText.Text = `{pct}%`

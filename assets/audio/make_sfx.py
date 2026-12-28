@@ -46,6 +46,25 @@ def mix(*layers):
     return out
 
 
+def tone(sec, hz, fade=0.02):
+    """A steady soft medical tone: a low pitch with a little warmth, no edge."""
+    x = t(sec)
+    a = np.sin(2 * np.pi * hz * x) + 0.22 * np.sin(4 * np.pi * hz * x) + 0.3 * np.sin(np.pi * hz * x)
+    ramp = np.clip(np.minimum(x, sec - x) / fade, 0, 1)
+    return a / np.abs(a).max() * ramp
+
+
+def loop(sec, *layers):
+    """Endless room noise: the end is faded into the start so the seam cannot be heard."""
+    a = mix(*layers)
+    n, k = int(sec * RATE), len(a) - int(sec * RATE)
+    fade = np.sqrt(np.linspace(0, 1, k))
+    a[:k] = a[:k] * fade + a[n:] * fade[::-1]
+    return a[:n]
+
+
+BEEP = 392  # the ward's one pitch: the monitors beep on it and the flatline holds it
+
 # The last layer of each sound is quiet "air" that keeps it from sounding muffled.
 SOUNDS = {
     "shoot": mix((0, 1, drop(0.13, 190, 62, 30)), (0, 0.55, noise(0.09, 120, 620)), (0, 0.8, noise(0.07, 500, 1700))),
@@ -59,11 +78,22 @@ SOUNDS = {
     "organ_heart": mix((0, 1, drop(0.24, 88, 46, 16)), (0.2, 0.75, drop(0.26, 74, 40, 16)), (0, 0.25, noise(0.1, 70, 260)), (0, 0.6, noise(0.09, 350, 1000))),
     "organ_lungs": mix((0, 1, breath(0.6, 120, 420)), (0, 0.5, drop(0.3, 80, 45, 12)), (0, 0.35, breath(0.6, 400, 1200))),
     "organ_liver": mix((0, 1, drop(0.42, 96, 38, 9)), (0, 0.5, noise(0.34, 70, 260)), (0, 0.6, noise(0.2, 350, 1000))),
+    # The lobby. Beeps stay low and soft; the flatline is two last beats and then the held tone.
+    "beep": tone(0.13, BEEP, 0.025),
+    "chime": mix((0, 1, tone(0.5, 330, 0.12)), (0.42, 0.9, tone(0.8, 262, 0.2))),
+    "vent": mix((0, 1, breath(1.5, 180, 700)), (1.7, 0.7, breath(1.9, 120, 420)), (1.55, 0.35, drop(0.12, 120, 70, 20))),
+    "room": loop(12, (0, 0.5, noise(14, 70, 240, 0)), (0, 0.22, tone(14, 60, 0.5)), (0, 0.12, noise(14, 300, 900, 0))),
+    "flatline": mix((0, 0.8, tone(0.13, BEEP, 0.025)), (1.0, 0.7, tone(0.13, BEEP, 0.025)), (2.3, 0.9, tone(4.6, BEEP, 0.03) * np.minimum(1, (4.6 - t(4.6)) / 2.2))),
 }
+LOOPS = {"room"}
 
 
-def finish(a):
-    a = sosfiltfilt(butter(4, 1800, "low", fs=RATE, output="sos"), np.pad(a, (0, RATE // 50)))
+def finish(a, looped=False):
+    low = butter(4, 1800, "low", fs=RATE, output="sos")
+    if looped:
+        a = sosfiltfilt(low, np.tile(a, 3))[len(a) : 2 * len(a)]
+        return a / np.abs(a).max() * 0.89
+    a = sosfiltfilt(low, np.pad(a, (0, RATE // 50)))
     ramp = min(len(a) // 4, RATE // 60)
     a[:60] *= np.linspace(0, 1, 60)
     a[-ramp:] *= np.linspace(1, 0, ramp)
@@ -86,6 +116,6 @@ if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     for name, raw in SOUNDS.items():
-        a = finish(raw)
+        a = finish(raw, name in LOOPS)
         check(name, a)
         wavfile.write(out / f"{name}.wav", RATE, (a * 32767).astype(np.int16))

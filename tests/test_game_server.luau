@@ -214,6 +214,7 @@ local function boot(joinData, count, forged)
 						radius = 6,
 						wait = 15,
 						sign = newInst("TextLabel"),
+						admit = function() end,
 					},
 				}
 				else {}
@@ -549,6 +550,9 @@ for i, plr in squad do
 end
 send("SelectClass", "BCell")
 step(0.1)
+assert(player:GetAttribute("ClassId") == "BCell")
+callbacks.onPickClass(player, "NKT")
+assert(player:GetAttribute("ClassId") == "NKT", "a cell's tube must hand out that cell")
 step(10)
 assert(beds[1].sign.Text == "2/4 · Entering patient in 5", beds[1].sign.Text)
 stand(squad[2], FAR)

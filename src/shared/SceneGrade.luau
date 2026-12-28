@@ -7,11 +7,11 @@ local Tuning = require(script.Parent:WaitForChild("Tuning"))
 
 type Scene = {
 	shadows: boolean,
-	brightness: number, -- sun; 0 in the organs, where hub sun shadows otherwise linger as dark patches
+	brightness: number, -- sun; 0 in closed rooms
 	exposure: number,
 	ambient: Color3,
 	outdoor: Color3,
-	fog: Color3?, -- set in the organs only; see the Atmosphere note in apply()
+	fog: Color3?, -- set in closed rooms; see the Atmosphere note in apply()
 	fogEnd: number?,
 	saturation: number,
 	contrast: number,
@@ -28,17 +28,19 @@ local rgb = Color3.fromRGB
 local SCENES: { [string]: Scene } = {
 	-- Cold and clinical, the opposite of the organs.
 	hub = {
-		shadows = true,
-		brightness = 1.65,
-		exposure = -0.14,
-		ambient = rgb(108, 120, 132),
-		outdoor = rgb(84, 96, 108),
-		saturation = -0.26,
-		contrast = 0.04,
-		tint = rgb(240, 242, 246),
-		bloom = 0.24,
+		shadows = false,
+		brightness = 0,
+		exposure = -0.08,
+		ambient = rgb(108, 126, 136),
+		outdoor = rgb(108, 126, 136),
+		fog = rgb(62, 92, 104),
+		fogEnd = 420,
+		saturation = -0.06,
+		contrast = 0.08,
+		tint = rgb(240, 246, 250),
+		bloom = 0.35,
 		bloomThreshold = 1.45,
-		bloomSize = 18,
+		bloomSize = 20,
 	},
 	lab = {
 		shadows = false,
@@ -133,7 +135,7 @@ function SceneGrade.apply(name: string)
 	Lighting.ExposureCompensation = scene.exposure
 	Lighting.Ambient = scene.ambient
 	Lighting.OutdoorAmbient = scene.outdoor
-	-- The sky is blue, so in the organs it must not light, reflect in or haze anything. An Atmosphere
+	-- The sky is blue, so in closed rooms it must not light, reflect in or haze anything. An Atmosphere
 	-- always scatters sky colour and disables Fog, so it leaves Lighting there.
 	Lighting.EnvironmentDiffuseScale = if scene.fog then 0 else 0.72
 	Lighting.EnvironmentSpecularScale = if scene.fog then 0.15 else 1

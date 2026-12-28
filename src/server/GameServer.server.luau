@@ -1234,6 +1234,7 @@ local function openServer(first: Player)
 		onOpenMenu = function(player, menu)
 			remotes.OpenHubMenu:FireClient(player, menu)
 		end,
+		onPickClass = setPlayerClass,
 		onReturnLobby = function(player)
 			if not Travel.leaving[player] then
 				travel({ player }, "lobby", this.stageId)
@@ -1972,6 +1973,7 @@ local function updateBeds(dt: number)
 		line.left = Boarding.tick(line.left, #line.group, dt, bed.wait, Lobby.FullWait)
 		if line.left == 0 then
 			travel(line.group, bed.kind, bed.stageId)
+			task.delay(2, bed.admit)
 			line.group, line.left = {}, nil
 		end
 		local text = Boarding.sign(#line.group, line.left)

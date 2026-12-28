@@ -26,6 +26,7 @@ export type SpawnPoint = {
 
 export type BuildCallbacks = {
 	onOpenMenu: (player: Player, kind: "class" | "stage") -> (),
+	onPickClass: (player: Player, classId: string) -> (),
 	onReturnLobby: (player: Player) -> (),
 }
 
@@ -1115,7 +1116,7 @@ function ArenaBuilder.buildWorld(
 	if kind ~= "match" then
 		local beds: { LobbyBuilder.Bed } = {}
 		if kind == "lobby" then
-			beds = LobbyBuilder.build(arena, callbacks.onOpenMenu)
+			beds = LobbyBuilder.build(arena, callbacks)
 		else
 			buildTestTubeLab(arena, callbacks)
 		end

@@ -19,6 +19,11 @@ local IDS = {
 	heart = 109530376956929,
 	lungs = 72234329624181,
 	liver = 73598509045899,
+	flatline = 84664650169570,
+	beep = 79663410255395,
+	chime = 77261442177365,
+	vent = 106014462352099,
+	room = 124400784521951,
 }
 
 -- Roblox's own footsteps speed up with the player, which at our run speed made them a squeak. Drop its set.
@@ -73,6 +78,28 @@ function Sfx.play(name: string, volume: number, speed: number?)
 	sound.PlaybackSpeed = math.min(speed or 1, 1)
 	sound.TimePosition = 0
 	sound:Play()
+end
+
+-- Endless background noise.
+function Sfx.loop(name: string, volume: number)
+	players[name].Looping = true
+	Sfx.play(name, volume)
+end
+
+-- A sound that comes from a place: heard next to the part, gone `reach` studs away. Call the result to play it.
+function Sfx.at(name: string, part: Instance, volume: number, reach: number): () -> ()
+	local sound = players[name]:Clone()
+	sound:ClearAllChildren()
+	sound.Volume = volume * S.Volume
+	sound.Parent = part
+	local emitter = Instance.new("AudioEmitter")
+	emitter:SetDistanceAttenuation({ [0] = 1, [reach * 0.3] = 0.5, [reach] = 0 })
+	emitter.Parent = part
+	connect(sound, emitter)
+	return function()
+		sound.TimePosition = 0
+		sound:Play()
+	end
 end
 
 return Sfx

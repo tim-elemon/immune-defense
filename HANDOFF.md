@@ -37,6 +37,7 @@ lune run tests/test_scene_grade.luau
 lune run tests/test_move_math.luau
 lune run tests/test_organ_motion.luau
 lune run tests/test_boarding.luau
+lune run tests/test_patients.luau
 rojo build -o /tmp/immune-defense.rbxl && rm -f /tmp/immune-defense.rbxl
 ```
 
@@ -63,7 +64,8 @@ Studio & Git notes:
 | `src/client/Sfx.luau` | Every sound in the game, behind one low-pass filter. Also removes Roblox's own character sounds |
 | `src/shared/OrganMotion.luau`, `src/shared/Flesh.luau`, `src/client/ArenaMotion.client.luau` | Living arena: how each organ moves (pure maths), tagging and posing of moving parts, the per-frame client driver |
 | `src/server/Travel.luau`, `src/client/Travel.client.luau` | Trips between servers: teleports with retries, what an arriving player carries, the black screen |
-| `src/server/LobbyBuilder.luau`, `src/shared/Boarding.luau` | The lobby room, its beds and doctors; the pure rules of who boards and when (tested in Lune) |
+| `src/server/LobbyBuilder.luau`, `src/client/Lobby.client.luau` | The lobby: the server places the room and props, each client makes it live (heart traces and beeps, breathing patients, turning cells, ventilators, room hum, chime) |
+| `src/shared/Boarding.luau`, `src/shared/Patients.luau` | Who boards a bed and when; random patients with illnesses that match the enemies of their organ (both tested in Lune) |
 | `src/shared/Remotes.luau` | `ImmuneDefenseRemotes` folder (`FireShot`, `SwitchAmmo`, `Reload`, `UseAbility`, `PickAdaptation`, `OfferAdaptations`, `ShotFeedback`, `SelectClass`, `LabSetClass`, `LabToggleAdaptation`, `LabSpawnDummy`, `ReturnToHub`, `OpenHubMenu`, `Travel`, `Fx`, `OrganHit`) |
 | `src/server/ArenaBuilder.luau` | `buildWorld(kind, stageId, …)` builds only what this server is for: lobby (through `LobbyBuilder`), Testing Lab chamber, or one organ arena (roof and floor slabs, continuous overlapping flesh, bulging walls, spawn tunnels, bubbles) |
 | `src/server/GameServer.server.luau` | Authoritative combat, multi-pellet shotgun path, `fx(kind, …)` events for the clients to draw, trap and projectile parts in `Workspace.ImmuneActiveFx`, 3D swimming enemy AI, anti-stuck failsafe, `NETosisTrap`, `Rallying Ligands`, `Clonal Strike`, `Grappling Hook`, 10s post-adaptation shift wait, `OrganHit` broadcasts |
@@ -99,7 +101,10 @@ Studio & Git notes:
 
 ### Core UX, HUD & Controls
 - **Servers:** one Roblox place, three kinds of server. The public **lobby**, a private **match** per squad, and a private **lab**. The first player to arrive decides the kind from their teleport data (`Travel.read`), which is only trusted on a reserved server or in Studio. `Workspace.Phase` starts as `Hub`, `Waiting` or `Testing` accordingly.
-- **Lobby:** each organ has `Tuning.Lobby.BedsPerOrgan` patients. Stepping on a bed's pad starts a countdown (15 s, 5 s when four are on), then that group travels together. The lab tube is a pad too. `Dr. Ryan` opens the class menu, `Dr. Bernstein` shows what lives in each organ. The match waits up to 20 s for the squad, and everyone returns to a lobby 12 s after the final report.
+- **Lobby:** three wards at the far wall, each with `Tuning.Lobby.BedsPerOrgan` beds. Every bed has a random patient (name, age, pulse, one or two illnesses); when a squad leaves with a patient the next one is admitted. Stepping on a bed's pad starts a countdown (15 s, 5 s when four are on), then that group travels together. Left wall: four tubes with the playable cells, `E` at a tube takes that class. Right wall: six enemy tubes. Back wall: the Testing Lab door with its own pad, and two sealed doors (Wing B, Wing C) kept free for later features. `Dr. Ryan` opens the class comparison, `Dr. Bernstein` shows what lives in each organ. The match waits up to 20 s for the squad, and everyone returns to a lobby 12 s after the final report.
+- **Illnesses are flavour only.** Every match in an organ uses all of that organ's enemies.
+- **Living HUD:** `UiStyle.squirm` leans and squeezes the hand-drawn pieces by 1 to 2 degrees and about 2 percent, more when the cell is hurt. `Tuning.Feel.Squirm` scales it, and Roblox's Reduce Motion setting turns it off. The ammo belt only sways, because rotated parts are not clipped.
+- **Next drawings:** `docs/ui-art-list.md` lists every UI piece the user will draw, with file names and canvas sizes. Wire them in as they arrive.
 - **Testing Lab:** Switch between all 4 classes (`MACRO`, `NEUTRO`, `B-CELL`, `NKT`) and toggle adaptations via **`G` / `B`**.
 - **Combat HUD:**
   - Top-center minimal pill (organ HP bar, pathogen count; shows `SHIFTING ARENA · [V] ADAPTATIONS` + countdown during the `10s` post-adaptation shift wait).
@@ -129,6 +134,9 @@ Studio & Git notes:
 - Organ / Ammo: `OrganModel` `99873351559511`, `AmmoGlobModel` `103681237041206`
 - Enemies: `EColiModel` `85637401087970`, `StaphModel` `96228710618223`, `StrepModel` `94073430958462`, `TuberculosisModel` `74481022994255`, `SalmonellaModel` `89027170731735`, `KlebsiellaModel` `137334273403079`
 - Effect pieces: `FxProps` `72481587785120`
+- Lobby props (`ReplicatedStorage.Assets.Lobby`, one model per prop): `LobbyWard` `124530849628435` (bed, monitor, iv, vent), `LobbyLab` `133085389889138` (bench, scope, centrifuge, cabinet, lamp, door, tube, growth), `LobbyPeople` `105628545758392` (doctor, mac, neutro, b, nkt). Each upload holds many parts named `prop_part`; split them by the word before the underscore, keep the pivot at the origin on the floor, front towards +Z. Solid parts use box collision, the rest collide with nothing.
+- Lobby glow masks: plain white `84113290846909` (lamps, vials, jars, cores, fluid), growth `102920675278729`, Macrophage `82738116069975`, Neutrophil `123120774575848`, B-Cell `118535398954938`, NKT `139878507832378`
+- Monitor traces: heartbeat `95404096532107`, breath `132813666037566`
 - The previous models are in `ServerStorage.OldModels`; delete the folder once the user is happy.
 - **Colour, normal and roughness come inside the GLB. Glow does not:** set `SurfaceAppearance.EmissiveMaskContent` by hand in Edit mode. Masks: E. coli `117368625823452`, Staph `92703705668540`, Strep `86435124201052`, TB `76411658241621`, Salmonella `104757881468735`, Klebsiella `109956588008180`, Macrophage chamber `78793092268892` / muscle `94032152491873`, SMG chamber `103095106817984` / muscle `110957977928622`, Sniper chamber `137297831939047` / muscle `71703780813275` / lens `117181924999095`, NKT chamber `110728365457232` / receiver `103468589113034`, nucleoid `96463146096047`.
 - Gun parts named `chamber` have no colour map, so code can recolour them per ammo type.
@@ -149,6 +157,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - Light shaft beam texture: `111117466731984` (`119431423873329` is an unused first try with the streaks across the beam). Villus mesh: `VillusModel` `135996751445444`.
 
 ### Audio (`Sfx.luau`, made by `make_sfx.py`)
+- Lobby: Beep `79663410255395`, Chime `77261442177365`, Ventilator `106014462352099`, Room hum `124400784521951`. Defeat: Flatline `84664650169570`
 - Shoot `90897126659080`, Hit and footstep `127180965396646`, Weakpoint `116489201335235`, Kill `140307617941448`, Whoosh `71776495317051`, Land `76997835064738`, Reload `90510651972328`, Hook `131535615307511`
 - Organ damage: Heart `109530376956929`, Lungs `72234329624181`, Liver `73598509045899`
 
@@ -227,7 +236,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **The server resets a faked `Phase` attribute straight away.** Fake it on the client when you only need to see a screen.
 - **An `Atmosphere` always mixes in sky colour and switches off `Fog`.** Inside an organ that turned everything distant grey-blue. `SceneGrade` takes it out of `Lighting` there and uses fog.
 - **A `Beam` samples its transparency only at segment ends.** With `Segments = 1` and transparent ends the old light shafts were never visible. A beam's texture runs along image Y.
-- **Hub sun shadows linger in the light grid** after switching to an organ, as hard dark blocks. The organs use no sun (`Brightness = 0`), only ambient and point lights.
+- **Sun shadows linger in the light grid** after switching scenes, as hard dark blocks. The organs and the lobby use no sun (`Brightness = 0`), only ambient and point lights.
 - **`applyBioMaterial` with a real variant replaces a `Neon` fallback.** Pass `"__none__"` when a part must glow.
 - **A `MaterialVariant` does nothing on a mesh that has a `TextureID`.** Use a `SurfaceAppearance`. A variant only shows when the part's `Material` equals the variant's `BaseMaterial`.
 - **Place detail by raycasting the real walls**, which are about 40 studs thick; the old veins were buried inside them.
@@ -255,12 +264,20 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Inked beams turn grey at a distance**, so strands need a `Brightness` above 1.
 - **The Character Controller Library is still a Studio beta** (December 2026) that the owner must switch on, so the game does not depend on it. Look again when it leaves beta.
 
+- **A scrolling picture is the cheapest live trace.** Each heart monitor is one tiled image that slides sideways, one property per frame. The beep fires when the drawn spike reaches the edge of the screen.
+- **Streaming delivers a model before its children.** Anything a client changes inside a tagged model must run again on `DescendantAdded`.
+- **`smooth_add` makes dense meshes.** Its `voxel_size` decides the triangle count: 0.09 gave a blanket 33,000 triangles, 0.19 gave 7,500 and looks the same. Check the counts that `bake_models.py` prints.
+- **White props burn out under a light of their own.** The lobby gets its brightness from ambient and nine ceiling lamps; the surgical lamps only add a hint.
+
 ---
 
 ## 10. Thematic Decisions
 
 - **Hand-inked and organic:** wine-crimson flesh, bone-cream text, cream-yellow lipid accents. Rounded lettering, never robotic or sci-fi panels in the arenas.
 - **Show, don't count:** health is a cell drawing, ammo is a cartridge belt, the ability is a sphincter that opens. Avoid bars and numbers where a drawing can carry it.
+- **Two alphabets:** `Michroma` headings and `RobotoMono` readouts on dark glass in the lobby, round `FredokaOne` inside the body.
+- **The infection leaks into the lobby:** flesh grows out of the wall behind every patient. It is the only warm, organic thing in the room.
+- **One medical pitch:** monitors beep on a soft low G (392 Hz), and the flatline at a defeat is two last beats and then that same note held.
 - **Hub against body:** the hospital is cold, clean and white-cyan; the organs are warm, wet and enclosed with no visible sky.
 - **Medical voice:** patients, procedures, diagnostics; defeat screens read like a cause of death.
 - **Touch buttons follow the same style:** dark plum discs with a fleshy rim, words instead of generic icons, and the hand-drawn ability sprite as its own button.

@@ -3,6 +3,10 @@
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local GuiService = game:GetService("GuiService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Feel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning")).Feel
+
 -- Inked-organic wine-crimson & cream UI theme adapted from hud.png & hudselection.png.
 local UiStyle = {}
 
@@ -196,6 +200,22 @@ function UiStyle.adaptBadge(id: string): (string, Color3)
 		return "RELOAD", UiStyle.COLORS.Gold
 	end
 	return "SYNERGY", UiStyle.COLORS.Gold
+end
+
+-- A drawing that is alive: it leans and squeezes a little, wide when it is short. `width` and `height` are its size at
+-- rest as a share of its parent; `seed` keeps neighbours out of step; `vigour` above 1 is for something in distress.
+function UiStyle.squirm(
+	gui: GuiObject,
+	width: number,
+	height: number,
+	seed: number,
+	vigour: number?
+)
+	local much = if GuiService.ReducedMotionEnabled then 0 else Feel.Squirm * (vigour or 1)
+	local t = os.clock() + seed * 7.3
+	local squeeze = (math.sin(t * 2.1) + 0.5 * math.sin(t * 3.7 + seed)) * 0.022 * much
+	gui.Rotation = (math.sin(t * 1.3) + 0.6 * math.sin(t * 2.9 + seed)) * 1.5 * much
+	gui.Size = UDim2.fromScale(width * (1 + squeeze), height * (1 - squeeze))
 end
 
 -- Shrinks a whole ScreenGui when the window is smaller than its largest panel. Never enlarges it.

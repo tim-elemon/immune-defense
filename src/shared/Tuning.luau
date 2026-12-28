@@ -62,6 +62,7 @@ Tuning.Feel = {
 	Landing = 1,
 	SpeedFov = 1,
 	FieldOfView = 84,
+	Squirm = 1, -- how much the hand-drawn HUD wriggles; also off with Roblox's Reduce Motion setting
 }
 
 -- The lobby and the trip to a patient. Times are in seconds.
@@ -76,6 +77,7 @@ Tuning.Lobby = {
 
 Tuning.Sound = {
 	Volume = 1,
+	Ward = 1, -- the lobby's beeps, ventilators, chime and hum; 0 is silent
 	CutAbove = 2600, -- nothing above this pitch (Hz) is ever heard; lower is more muffled
 }
 

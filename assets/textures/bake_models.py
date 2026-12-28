@@ -28,15 +28,59 @@ def rgb(h):
 
 
 # dark, mid, light: colour ramp. skin: which tissue texture, and its repeats per model length.
-# relief: normal strength. glow: "veins", "pits" (creases), "all" or None. tint: colour of the veins.
-def paint(dark, mid, light, skin="cardiac", repeat=2.2, relief=1.0, glow=None, tint=None, wet=0.32, size=1024):
+# soft: how much of the tissue pattern shows (low for man-made things). relief: normal strength. glow: "veins", "pits" (creases), "all" or None. tint: colour of the veins.
+def paint(dark, mid, light, skin="cardiac", repeat=2.2, relief=1.0, glow=None, tint=None, wet=0.32, size=1024, soft=1.0):
     return dict(dark=rgb(dark), mid=rgb(mid), light=rgb(light), skin=skin, repeat=repeat, relief=relief,
-                glow=glow, tint=rgb(tint or light), wet=wet, size=size)
+                glow=glow, tint=rgb(tint or light), wet=wet, size=size, soft=soft)
 
 
 BONE = paint("5c3a34", "c9a78c", "f3e2c4", "rib", 1.6, 0.9, wet=0.40)
 TENDON = paint("2c0f16", "7a2f3a", "c4705e", "cardiac", 2.4, 1.2, wet=0.42, size=512)
+
+
+def made(dark, mid, light, glow=None, tint=None, wet=0.34, size=512, soft=0.22):
+    return paint(dark, mid, light, "biolab", 1.3, 0.25, glow, tint, wet, size, soft)
+
+
+ENAMEL = made("4a6068", "bccdd2", "f6fdfd")
+STEEL = made("1f2c34", "647a84", "bccfd4", wet=0.26)
+RUBBER = made("0e1418", "2a363c", "5c6e76", wet=0.5, size=256)
+FLUID = made("2f8c98", "9be6ea", "f0fffd", "all", "a8f4f8", wet=0.1)
 MODELS = {
+    # Lobby props: one file holds many, and the word before the underscore says which prop a part belongs to.
+    "lobby_ward": {
+        "bed_frame": ENAMEL, "bed_sheet": made("8aa2aa", "dbe8ea", "ffffff", wet=0.7, soft=0.4),
+        "bed_blanket": paint("6d7478", "cfd4d6", "ffffff", "alveolar", 1.6, 0.5, wet=0.75, soft=0.5),
+        "bed_patient": paint("6e3f3a", "d8a78e", "ffe6cc", "alveolar", 2.4, 0.4, wet=0.45, soft=0.35),
+        "monitor_case": ENAMEL, "monitor_leads": RUBBER, "iv_stand": STEEL,
+        "iv_bag": FLUID, "iv_line": made("6b8f94", "b8dcdc", "f0fffd", wet=0.15, size=256),
+        "vent_case": ENAMEL, "vent_bellows": made("0c4a54", "2f9aa6", "9ce8e8", wet=0.4, size=256), "vent_hose": RUBBER,
+    },
+    "lobby_lab": {
+        "bench_body": ENAMEL, "bench_glass": FLUID, "bench_vials": made("5a1020", "d8405a", "ffc0b0", "all", "ff7080", size=256),
+        "scope_body": STEEL, "centrifuge_body": ENAMEL, "centrifuge_rotor": STEEL, "cabinet_body": ENAMEL,
+        "cabinet_jars": made("6a3a08", "e0a040", "fff0b8", "all", "ffd880", size=256),
+        "lamp_arm": ENAMEL, "lamp_bulbs": made("a8c8d0", "e8f8fc", "ffffff", "all", "f0fcff", size=256),
+        "door_body": made("2c3c44", "8299a2", "d6e6ea", size=1024), "tube_base": STEEL, "tube_cap": STEEL,
+        "growth_flesh": paint("33080f", "a5303c", "ee8a78", "cardiac", 2.0, 1.3, "veins", "ff7a5c"),
+    },
+    "lobby_people": {
+        "doctor_coat": made("7890a0", "dde9ee", "ffffff", wet=0.7, soft=0.4),
+        "doctor_skin": paint("6e3a30", "d49a7c", "ffe0c0", "alveolar", 2.4, 0.4, wet=0.45, soft=0.3, size=512),
+        "doctor_dark": made("121a24", "34485a", "6c869a", wet=0.6, size=256),
+        "doctor_hair": paint("4a4a4a", "a8a8a8", "f0f0f0", "cardiac", 2.0, 1.0, wet=0.5, size=256),
+        "doctor_kit": made("0c2a34", "2a8ea0", "a0f0f4", wet=0.2, size=256),
+        "mac_body": paint("4a1408", "d8643c", "ffc49a", "alveolar", 1.7, 1.0, "veins", "ffa070", wet=0.2),
+        "mac_core": paint("3a0a28", "9c3468", "f09cc0", "hepatic", 1.0, 0.8, "all", "ff90c0", wet=0.14, size=512),
+        "neutro_body": paint("5a2c06", "e8a032", "fff0a8", "alveolar", 1.7, 1.0, "veins", "ffd060", wet=0.2),
+        "neutro_core": paint("3c0c40", "8a3c9c", "e8a0f0", "hepatic", 1.0, 0.8, "all", "e080ff", wet=0.14, size=512),
+        "b_body": paint("101a4c", "3f6cc8", "a8dcfc", "alveolar", 1.7, 0.9, "veins", "80d0ff", wet=0.18),
+        "b_arms": paint("4a4c70", "c4c4dc", "fcf4e4", "rib", 1.4, 0.8, wet=0.3, size=512),
+        "b_core": paint("0c3a78", "4cb4ff", "d8f6ff", "hepatic", 1.0, 0.8, "all", "7cd0ff", wet=0.14, size=512),
+        "nkt_body": paint("2a060e", "a82440", "f88474", "cardiac", 1.8, 1.3, "veins", "ff4a50", wet=0.22),
+        "nkt_claws": BONE | dict(size=512),
+        "nkt_core": paint("5c0418", "ff3c5c", "ffc0b0", "hepatic", 1.0, 0.8, "all", "ff6070", wet=0.14, size=512),
+    },
     "bacterium": {
         "body": paint("2a0f3c", "8b3bb0", "e2a2ec", "alveolar", 1.9, 1.0, "veins", "ff9cf4"),
         "flagellum": paint("240a30", "7a2f98", "d58ce2", "cardiac", 2.0, 1.0, size=512),
@@ -194,7 +238,7 @@ def bake(name, part_name, part, parts, look, seed):
     open_, edge = (np.asarray(Image.fromarray(a.astype(np.float32)).resize((size, size), Image.BILINEAR)) for a in (open_, edge))
 
     # Tissue texture from three sides, bent by noise so the projection never lines up.
-    skin = tissue(look["skin"])
+    skin = 0.5 + (tissue(look["skin"]) - 0.5) * look["soft"]
     bend = np.stack([noise3(grid, p * 0.9 + k * 3.1) for k in range(3)], -1) - 0.5
     q = (p + bend * 0.10) * look["repeat"] * 1024
     weight = np.abs(nor) ** 5
@@ -280,6 +324,15 @@ def write_glb(path, parts, maps):
                      + head + struct.pack("<I4s", len(blob), b"BIN\0") + bytes(blob))
 
 
+def neighbours(name, part, parts):
+    """The parts that touch this one, so they shade each other. Files with several props keep them apart."""
+    if name == "fx_props":
+        return {part: parts[part]}
+    if name.startswith("lobby_"):
+        return {k: v for k, v in parts.items() if k.split("_")[0] == part.split("_")[0]}
+    return parts
+
+
 def main():
     source, out = Path(sys.argv[1]), Path(sys.argv[2])
     names = sys.argv[3:] or list(MODELS)
@@ -289,7 +342,7 @@ def main():
             parts = {k: v for k, v in read_glb(source / f"{name}.glb").items() if k in MODELS[name]}
             missing = set(MODELS[name]) - set(parts)
             assert not missing, f"{name}: no mesh called {missing}"
-            jobs[name] = parts, [pool.apply_async(bake, (name, k, v, {k: v} if name == "fx_props" else parts, MODELS[name][k], i + 5))
+            jobs[name] = parts, [pool.apply_async(bake, (name, k, v, neighbours(name, k, parts), MODELS[name][k], i + 5))
                                  for i, (k, v) in enumerate(parts.items())]
         for name, (parts, waiting) in jobs.items():
             maps = dict(w.get() for w in waiting)
