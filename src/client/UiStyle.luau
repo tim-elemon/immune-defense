@@ -9,6 +9,8 @@ UiStyle.HUD_SLOT_IMAGE = "rbxassetid://125327624128567"
 UiStyle.HUD_SLOT_SELECTED_IMAGE = "rbxassetid://109430215027860"
 UiStyle.ABILITY_READY_IMAGE = "rbxassetid://127280742030273"
 UiStyle.ABILITY_DOWN_IMAGE = "rbxassetid://118137008252101"
+UiStyle.AMMO_EMPTY_IMAGE = "rbxassetid://92322022130084"
+UiStyle.AMMO_BULLETS_IMAGE = "rbxassetid://83055074920882"
 
 -- Hand-drawn Cell Integrity sprites replacing the flat player health bar.
 UiStyle.CELL_HEALTHY_IMAGE = "rbxassetid://92443945294202"

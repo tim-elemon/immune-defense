@@ -1161,6 +1161,7 @@ local function beginReload(player: Player, data: PlayerData)
 	local dur =
 		CombatMath.getReloadDuration(mode.reloadTime, data.owned, hpRatio, now < data.rallyUntil)
 	data.reloadingUntil = now + dur
+	player:SetAttribute("ReloadDuration", dur)
 	syncPlayerAmmo(player, data)
 end
 

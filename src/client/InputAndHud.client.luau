@@ -500,48 +500,58 @@ local function rebuildHotbar(classId: string, activeModeId: string)
 	end
 end
 
--- BOTTOM RIGHT: Ammo telemetry card.
-local ammoCard, ammoStroke =
-	UiStyle.glassPanel(screenGui, UDim2.fromOffset(164, 68), UDim2.new(1, -184, 1, -92), 14, nil)
-UiStyle.addDroplets(ammoCard, 2)
+-- BOTTOM RIGHT: Hand-drawn cartridge belt (zero numbers, zero "ammo" text).
+local AMMO_W, AMMO_H = 148, 270
+local AMMO_BOTTOM_Y = math.round(AMMO_H * 0.7617)
+local AMMO_TOP_FRACS =
+	{ 0.7076, 0.6643, 0.6264, 0.5830, 0.5415, 0.4910, 0.4440, 0.3935, 0.3448, 0.2798, 0.2166 }
+
+local ammoCard = Instance.new("Frame")
+ammoCard.Name = "AmmoBeltHud"
+ammoCard.Size = UDim2.fromOffset(AMMO_W, AMMO_H)
+ammoCard.Position = UDim2.new(1, -138, 1, -264)
+ammoCard.BackgroundTransparency = 1
 ammoCard.Visible = false
+ammoCard.Parent = screenGui
 
-local ammoBig = Instance.new("TextLabel")
-ammoBig.Size = UDim2.fromOffset(84, 40)
-ammoBig.Position = UDim2.fromOffset(14, 7)
-ammoBig.BackgroundTransparency = 1
-ammoBig.TextColor3 = C.Text
-ammoBig.Font = UiStyle.FONT_TITLE
-ammoBig.TextSize = 34
-ammoBig.TextXAlignment = Enum.TextXAlignment.Right
-ammoBig.Text = "24"
-ammoBig.Parent = ammoCard
+local ammoBeltImg = Instance.new("ImageLabel")
+ammoBeltImg.Size = UDim2.fromScale(1, 1)
+ammoBeltImg.BackgroundTransparency = 1
+ammoBeltImg.ScaleType = Enum.ScaleType.Stretch
+ammoBeltImg.Image = UiStyle.AMMO_EMPTY_IMAGE
+ammoBeltImg.ZIndex = 1
+ammoBeltImg.Parent = ammoCard
 
-local ammoRes = Instance.new("TextLabel")
-ammoRes.Size = UDim2.fromOffset(52, 22)
-ammoRes.Position = UDim2.fromOffset(102, 21)
-ammoRes.BackgroundTransparency = 1
-ammoRes.TextColor3 = C.Muted
-ammoRes.Font = UiStyle.FONT_TITLE
-ammoRes.TextSize = 16
-ammoRes.TextXAlignment = Enum.TextXAlignment.Left
-ammoRes.Text = "/ 24"
-ammoRes.Parent = ammoCard
+local ammoBulletsClip = Instance.new("Frame")
+ammoBulletsClip.Name = "BulletsClip"
+ammoBulletsClip.AnchorPoint = Vector2.new(0, 1)
+ammoBulletsClip.Position = UDim2.fromOffset(0, AMMO_BOTTOM_Y)
+ammoBulletsClip.Size = UDim2.fromOffset(AMMO_W, AMMO_BOTTOM_Y - math.round(AMMO_H * 0.2166))
+ammoBulletsClip.BackgroundTransparency = 1
+ammoBulletsClip.ClipsDescendants = true
+ammoBulletsClip.ZIndex = 2
+ammoBulletsClip.Parent = ammoCard
 
-local ammoBarBg = Instance.new("Frame")
-ammoBarBg.Size = UDim2.new(1, -28, 0, 7)
-ammoBarBg.Position = UDim2.fromOffset(14, 49)
-ammoBarBg.BackgroundColor3 = Color3.fromRGB(36, 18, 24)
-ammoBarBg.BorderSizePixel = 0
-ammoBarBg.Parent = ammoCard
-UiStyle.corner(ammoBarBg, 4)
+local ammoBulletsImg = Instance.new("ImageLabel")
+ammoBulletsImg.Size = UDim2.fromOffset(AMMO_W, AMMO_H)
+ammoBulletsImg.Position = UDim2.fromOffset(0, -math.round(AMMO_H * 0.2166))
+ammoBulletsImg.BackgroundTransparency = 1
+ammoBulletsImg.ScaleType = Enum.ScaleType.Stretch
+ammoBulletsImg.Image = UiStyle.AMMO_BULLETS_IMAGE
+ammoBulletsImg.ZIndex = 2
+ammoBulletsImg.Parent = ammoBulletsClip
 
-local ammoBarFill = Instance.new("Frame")
-ammoBarFill.Size = UDim2.fromScale(1, 1)
-ammoBarFill.BackgroundColor3 = C.Gold
-ammoBarFill.BorderSizePixel = 0
-ammoBarFill.Parent = ammoBarBg
-UiStyle.corner(ammoBarFill, 4)
+local lastShownBullets = -1
+local function setAmmoBulletsVisible(count: number)
+	local n = math.clamp(count, 0, #AMMO_TOP_FRACS)
+	if n == lastShownBullets then
+		return
+	end
+	lastShownBullets = n
+	local topY = if n == 0 then AMMO_BOTTOM_Y else math.round(AMMO_H * AMMO_TOP_FRACS[n])
+	ammoBulletsClip.Size = UDim2.fromOffset(AMMO_W, math.max(0, AMMO_BOTTOM_Y - topY))
+	ammoBulletsImg.Position = UDim2.fromOffset(0, -topY)
+end
 
 local crosshairDot = Instance.new("Frame")
 crosshairDot.Size = UDim2.fromOffset(4, 4)
@@ -1703,9 +1713,6 @@ local function refreshHud()
 		if cCh then
 			cCh.Color = mc
 		end
-		ammoBarFill.BackgroundColor3 = mc
-		ammoStroke.Color = mc
-		ammoStroke.Transparency = 0.25
 	end
 	if classDef and classDef.ability then
 		abilityName.Text = string.upper(classDef.ability.name)
@@ -1715,18 +1722,10 @@ local function refreshHud()
 	local ammo = (player:GetAttribute("Ammo") or 0) :: number
 	local maxAmmo = math.max(1, (player:GetAttribute("MaxAmmo") or 1) :: number)
 	local reloading = player:GetAttribute("Reloading") == true
-	ammoBig.Text = if reloading then "RLD" else tostring(ammo)
-	ammoBig.TextColor3 = if reloading
-		then C.Gold
-		elseif ammo <= math.ceil(maxAmmo * 0.25) then C.Danger
-		else C.Text
-	ammoRes.Text = `/ {maxAmmo}`
 	if not reloading then
-		UiStyle.tween(
-			ammoBarFill,
-			UiStyle.FAST_TWEEN,
-			{ Size = UDim2.fromScale(ammo / maxAmmo, 1) }
-		)
+		local ratio = math.clamp(ammo / maxAmmo, 0, 1)
+		local shown = if ratio <= 0 then 0 else math.ceil(ratio * #AMMO_TOP_FRACS - 1e-4)
+		setAmmoBulletsVisible(shown)
 	end
 	topStroke.Color = if hpRatio < 0.3 then C.Danger else C.FleshBorder
 	topStroke.Transparency = if hpRatio < 0.3 then 0.05 else 0.18
@@ -2195,11 +2194,13 @@ RunService.RenderStepped:Connect(function(dt)
 	local reloadPos = Vector3.zero
 	local reloadRot = CFrame.identity
 	if reloading and mode then
-		local dur = if rallyActive
-			then mode.reloadTime / CombatMath.RALLY_RELOAD_MULT
+		local serverDur = player:GetAttribute("ReloadDuration") :: number?
+		local dur = if serverDur and serverDur > 0.05
+			then serverDur
+			elseif rallyActive then mode.reloadTime / CombatMath.RALLY_RELOAD_MULT
 			else mode.reloadTime
 		local t = math.clamp((now - reloadStartedAt) / math.max(0.1, dur), 0, 1)
-		ammoBarFill.Size = UDim2.fromScale(t, 1)
+		setAmmoBulletsVisible(math.floor(t * #AMMO_TOP_FRACS + 0.001))
 
 		-- Multi-stage organic peristaltic reload animation (dip -> squeeze/pulse refill -> hydraulic snap).
 		if t < 0.28 then
