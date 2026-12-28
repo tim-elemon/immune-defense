@@ -74,7 +74,6 @@ type EnemyEntity = {
 	hookUntil: number,
 	hookSide: number,
 	trapStunnedBy: Player?,
-	trapShockDamage: boolean,
 	pinnedBy: Player?, -- Sticky Pseudopods
 	pinnedAt: number,
 	dragTo: Vector3?,
@@ -117,6 +116,7 @@ type TrapEntity = {
 	radius: number,
 	expiresAt: number,
 	triggered: boolean,
+	caught: { [Instance]: boolean },
 }
 
 type EnemyProjEntity = {
@@ -127,6 +127,17 @@ type EnemyProjEntity = {
 	damage: number,
 	organDamage: number,
 	expiresAt: number,
+}
+
+type GlobEntity = {
+	part: BasePart,
+	owner: Player,
+	pos: Vector3,
+	vel: Vector3,
+	gravity: number,
+	size: number,
+	expiresAt: number,
+	burst: (Vector3, EnemyEntity?, boolean) -> (),
 }
 
 type TrapProjEntity = {
@@ -183,6 +194,7 @@ local zones: { ZoneEntity } = {} -- patches, beacons and spikes that belong to a
 local traps: { TrapEntity } = {}
 local trapProjectiles: { TrapProjEntity } = {}
 local enemyProjectiles: { EnemyProjEntity } = {}
+local globs: { GlobEntity } = {} -- mortar shots, thrown bodies and the like
 local state = WaveState.new(1)
 local spawnCooldown = 0
 local betweenWaveTimer = 0
@@ -306,6 +318,7 @@ local function clearEntities()
 	end
 	table.clear(puddles)
 	table.clear(zones)
+	table.clear(globs)
 	table.clear(pickups) -- their parts lie in the folder wiped below
 	for _, t in traps do
 		t.part:Destroy()
@@ -739,6 +752,34 @@ local function addZone(
 	})
 end
 
+-- Something heavy that flies until it meets flesh or an enemy. `burst` gets the place, the enemy and whether its weak
+-- point was hit.
+local function throwGlob(
+	owner: Player,
+	name: string,
+	color: Color3,
+	size: number,
+	pos: Vector3,
+	vel: Vector3,
+	gravity: number,
+	seconds: number,
+	burst: (Vector3, EnemyEntity?, boolean) -> ()
+)
+	local part = makeGlob(name, size, color)
+	part.Position = pos
+	part.Parent = getActiveFxFolder()
+	table.insert(globs, {
+		part = part,
+		owner = owner,
+		pos = pos,
+		vel = vel,
+		gravity = gravity,
+		size = size,
+		expiresAt = Workspace:GetServerTimeNow() + seconds,
+		burst = burst,
+	})
+end
+
 local function deployTrapAt(owner: Player, dropPos: Vector3)
 	local data = playerData[owner]
 	if not data then
@@ -769,6 +810,7 @@ local function deployTrapAt(owner: Player, dropPos: Vector3)
 		radius = CombatMath.TRAP_RADIUS,
 		expiresAt = expiresAt,
 		triggered = false,
+		caught = {},
 	})
 end
 
@@ -979,7 +1021,6 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		hookUntil = 0,
 		hookSide = 0,
 		trapStunnedBy = nil,
-		trapShockDamage = false,
 		pinnedBy = nil,
 		pinnedAt = 0,
 		dragTo = nil,
@@ -1091,6 +1132,12 @@ local function applyKillRewards(owner: Player, enemy: EnemyEntity, now: number, 
 		data.abilityReadyAt = now
 		if data.owned.hook_reload then
 			putBack(owner, data, CombatMath.NKT_HOOK_RELOAD_SHELLS)
+		end
+		if data.owned.blood_tether then
+			-- 1 while it is still on its way or just here, 0 when the refund window closes.
+			local window = CombatMath.NKT_HOOK_REFUND_WINDOW
+			local left = (enemy.hookUntil + window - now) / (CombatMath.NKT_HOOK_HOLD + window)
+			heal(owner, CombatMath.NKT_TETHER_HEAL * math.clamp(left, 0, 1))
 		end
 	end
 	syncPlayerAmmo(owner, data)
@@ -1207,10 +1254,7 @@ local function reelEnemy(enemy: EnemyEntity, dt: number, now: number): boolean
 	enemy.hookedAt = now -- the refund window starts when it is let go
 	if not enemy.hookArrived and to.Magnitude <= speed * dt + 1 then
 		enemy.hookArrived = true
-		enemy.hookUntil = now
-			+ CombatMath.NKT_HOOK_HOLD
-			+ (if data.owned.blood_tether then CombatMath.NKT_TETHER_HOLD else 0)
-			+ (call(by :: Player, data, "hold") or 0)
+		enemy.hookUntil = now + CombatMath.NKT_HOOK_HOLD
 		enemy.rootUntil = math.max(enemy.rootUntil, enemy.hookUntil)
 		data.movedAt, data.hookAt = now, now;
 		(by :: Player):SetAttribute("ChokeUntil", now + Tuning.Perks.ChokeTime)
@@ -1224,8 +1268,6 @@ local function reelEnemy(enemy: EnemyEntity, dt: number, now: number): boolean
 				now
 			)
 		end
-	elseif enemy.hookArrived and data.owned.blood_tether then
-		heal(by :: Player, CombatMath.NKT_TETHER_HEAL * dt)
 	end
 	return true
 end
@@ -1248,9 +1290,6 @@ local function applyEnemyDamage(
 		call(owner, ownerData, "hit", mode, hit, enemy, now)
 	end
 	if hit.slowDuration > 0 then
-		if ownerData and mode.id == "Cytokine" and enemy.slowUntil <= now then
-			call(owner, ownerData, "slowed", now)
-		end
 		enemy.slowUntil = math.max(enemy.slowUntil, now + hit.slowDuration)
 		enemy.slowFactor = math.min(enemy.slowFactor, hit.slowFactor)
 	end
@@ -1515,7 +1554,7 @@ end
 G.enemies, G.playerData, G.traps, G.zones = enemies, playerData, traps, zones
 G.fx, G.rootOf, G.glob, G.folder, G.zone = fx, rootOf, makeGlob, getActiveFxFolder, addZone
 G.heal, G.hurt, G.blast, G.putBack, G.land = heal, hurtEnemy, applyAreaBlast, putBack, landHit
-G.sync, G.hook, G.state = syncPlayerAmmo, hookEnemy, state
+G.sync, G.hook, G.state, G.throw = syncPlayerAmmo, hookEnemy, state, throwGlob
 function G.organ(): BasePart?
 	return world.organPart
 end
@@ -2165,7 +2204,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	end
 	data.lastFireTime = shotTime
 	data.shotCounter += 1
-	call(player, data, "fire", mode, now)
+	call(player, data, "fire", mode, now, dir.Unit)
 	if not bottomless then
 		data.magAmmo[data.ammoMode] = ammo - 1
 		syncPlayerAmmo(player, data)
@@ -2506,7 +2545,7 @@ RunService.Heartbeat:Connect(function(dt)
 			if cDef and cDef.apoptosisDrain > 0 and player.Character then
 				local hum = player.Character:FindFirstChildOfClass("Humanoid")
 				if hum and hum.Health > 0 then
-					local drain = cDef.apoptosisDrain * (call(player, data, "drain") or 1)
+					local drain = cDef.apoptosisDrain * (call(player, data, "drain", now) or 1)
 					hum.Health = CombatMath.applyApoptosis(hum.Health, drain, dt)
 				end
 			end
@@ -2600,6 +2639,38 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
+	for i = #globs, 1, -1 do
+		local glob = globs[i]
+		if not glob then
+			continue -- a burst ended the wave and cleared the list
+		end
+		glob.vel -= Vector3.yAxis * glob.gravity * dt
+		local step = glob.vel * dt
+		local dir = step.Unit
+		local wall = G.cast(glob.pos, step, glob.owner)
+		local reach = if wall then (wall.Position - glob.pos).Magnitude else step.Magnitude
+		local met: EnemyEntity?, weak = nil, false
+		for _, enemy in enemies do
+			local function near(target: Vector3, radius: number): number?
+				local to = target - glob.pos
+				local along = math.clamp(to:Dot(dir), 0, reach)
+				return if (to - dir * along).Magnitude <= radius + glob.size / 2 then along else nil
+			end
+			local onWeak = near(enemy.weakpoint.Position, enemy.weakpoint.Size.X / 2)
+			local along = onWeak or near(enemy.primary.Position, enemy.scale * 1.5)
+			if along then
+				met, weak, reach = enemy, onWeak ~= nil, along
+			end
+		end
+		glob.pos += dir * reach
+		glob.part.Position = glob.pos
+		if wall or met or now >= glob.expiresAt then
+			table.remove(globs, i)
+			glob.part:Destroy()
+			glob.burst(glob.pos, met, weak)
+		end
+	end
+
 	-- Update enemy ranged bio-bolts.
 	for epi = #enemyProjectiles, 1, -1 do
 		local ep = enemyProjectiles[epi]
@@ -2653,7 +2724,7 @@ RunService.Heartbeat:Connect(function(dt)
 		else
 			local ownerData = playerData[trap.owner]
 			local owned = if ownerData then ownerData.owned else {}
-			for _, enemy in enemies do
+			for _, enemy in table.clone(enemies) do
 				local d = (enemy.basePos - trap.pos).Magnitude
 				if d <= trap.radius + enemy.scale * 1.1 then
 					trap.triggered = true
@@ -2664,8 +2735,12 @@ RunService.Heartbeat:Connect(function(dt)
 					)
 					enemy.slowFactor = math.min(enemy.slowFactor, 0.35)
 					enemy.trapStunnedBy = trap.owner
-					if owned.trap_overcharge then
-						enemy.trapShockDamage = true
+					if owned.trap_overcharge and not trap.caught[enemy.model] then
+						trap.caught[enemy.model] = true
+						fx("blast", enemy.primary.Position, 5, Color3.fromRGB(239, 222, 152))
+						if hurtEnemy(enemy, CombatMath.TRAP_OVERCHARGE_DAMAGE, trap.owner, now) then
+							continue
+						end
 					end
 					if owned.netosis_anchor and not enemy.isDummy then
 						local toCenter = trap.pos - enemy.basePos
@@ -2749,14 +2824,6 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 		elseif now >= enemy.burnUntil then
 			enemy.burnStacks = 0
-		end
-
-		if enemy.trapShockDamage and enemy.rootUntil <= now then
-			enemy.trapShockDamage = false
-			fx("blast", enemy.primary.Position, 5, Color3.fromRGB(239, 222, 152))
-			if hurtEnemy(enemy, CombatMath.TRAP_OVERCHARGE_DAMAGE, enemy.trapStunnedBy, now) then
-				continue
-			end
 		end
 
 		updateHealthBar(enemy, now)

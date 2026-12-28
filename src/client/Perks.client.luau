@@ -120,7 +120,8 @@ RunService.RenderStepped:Connect(function()
 			end
 		end
 	end
-	Movement.perkMult = if chasing then P.ChemoSpeed else 1
+	local windy = Workspace:GetServerTimeNow() < ((me:GetAttribute("WindUntil") or 0) :: number)
+	Movement.perkMult = (if chasing then P.ChemoSpeed else 1) * (if windy then P.WindSpeed else 1)
 
 	if perks.trap_jump and root and fighting and os.clock() - launchedAt > 0.8 then
 		local folder = Workspace:FindFirstChild("ImmuneActiveFx")

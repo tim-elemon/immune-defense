@@ -402,6 +402,8 @@ local function dress(part: Instance)
 	elseif part.Name == "HunterCell" or part.Name == "Antigen" then
 		weave(part, 1.8, 5, part.Color, 0.35, false)
 		tail(part, part.Color, 1.2, 14)
+	elseif part.Name == "Corpse" or part.Name == "MortarGlob" then
+		tail(part, part.Color, part.Size.X * 0.8, 26)
 	elseif part.Name == "NetosisProjectile" then
 		weave(part, 1.9, 6, GOLD, 0.4, false)
 		tail(part, GOLD, 1.6, 18)

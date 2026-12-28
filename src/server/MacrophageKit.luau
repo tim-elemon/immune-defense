@@ -61,7 +61,7 @@ function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
 		player,
 		if data.owned.giant_cell and stacks > 0
 			then `GIANT CELL · {stacks}`
-			elseif data.owned.cytokine_storm then `STORM · {data.kit.storm or 0} / {P.StormSlows}`
+			elseif data.owned.cytokine_storm then `STORM · {data.kit.storm or 0} / {P.StormKills}`
 			else ""
 	)
 end
@@ -129,13 +129,9 @@ function Kit.bolt(G: any, player: Player, data: any, pos: Vector3): boolean
 	return true
 end
 
--- A Cytokine hit on an enemy that was not slow yet.
-function Kit.slowed(G: any, player: Player, data: any, now: number)
-	if not data.owned.cytokine_storm then
-		return
-	end
+local function storm(G: any, player: Player, data: any, now: number)
 	data.kit.storm = (data.kit.storm or 0) + 1
-	if data.kit.storm >= P.StormSlows then
+	if data.kit.storm >= P.StormKills then
 		data.kit.storm = 0
 		G.fx("blast", G.rootOf(player).Position, 60, CYAN)
 		for _, enemy in G.enemies do
@@ -144,7 +140,10 @@ function Kit.slowed(G: any, player: Player, data: any, now: number)
 	end
 end
 
-function Kit.kill(_: any, player: Player, data: any, _: any, now: number)
+function Kit.kill(G: any, player: Player, data: any, enemy: any, now: number)
+	if data.owned.cytokine_storm and enemy.slowUntil > now and G.rootOf(player) then
+		storm(G, player, data, now)
+	end
 	if data.owned.giant_cell then
 		data.kit.shrinkAt = now + P.GiantFade
 		if (data.kit.giant or 0) < P.GiantMost then

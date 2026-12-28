@@ -127,7 +127,7 @@ Adaptations.POOL = {
 		id = "trap_overcharge",
 		classId = "Neutrophil",
 		name = "Trap Overcharge",
-		description = "Enemies take a shock when a NETosis Trap lets them go.",
+		description = "Enemies take a shock the moment a NETosis Trap catches them.",
 		strength = "common",
 	},
 	{
@@ -236,7 +236,7 @@ Adaptations.POOL = {
 		id = "blood_tether",
 		classId = "NKT",
 		name = "Blood Tether",
-		description = "You hold hooked enemies 1 s longer, and they feed you health until you kill them.",
+		description = "Killing a hooked enemy heals up to 30 HP. The faster you do it, the more.",
 		strength = "common",
 	},
 	{
@@ -308,14 +308,14 @@ Adaptations.POOL = {
 		id = "cytokine_storm",
 		classId = "Macrophage",
 		name = "Cytokine Storm",
-		description = "Slow 40 enemies with Cytokine and the whole room freezes for 4 s.",
+		description = "Kill 15 slowed enemies and the whole room freezes for 4 s.",
 		strength = "mutation",
 	},
 	{
 		id = "second_wind",
 		classId = "Neutrophil",
 		name = "Second Wind",
-		description = "Your life stops draining while three or more enemies are near you.",
+		description = "Every kill stops your life drain for 4 s and makes you 15% faster.",
 		strength = "mutation",
 	},
 	{

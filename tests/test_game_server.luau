@@ -650,6 +650,15 @@ step(0.1)
 shoot(weak(list[4]))
 assert(neighbour == 1 and hpBar(list[5]) < 1, "five stacks must go off and hurt the neighbour")
 
+list = lab("Neutrophil", "trap_overcharge", "EColi")
+char:FindFirstChild("HumanoidRootPart").Position = body(list[4]).Position + Vector3.new(0, 0, 10)
+send("UseAbility", Vector3.zero, -Vector3.zAxis)
+step(0.1)
+step(0.1)
+local shocked = hpBar(list[4])
+step(0.1)
+assert(shocked < 1 and hpBar(list[4]) == shocked, "one shock, on the catch")
+
 list = lab("Neutrophil", "sticky_webbing", "EColi", "EColi")
 local trapAt = body(list[4]).Position
 char:FindFirstChild("HumanoidRootPart").Position = trapAt + Vector3.new(0, 0, 10)
@@ -703,15 +712,25 @@ hookFrom(list[4], 110)
 local long = 1 - hpBar(list[4])
 assert(short > 0 and long > short * 1.8, `a longer pull must hurt more: {short} / {long}`)
 
-list = lab("NKT", "blood_tether", "Klebsiella")
-hum.Health = 40
-hookFrom(list[4], 40)
-assert(hum.Health > 45, "a held enemy feeds its holder")
-step(2)
-step(0.1)
-local fed = hum.Health
-step(1)
-assert(hum.Health == fed, "an enemy let go feeds nobody")
+-- Hooks an enemy in from 40 studs and finishes it `wait` seconds after it has arrived.
+local function hookKill(enemy, wait)
+	step(10)
+	assert(enemy.Parent)
+	hookFrom(enemy, 40)
+	step(wait)
+	rayTarget = weak(enemy)
+	send("FireShot", char:FindFirstChild("Head").Position, -Vector3.zAxis) -- back towards the others
+	rayTarget = nil
+	assert(not enemy.Parent, "this test needs a kill")
+end
+list = lab("NKT", "blood_tether", "Streptococcus", "Streptococcus")
+local function fedBy(enemy, wait)
+	hum.Health = 40
+	hookKill(enemy, wait)
+	return hum.Health - 40
+end
+local quick, slow = fedBy(list[4], 0), fedBy(list[5], 0.5)
+assert(quick > slow and slow > 0, `a faster kill must heal more: {quick} / {slow}`)
 
 list = lab("NKT", "savage_momentum")
 hum.Health = 50
@@ -824,18 +843,18 @@ assert(char.Scale == 1, "a giant without kills shrinks")
 
 list = lab("Macrophage", "cytokine_storm")
 send("SwitchAmmo", "Cytokine")
-for _ = 1, 100 do
-	step(4)
+local melted = 0
+while melted < P.StormKills do
+	assert(not list[1]:GetAttribute("IsRooted"), "too early")
+	step(1)
+	shoot(body(list[2]))
 	if not list[2].Parent then
-		send("LabSpawnDummy", "Staphylococcus")
+		melted += 1
+		send("LabSpawnDummy", "Streptococcus")
 		list[2] = liveEnemies()[#liveEnemies()]
 	end
-	shoot(body(list[2]))
-	step(0.1)
-	if list[1]:GetAttribute("IsRooted") then
-		break
-	end
 end
+step(0.1)
 assert(list[1]:GetAttribute("IsRooted"), "the storm must freeze everybody")
 
 list = perkLab("Neutrophil", 3, "recycle")
@@ -994,15 +1013,21 @@ step(3)
 hookFrom(list[2], 40)
 assert(remaining("AbilityReadyAt") > 0, "both hooks are used up")
 
-list = perkLab("NKT", 5, "throw")
-hookFrom(list[2], 60)
-assert(list[2]:GetAttribute("HookedBy") == 1)
-local held = body(list[2]).Position
-send("UseAbility", root().Position, Vector3.yAxis)
+list = perkLab("NKT", 5, "throw", "Streptococcus")
+hookKill(list[4], 0)
+local thrown = workspace:FindFirstChild("ImmuneActiveFx"):FindFirstChild("Corpse")
+local from = thrown.Position
+step(0.1)
+assert((thrown.Position - from).Magnitude > 10 and #liveEnemies() == 3)
 for _ = 1, 15 do
 	step(0.1)
 end
-assert((body(list[2]).Position - held).Magnitude > 60 and hpBar(list[2]) < 1, "thrown and burst")
+assert(not thrown.Parent, "it must burst")
+local burst = 0
+for _, enemy in list do
+	burst += if not enemy.Parent or hpBar(enemy) < 1 then 1 else 0
+end
+assert(burst > 1, "the burst must hurt somebody else")
 
 list = perkLab("NKT", 3, "wall_hunter")
 step(1)
@@ -1279,32 +1304,60 @@ local function matchAs(class, level, perk)
 	assert(player:GetAttribute("Perks") == perk)
 	return liveEnemies()[1]
 end
--- An enemy beside the player bites; the one on the hook takes it.
-local function bitten(perk)
-	local first = matchAs("NKT", 3, perk)
-	for _ = 1, 100 do
-		if #liveEnemies() >= 2 then
-			break
-		end
-		step(0.2)
-	end
-	local me = char:FindFirstChild("HumanoidRootPart")
-	me.Position = first:FindFirstChild("Body").Position + Vector3.new(0, 0, 4)
-	rayTarget = first:FindFirstChild("Body")
-	send("UseAbility", me.Position, -Vector3.zAxis)
-	rayTarget = nil
+-- Every kill stops the life drain for a while.
+store = { User_1 = { dna = { Neutrophil = 1e5 }, picks = {}, comfort = {} } }
+offerIds = { "second_wind" }
+startMatch("Neutrophil")
+clearWave()
+step(3)
+clearWave()
+send("PickAdaptation", "second_wind")
+step(11)
+step(1)
+hum.Health = 80
+step(1)
+assert(hum.Health < 80, "it drains until the first kill")
+prey = liveEnemies()[1]
+while prey.Parent do
 	step(0.1)
-	step(0.1)
-	assert(first:GetAttribute("HookedBy") == 1)
-	hum.Health = 100
-	for _ = 1, 16 do
-		step(0.1)
-	end
-	return hum.Health, first
+	shoot(weak(prey))
 end
-assert(bitten("tight_choke") < 100, "this test needs a bite")
-local unhurt, shield = bitten("flesh_shield")
-assert(unhurt == 100 and (not shield.Parent or hpBar(shield) < 1), "the held enemy takes the bite")
+hum.Health = 80
+step(1)
+assert(hum.Health == 80)
+step(P.WindTime)
+assert(hum.Health < 80)
+
+-- A skin from a hooked kill takes the next bite, and only that one.
+matchAs("NKT", 3, "flesh_shield")
+prey = liveEnemies()[1]
+while prey.Parent do
+	if not prey:GetAttribute("HookedBy") then
+		step(7)
+		hookFrom(prey, 20)
+	end
+	step(0.65)
+	shoot(weak(prey))
+end
+step(0.1)
+assert(player:GetAttribute("Meter") == "SKIN · 1", player:GetAttribute("Meter"))
+hum.Health = 100
+for _ = 1, 300 do
+	if player:GetAttribute("Meter") == "" then
+		break
+	end
+	local near = liveEnemies()[1]
+	if near then
+		root().Position = body(near).Position + Vector3.new(0, 0, 4)
+	end
+	step(0.1)
+end
+assert(player:GetAttribute("Meter") == "" and hum.Health == 100, "the skin takes the bite")
+for _ = 1, 40 do
+	root().Position = body(liveEnemies()[1]).Position + Vector3.new(0, 0, 4)
+	step(0.1)
+end
+assert(hum.Health < 100)
 
 -- Enemy bolts become ammo while the shield is up.
 local shooter = matchAs("Macrophage", 5, "opsonin_shield")

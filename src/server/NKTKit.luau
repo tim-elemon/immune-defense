@@ -6,48 +6,44 @@ local P = require(Shared:WaitForChild("Tuning")).Perks
 local RED = Color3.fromRGB(255, 72, 96)
 local Kit = {}
 
-local function heldBy(G: any, player: Player): any
-	for _, enemy in G.enemies do
-		if enemy.hookHeld and enemy.hookArrived and enemy.hookedBy == player then
-			return enemy
-		end
-	end
-	return nil
-end
-
--- Extra seconds a hooked enemy stays in your grip.
-function Kit.hold(_: any, _: Player, data: any): number
-	return (if data.perks.flesh_shield then P.ShieldHold else 0)
-		+ (if data.perks.throw then P.ThrowHold else 0)
-end
-
--- Damage on its way to the player. True when the enemy in their grip takes it instead.
-function Kit.guard(G: any, player: Player, data: any, amount: number, now: number): boolean
-	local enemy = data.perks.flesh_shield and heldBy(G, player)
-	if enemy then
-		G.fx("impact", enemy.basePos, RED, false)
-		G.hurt(enemy, amount * P.ShieldTakes, player, now)
-	end
-	return enemy ~= nil and enemy ~= false
-end
-
-function Kit.ability(
-	G: any,
-	player: Player,
-	data: any,
-	_: Vector3,
-	dir: Vector3,
-	now: number
-): boolean
-	local enemy = data.perks.throw and heldBy(G, player)
-	if not enemy then
+-- A hit on its way to the player. True when a skin takes it.
+function Kit.guard(G: any, player: Player, data: any): boolean
+	if (data.kit.skins or 0) == 0 then
 		return false
 	end
-	enemy.hookHeld = false
-	enemy.model:SetAttribute("HookedBy", nil)
-	enemy.rootUntil = now + P.ThrowTime + 0.2 -- flies, does not swim
-	data.kit.thrown = { enemy = enemy, dir = dir, landsAt = now + P.ThrowTime }
+	data.kit.skins -= 1
+	G.fx("impact", G.rootOf(player).Position, RED, true)
 	return true
+end
+
+function Kit.fire(_: any, _: Player, data: any, _: any, _: number, dir: Vector3)
+	data.kit.aim = dir
+end
+
+-- Throw: the body flies on, at the enemy closest to where the player aims.
+local function throwBody(G: any, player: Player, data: any, enemy: any)
+	local dir = data.kit.aim or G.rootOf(player).CFrame.LookVector
+	local best = 0.8
+	for _, other in G.enemies do
+		local to = other.basePos - enemy.basePos
+		local line = if to.Magnitude > 1 then to.Unit:Dot(data.kit.aim or dir) else 0
+		if to.Magnitude <= P.ThrowReach and line > best then
+			best, dir = line, to.Unit
+		end
+	end
+	G.throw(
+		player,
+		"Corpse",
+		enemy.color,
+		2.6 * enemy.scale,
+		enemy.basePos,
+		dir * P.ThrowSpeed,
+		0,
+		P.ThrowTime,
+		function(pos: Vector3)
+			G.blast(pos, P.ThrowRadius, P.ThrowDamage, RED, player)
+		end
+	)
 end
 
 -- When the hook is ready again after a use. Twin Hooks keeps a second one waiting.
@@ -76,30 +72,7 @@ function Kit.pellets(
 			else 1)
 end
 
-function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
-	local thrown = data.kit.thrown
-	if thrown then
-		local enemy = thrown.enemy
-		local step = thrown.dir * P.ThrowSpeed * dt
-		local lands = now >= thrown.landsAt or enemy.hp <= 0
-		for _, other in G.enemies do
-			lands = lands
-				or (
-					other ~= enemy
-					and (other.basePos - enemy.basePos).Magnitude
-						<= (other.scale + enemy.scale) * 1.4
-				)
-		end
-		lands = lands or G.cast(enemy.basePos, step + thrown.dir * enemy.scale, player) ~= nil
-		if lands then
-			data.kit.thrown = nil
-			G.hurt(enemy, P.ThrowSelf, player, now)
-			G.blast(enemy.basePos, P.ThrowRadius, P.ThrowDamage, RED, player)
-		else
-			enemy.basePos += step
-		end
-	end
-
+function Kit.step(G: any, player: Player, data: any, _: number, now: number)
 	local root = G.rootOf(player)
 	if data.perks.wall_hunter and root and now >= (data.kit.loadAt or 0) then
 		data.kit.loadAt = now + P.HunterLoad
@@ -123,6 +96,7 @@ function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
 					>= math.max(data.abilityReadyAt, data.kit.spareReadyAt or 0)
 				then 1
 				else 0)}`
+			elseif (data.kit.skins or 0) > 0 then `SKIN · {data.kit.skins}`
 			else ""
 	)
 end
@@ -134,7 +108,16 @@ function Kit.kill(G: any, player: Player, data: any, enemy: any, now: number)
 		data.kit.grindUntil = now + P.GrindTime
 	end
 	local root = G.rootOf(player)
-	if data.owned.chain_hook and root and G.quickHookKill(enemy, player, now) then
+	if not root or not G.quickHookKill(enemy, player, now) then
+		return
+	end
+	if data.perks.flesh_shield then
+		data.kit.skins = math.min(P.Skins, (data.kit.skins or 0) + 1)
+	end
+	if data.perks.throw then
+		throwBody(G, player, data, enemy)
+	end
+	if data.owned.chain_hook then
 		local nearest, reach = nil, P.ChainHookReach
 		for _, other in G.enemies do
 			local away = (other.basePos - root.Position).Magnitude

@@ -229,7 +229,7 @@ Progression.TRACKS = {
 				{
 					id = "flesh_shield",
 					name = "Flesh Shield",
-					description = "You hold hooked enemies longer, and they take hits for you.",
+					description = "Killing a hooked enemy leaves its skin on you. It blocks the next hit. Two at most.",
 				},
 				{
 					id = "wall_hunter",
@@ -251,7 +251,7 @@ Progression.TRACKS = {
 				{
 					id = "throw",
 					name = "Throw",
-					description = "Use the hook again to hurl the enemy you hold. It bursts where it lands.",
+					description = "The body of an enemy killed on the hook flies on at the next one and bursts.",
 				},
 				{
 					id = "twin_hooks",
@@ -280,7 +280,7 @@ Progression.TRACKS = {
 				{
 					id = "execution",
 					name = "Execution",
-					description = "Leap between up to 6 enemies below half health and kill them. 75 s to recover.",
+					description = "Leap through the 6 nearest enemies. Every kill adds a leap, up to 12. 75 s to recover.",
 				},
 			},
 		},

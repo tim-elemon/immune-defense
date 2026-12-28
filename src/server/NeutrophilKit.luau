@@ -80,16 +80,8 @@ function Kit.moved(_: any, _: Player, data: any, kind: string)
 end
 
 -- How much of the life drain applies.
-function Kit.drain(G: any, player: Player, data: any): number
-	local root = G.rootOf(player)
-	if not data.owned.second_wind or not root then
-		return 1
-	end
-	local near = 0
-	for _, enemy in G.enemies do
-		near += if (enemy.basePos - root.Position).Magnitude <= P.WindReach then 1 else 0
-	end
-	return if near >= P.WindEnemies then 0 else 1
+function Kit.drain(_: any, player: Player, _: any, now: number): number
+	return if now < (player:GetAttribute("WindUntil") or 0) then 0 else 1
 end
 
 local function release(G: any, player: Player, data: any, pos: Vector3, now: number)
@@ -147,6 +139,9 @@ function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
 end
 
 function Kit.kill(G: any, player: Player, data: any, enemy: any, now: number, weak: boolean?)
+	if data.owned.second_wind then
+		player:SetAttribute("WindUntil", now + P.WindTime)
+	end
 	if weak and data.owned.swarm_signal then
 		release(G, player, data, enemy.basePos, now)
 	end
