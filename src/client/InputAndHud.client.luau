@@ -125,6 +125,8 @@ local slideAction = makeAction(
 	Enum.InputActionType.Bool,
 	{ Enum.KeyCode.C, Enum.KeyCode.LeftControl, Enum.KeyCode.ButtonB }
 )
+local jumpAction =
+	makeAction("Jump", Enum.InputActionType.Bool, { Enum.KeyCode.Space, Enum.KeyCode.ButtonA })
 local reloadAction =
 	makeAction("Reload", Enum.InputActionType.Bool, { Enum.KeyCode.R, Enum.KeyCode.ButtonX })
 local abilityAction =
@@ -154,6 +156,9 @@ local function loadViewModel(classId: string, modelName: string)
 			d.Anchored = true
 			d.CanCollide = false
 			d.CanQuery = false
+		elseif d:IsA("SurfaceAppearance") then
+			-- The pale textures burn out to white in the bright organ light this close to the camera.
+			d.Color = Color3.fromRGB(168, 156, 160)
 		end
 	end
 	local ch = clone:FindFirstChild("chamber", true)
@@ -664,6 +669,7 @@ scopeV.BackgroundTransparency = 0.35
 scopeV.BorderSizePixel = 0
 scopeV.Parent = sniperScope
 UiStyle.corner(crosshairDot, 2)
+GunFeel.addDashPips(crosshairDot)
 UiStyle.stroke(crosshairDot, C.Ink, 1, 0.35)
 
 local hitmarker = Instance.new("TextLabel")
@@ -2140,6 +2146,9 @@ end)
 dashAction.Pressed:Connect(Movement.dash)
 Movement.slideHeld = function()
 	return slideAction:GetState() == true
+end
+Movement.jumpHeld = function()
+	return jumpAction:GetState() == true
 end
 Movement.onEvent = function(kind, strength)
 	GunFeel.onMove(kind, strength)

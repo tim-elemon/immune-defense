@@ -33,6 +33,8 @@ lune run tests/test_combat_math.luau
 lune run tests/test_wave_state.luau
 lune run tests/test_game_server.luau
 lune run tests/test_scene_grade.luau
+lune run tests/test_move_math.luau
+lune run tests/test_organ_motion.luau
 rojo build -o /tmp/immune-defense.rbxl && rm -f /tmp/immune-defense.rbxl
 ```
 
@@ -49,16 +51,19 @@ Studio & Git notes:
 |---|---|
 | `src/shared/Classes.luau` | 4 unlocked classes (`Macrophage`, `Neutrophil`, `BCell`, `NKT`), weapon modes, ADS FOV, shotgun pellets/spread, active abilities |
 | `src/shared/Adaptations.luau` | **38** active behavioral adaptations (`Macrophage`: 11, `Neutrophil`: 9, `BCell`: 9, `NKT`: 9) — zero flat stat filler, zero death-contingent cards |
-| `src/shared/CombatMath.luau` | Pure math helpers (no `Vector3` global so Lune runs cleanly): hit resolution, weakpoint mult, reload/fire-rate scaling, B-Cell kill scaling & chain params, NKT hook range & 1s refund check, movement constants (`SLIDE_SPEED`, `JUMP_POWER`, `WALL_JUMP_*`), 3D swim pose & obstacle steering |
+| `src/shared/CombatMath.luau` | Pure math helpers (no `Vector3` global so Lune runs cleanly): hit resolution, weakpoint mult, reload/fire-rate scaling, B-Cell kill scaling & chain params, NKT hook range & 1s refund check, fire-rate check (`acceptShot`), 3D swim pose & obstacle steering |
 | `src/shared/Stages.luau` | 3 stages (`heart`, `lungs`, `liver`), 4 pathogen species per stage, organ max HP & spawn radii |
 | `src/shared/WaveState.luau` | 10-wave progression, `ADAPTATION_EVERY_WAVES = 2`, `ADAPTATION_DURATION = 25`, `SHIFT_WAIT_DURATION = 10`, passive organ regen (`1 HP/s`), pathogen-specific medical fatality reports |
-| `src/shared/Tuning.luau` | Every open look-and-feel choice in one table (auto-fire, auto-sprint, aim toggle, button size) |
+| `src/shared/Tuning.luau` | Every open look-and-feel choice in one table (touch, movement speeds, gun and camera feel, arena motion, visuals) |
+| `src/shared/MoveMath.luau`, `src/client/Movement.luau` | Movement: pure maths (tested in Lune) and the controller that owns the player's velocity |
+| `src/client/GunFeel.luau` | Recoil, gun kick and sway, camera lean, speed field of view, instant local tracers, dash dots |
+| `src/shared/OrganMotion.luau`, `src/shared/Flesh.luau`, `src/client/ArenaMotion.client.luau` | Living arena: how each organ moves (pure maths), tagging and posing of moving parts, the per-frame client driver |
 | `src/shared/Remotes.luau` | `ImmuneDefenseRemotes` folder (`FireShot`, `SwitchAmmo`, `Reload`, `UseAbility`, `PickAdaptation`, `OfferAdaptations`, `ShotFeedback`, `SelectClass`, `SelectStage`, `LabSetClass`, `LabToggleAdaptation`, `LabSpawnDummy`, `ReturnToHub`, `OpenHubMenu`, `GrapplePull`, `OrganHit`) |
-| `src/server/ArenaBuilder.luau` | Hospital Hub (`Dr. Ryan`, `Dr. Bernstein`, `Patient #07` deploy, 6 specimen tubes, Lab test-tube portal), Testing Lab chamber, organ-shaped enclosed arenas (`Heart`, `Lungs`, `Liver`), solid roof/floor slabs, shifting terrain hills/ceilings, spawn tunnels, bloodstream bubbles, smooth shadowless lighting |
+| `src/server/ArenaBuilder.luau` | Hospital Hub (`Dr. Ryan`, `Dr. Bernstein`, `Patient #07` deploy, 6 specimen tubes, Lab test-tube portal), Testing Lab chamber, organ-shaped enclosed arenas (`Heart`, `Lungs`, `Liver`), solid roof/floor slabs, one continuous floor of overlapping flesh, bulging walls and ceiling, spawn tunnels, bloodstream bubbles, smooth shadowless lighting |
 | `src/server/GameServer.server.luau` | Authoritative combat, multi-pellet shotgun path, sleek barrel-origin tracers, impact/death VFX in `Workspace.ImmuneActiveFx`, 3D swimming enemy AI, anti-stuck failsafe, `NETosisTrap`, `Rallying Ligands`, `Clonal Strike`, `Grappling Hook`, 10s post-adaptation shift wait, `OrganHit` broadcasts |
-| `src/client/InputAndHud.client.luau` | FPS viewmodels + ADS/scope + peristaltic reload, movement (fast walk/sprint, infinite slide + slide-hop, high jump, 8-dir wall jump), hand-drawn HUD (`Cell Integrity:`, `156×156` ability sphincter, edge-docked 11-bullet belt, inked hotbar, `[V]` owned-adaptations inspector), Hub NPC menus (`Dr. Ryan` 4-card class picker, `Dr. Bernstein` stage/diagnostic picker), Lab menu (`[G / B]`), Audio API SFX |
+| `src/client/InputAndHud.client.luau` | FPS viewmodels + ADS/scope + peristaltic reload, input actions, hand-drawn HUD (`Cell Integrity:`, `156×156` ability sphincter, edge-docked 11-bullet belt, inked hotbar, `[V]` owned-adaptations inspector), Hub NPC menus (`Dr. Ryan` 4-card class picker, `Dr. Bernstein` stage/diagnostic picker), Lab menu (`[G / B]`), Audio API SFX |
 | `src/client/TouchControls.client.luau` | Phone/tablet buttons. Drives the same `InputAction`s as the keyboard through scriptable `InputBinding`s, moves HUD pieces out from under the thumbs, optional auto-fire |
-| `src/client/EnemyAnimator.client.luau` | 60 FPS swim/wag/attack animations + organic arena breathing (`BioPulse`) |
+| `src/client/EnemyAnimator.client.luau` | 60 FPS swim/wag/attack animations + glow that follows the organ's rhythm |
 | `src/client/UiStyle.luau` | Inked wine-crimson & cream palette, `FredokaOne`/`Nunito` organic fonts, uploaded UI sprite IDs, `cellImageForRatio` |
 | `tests/` | `smoke.luau`, `test_adaptations.luau`, `test_combat_math.luau`, `test_wave_state.luau`, `test_game_server.luau` (runs the real server script against stand-in Roblox services) |
 | `assets/sculta/` | `.sculta` source scripts, `.glb` exports, `.png` quad previews (incl. `bcell_sniper.*`, `nkt_shotgun.*`) |
@@ -95,9 +100,10 @@ Studio & Git notes:
   - Bottom-right edge-docked **11-bullet cartridge belt** (no numbers, no `"ammo"` text; textured amber-rose parchment backing exposed as % drops; bullets return bottom-to-top during reload).
   - Left **`ADAPTATIONS [V]`** sidebar + **`[V]`** scrollable modal showing full descriptions of chosen adaptations.
   - Roblox default top-right CoreGui health bar is **disabled**.
-- **Movement:** `WalkSpeed = 24` (`28` sprint, `14` ADS), infinite momentum slide (`C` / `LeftControl`) + slide-hop, high jump (`JumpPower = 66`), 8-direction raycast wall jump (`Space` airborne near a wall).
+- **Movement** (numbers in `Tuning.Movement`): run `38`, no sprint. Slide (`C` / `Ctrl` / gamepad `B`, held, steerable, can be held before landing and turns fall speed into slide speed), jump out of a slide with a boost, up to 4 wall jumps before touching ground, 2 dashes (`Shift` / `L3`, two dots under the crosshair), slow fall along walls, holding jump keeps hopping. There is no standing crouch. The hub uses a calm walk at `24` without slide or dash.
+- **Living arena** (`Tuning.Arena`): floor, walls and ceiling follow one motion field per organ. Heart: double thump that spreads outward, walls squeeze and twist. Lungs: the whole room fills and empties. Liver: slow crawling waves. Between waves the floor takes a new shape over 7 seconds.
 
-- **Touch (phones/tablets):** `FIRE` (drag off it to keep aiming), `AIM`, `RELOAD`, `SLIDE`, `AUTO` (auto-fire, off by default) and the ability sprite cluster around Roblox's own jump button. Hotbar slots are tappable, tapping the top pill opens the lab menu or the adaptations list, and tapping outside a menu closes it. The whole HUD shrinks to fit (`UiStyle.fitToScreen`). Landscape only.
+- **Touch (phones/tablets):** `FIRE` (drag off it to keep aiming), `AIM`, `RELOAD`, `JUMP`, `DASH`, `SLIDE` (tap; it holds until you jump or tap again), `AUTO` (auto-fire, off by default) and the ability sprite. `JUMP` is ours and sits where Roblox's button would be. Hotbar slots are tappable, tapping the top pill opens the lab menu or the adaptations list, and tapping outside a menu closes it. The whole HUD shrinks to fit (`UiStyle.fitToScreen`). Landscape only.
 
 ---
 
@@ -162,8 +168,10 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Decided:** the cut Macrophage `Overclocked Golgi` slot stays empty for now.
 - **Decided:** B-Cell kill scaling is additive (`+5%` per `10` kills, capped at `100%`), resets every run, and ignores Testing Lab kills.
 - **Decided:** phones are a target platform. Touch controls were checked in Studio's iPhone 17 Pro simulator, not yet on a real phone.
-- **Open options for the user** (all in `Tuning.luau`): auto-fire on by default, aim as hold instead of tap, auto-sprint off, button size, and the strength of each visual layer (`Tuning.Visuals`: grade, bloom, vein glow and pulse, light shafts, amount of detail).
+- **Open options for the user** (all in `Tuning.luau`): auto-fire on by default, aim or slide as hold instead of tap, button size, everything in `Tuning.Movement`, `Tuning.Feel` (set parts to 0 for motion sickness) and `Tuning.Arena`, and the strength of each visual layer (`Tuning.Visuals`: grade, bloom, vein glow and pulse, light shafts, amount of detail).
 - **Not checked:** frame rate of the new visuals on a real phone. The arena gained about 1,000 small parts; lower `Tuning.Visuals.Detail` first if phones struggle.
+- **Balance to watch:** players are much faster than before, so enemies hit them less often. Enemy numbers have not been changed for this.
+- **Not checked for the movement and arena work:** a real phone, a gamepad, two or more players, and how fair hits feel against moving walls with high ping.
 - **Performance warning:** the server moves every enemy visual every frame, which may be heavy at wave 10 with 4 players.
 - **Missing source:** `assets/sculta/nkt_shotgun.sculta` is not in the repo; only the exported `.glb` and `.png` are.
 - **Live checks still worth doing during next playtest:**
@@ -183,6 +191,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 1. Read the code a change touches, then reproduce the problem (headless test or live playtest) before fixing it.
 2. Make the smallest complete change in `src/`; Rojo syncs it.
 3. Run the checks in section 2, then playtest through the Studio MCP: `start_stop_play`, read state with `execute_luau`, act with `user_mouse_input` / `user_keyboard_input`, look with `screen_capture`, and read `get_console_output`.
+   - **Bots:** fire scriptable `InputBinding`s on the actions in `ReplicatedStorage.ImmuneDefenseControls` (`Jump`, `Slide`, `Dash`, `Fire`, `Ability`) and `PlayerModule.InputContexts.CharacterContext.MoveAction`. This runs the real controls.
+   - **Movement changes need a stuck survey:** drop the bot at random spots, count those it cannot leave, then let it play randomly and measure the longest standstill. Do it in all three organs. Keep the bot alive, and count only while `Phase` is `Wave` (Defeat locks movement). `ReturnToHub` is ignored during a wave, so restart Play to change organ and confirm `Workspace.StageId`.
 4. For phones, set a device with `StudioDeviceSimulatorService:SetDeviceAsync("iphone_17_pro")` in Edit mode before pressing Play.
 5. Update this file, commit, push, and give the user the options that are still open.
 
@@ -202,9 +212,18 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **A `Beam` samples its transparency only at segment ends.** With `Segments = 1` and transparent ends the old light shafts were never visible. A beam's texture runs along image Y.
 - **Hub sun shadows linger in the light grid** after switching to an organ, as hard dark blocks. The organs use no sun (`Brightness = 0`), only ambient and point lights.
 - **`applyBioMaterial` with a real variant replaces a `Neon` fallback.** Pass `"__none__"` when a part must glow.
-- **A `MaterialVariant` does nothing on a mesh that has a `TextureID`.** Use a `SurfaceAppearance`. A mesh without UVs shows only flat colour.
+- **A `MaterialVariant` does nothing on a mesh that has a `TextureID`.** Use a `SurfaceAppearance`. A variant only shows when the part's `Material` equals the variant's `BaseMaterial`.
 - **Place detail by raycasting the real walls**, which are about 40 studs thick; the old veins were buried inside them.
 - **Judge lighting from the player's position.** A capture from a far camera shows light-grid artefacts that players do not see, and the reverse.
+- **The server must never write a living player's `CFrame`.** The old shifting hills did, from an out-of-date copy, and that was the main cause of getting stuck.
+- **Being unable to fall counts as standing.** Without that rule a player wedged between a hill and a wall is "in the air" for ever and cannot jump.
+- **Collisions must never add speed.** Physics pushing a player out of a wall turned 56 into 77. Only `Movement` and `Movement.launch` may raise speed.
+- **The floor may not drop faster than gravity**, or players float off it at every beat. A test checks this.
+- **Moving scenery needs no network traffic** when it is a pure function of `GetServerTimeNow()`. The server poses its own copy in a `WorldModel` for hit tests.
+- **Parts welded to an anchored part follow `BulkMoveTo`**, so detail rides on the flesh for free. An anchored part's `AssemblyLinearVelocity` tells `Movement` how fast the surface moves.
+- **Switching off the Humanoid's jump also removes Roblox's touch jump button.** Jump is therefore our own `InputAction` with its own button.
+- **Luau reads a local used above its declaration as a global `nil`.** Lune does not load client scripts, so only the Studio console shows it. Read the console after every client change.
+- **The Character Controller Library is still a Studio beta** (December 2026) that the owner must switch on, so the game does not depend on it. Look again when it leaves beta.
 
 ---
 
@@ -218,3 +237,6 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Each organ has its own temperature:** heart arterial crimson, lungs rose and lilac, liver rust and amber. Light comes from inside the tissue, never from a sky.
 - **Glow means life:** capillaries, lipid beads, lamps and pathogen membranes glow in their own colour and flush with the heartbeat. Dead matter (mounds, ribs, tendons) stays dark.
 - **Relief stays soft and wet.** Normal maps average about 12 degrees of tilt; stronger ones read as pitted skin.
+- **The arena is a living body, not a room with moving props.** Floor, walls and ceiling are one continuous surface, and everything growing on it moves with it.
+- **Each organ moves by its own rhythm:** the heart thumps, the lungs breathe, the liver crawls. Glow and motion share the same beat.
+- **Movement is momentum:** the player keeps speed by chaining slide, jump and wall. No slam, no stamina bar.

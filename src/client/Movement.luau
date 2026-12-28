@@ -28,6 +28,9 @@ local Movement = {
 	slideHeld = (function()
 		return false
 	end) :: () -> boolean,
+	jumpHeld = (function()
+		return false
+	end) :: () -> boolean,
 	onEvent = (function() end) :: (kind: string, strength: number) -> (), -- jump, land, slide, walljump, dash
 
 	-- Read by the HUD, camera and touch controls.
@@ -46,7 +49,7 @@ params.RespectCanCollide = true
 local lastSetY = 0
 local lastSpeed = 0
 local launch: Vector3? = nil
-local jumpHeldAt = -1
+local jumpWasHeld = false
 local jumpPressedAt = -1
 local groundedAt = -1
 local leftGroundAt = -1
@@ -159,14 +162,11 @@ RunService.PreSimulation:Connect(function(dt)
 		leftGroundAt = now
 	end
 
-	-- Humanoid.Jump works for keyboard, gamepad and touch, but blinks off for a frame when its state changes.
-	local jumpHeld = Movement.enabled and humanoid.Jump
-	if jumpHeld then
-		if now - jumpHeldAt > 0.05 then
-			jumpPressedAt = now
-		end
-		jumpHeldAt = now
+	local jumpHeld = Movement.enabled and Movement.jumpHeld()
+	if jumpHeld and not jumpWasHeld then
+		jumpPressedAt = now
 	end
+	jumpWasHeld = jumpHeld
 
 	-- Ground: walkable, within reach, and not just left by a jump or the grapple.
 	local footDrop = humanoid.HipHeight + root.Size.Y / 2

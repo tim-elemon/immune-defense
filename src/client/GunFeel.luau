@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MoveMath = require(Shared:WaitForChild("MoveMath"))
 local Tuning = require(Shared:WaitForChild("Tuning"))
 local Movement = require(script.Parent:WaitForChild("Movement"))
+local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 
 local F = Tuning.Feel
 local M = Tuning.Movement
@@ -21,8 +22,8 @@ local function newSpring(freq: number, damping: number): Spring
 end
 local kickBack = newSpring(5, 0.55)
 local kickTurn = newSpring(4.5, 0.4)
-local recoilPitch = newSpring(3.2, 0.75)
-local recoilYaw = newSpring(3.2, 0.75)
+local recoilPitch = newSpring(1.8, 0.7)
+local recoilYaw = newSpring(1.8, 0.7)
 local swayYaw = newSpring(3.4, 0.55)
 local swayPitch = newSpring(3.4, 0.55)
 local driftX = newSpring(2.6, 0.6)
@@ -37,6 +38,7 @@ end
 
 local lastLook = Vector3.zAxis
 local lastPitch, lastYaw = 0, 0
+local pips: { Frame } = {}
 
 -- Call after the camera script has run. Turns the camera and returns the gun's offset from it.
 function GunFeel.update(dt: number, camera: Camera, ads: number, inCombat: boolean): CFrame
@@ -70,6 +72,9 @@ function GunFeel.update(dt: number, camera: Camera, ads: number, inCombat: boole
 		lastLook = cf.LookVector
 	end
 	lastPitch, lastYaw = pitch, yaw
+	for i, pip in pips do
+		pip.BackgroundTransparency = if Movement.dashes >= i then 0.1 else 0.75
+	end
 
 	local hip = 1 - ads * 0.8
 	local sway = F.GunSway * hip
@@ -94,7 +99,7 @@ end
 function GunFeel.kick(mode: any, ads: number)
 	punch(kickBack, mode.recoilKick * F.GunKick)
 	punch(kickTurn, mode.recoilKick * 0.45 * F.GunKick * (1 - ads * 0.5))
-	local climb = mode.recoilPitch * F.Recoil * (1 - ads * 0.35)
+	local climb = 1.5 * mode.recoilPitch * F.Recoil * (1 - ads * 0.35)
 	punch(recoilPitch, climb)
 	punch(recoilYaw, climb * 0.35 * (math.random() * 2 - 1))
 end
@@ -106,6 +111,21 @@ function GunFeel.onMove(kind: string, strength: number)
 		punch(kickTurn, -0.08 * F.GunSway)
 	elseif kind == "slide" or kind == "dash" then
 		punch(kickBack, 0.12 * F.GunSway)
+	end
+end
+
+-- One dot under the crosshair per dash, dim while it refills.
+function GunFeel.addDashPips(crosshair: Frame)
+	for i = 1, M.Dashes do
+		local pip = Instance.new("Frame")
+		pip.AnchorPoint = Vector2.new(0.5, 0.5)
+		pip.Position = UDim2.new(0.5, (i - (M.Dashes + 1) / 2) * 12, 0.5, 20)
+		pip.Size = UDim2.fromOffset(6, 6)
+		pip.BackgroundColor3 = UiStyle.COLORS.Gold
+		pip.BorderSizePixel = 0
+		pip.Parent = crosshair
+		UiStyle.corner(pip, 3)
+		pips[i] = pip
 	end
 end
 

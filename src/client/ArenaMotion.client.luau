@@ -19,7 +19,7 @@ for _, part in CollectionService:GetTagged(Flesh.TAG) do
 	add(part)
 end
 
-RunService.RenderStepped:Connect(function(dt)
+RunService.RenderStepped:Connect(function()
 	for i = #entries, 1, -1 do
 		if not entries[i].part:IsDescendantOf(Workspace) then
 			entries[i] = entries[#entries]
@@ -27,5 +27,11 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 	local stageId = tostring(Workspace:GetAttribute("StageId") or "heart")
-	Flesh.pose(Workspace, entries, stageId, Workspace:GetServerTimeNow(), dt)
+	Flesh.pose(
+		Workspace,
+		entries,
+		stageId,
+		Workspace:GetServerTimeNow(),
+		Workspace.CurrentCamera.CFrame.Position
+	)
 end)

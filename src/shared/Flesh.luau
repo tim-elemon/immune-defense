@@ -14,7 +14,9 @@ export type Entry = {
 	home: CFrame,
 	kind: OrganMotion.Kind,
 	hangs: boolean,
-	last: Vector3,
+	solid: boolean,
+	moved: Vector3, -- last offset from home, and when
+	movedAt: number,
 }
 
 function Flesh.mark(part: BasePart, kind: OrganMotion.Kind, hangs: boolean?)
@@ -36,13 +38,14 @@ function Flesh.attach(piece: BasePart, flesh: BasePart)
 end
 
 function Flesh.entry(part: BasePart): Entry
-	local home = part:GetAttribute("Home") :: CFrame
 	return {
 		part = part,
-		home = home,
+		home = part:GetAttribute("Home") :: CFrame,
 		kind = part:GetAttribute("FleshKind") :: OrganMotion.Kind,
 		hangs = part:GetAttribute("Hangs") == true,
-		last = home.Position,
+		solid = part.CanCollide,
+		moved = Vector3.zero,
+		movedAt = 0,
 	}
 end
 
@@ -69,36 +72,53 @@ function Flesh.floorOffset(stageId: string, x: number, z: number, now: number): 
 		+ OrganMotion.relief(to, x, z) * u
 end
 
--- With dt, also gives solid parts their real velocity, so whoever stands on them is carried along.
-function Flesh.pose(world: WorldRoot, entries: { Entry }, stageId: string, now: number, dt: number?)
+local NEAR = 110
+
+-- Pass `viewer` on a client: distant flesh then moves every second frame, and solid flesh nearby gets its real
+-- velocity, so whoever stands on it is carried along.
+local turn = 0
+function Flesh.pose(
+	world: WorldRoot,
+	entries: { Entry },
+	stageId: string,
+	now: number,
+	viewer: Vector3?
+)
 	local from, to, u = layoutBlend(now)
 	local t = now * A.Speed
-	local parts, frames = table.create(#entries), table.create(#entries)
+	local parts, frames = {}, {}
+	turn = 1 - turn
 	for i, e in entries do
 		local p = e.home.Position
+		local near = viewer ~= nil and (p - viewer).Magnitude < NEAR
+		if viewer and not near and i % 2 == turn then
+			continue
+		end
 		local dx, dy, dz = OrganMotion.offset(stageId, e.kind, p.X, p.Y, p.Z, t)
 		dx, dy, dz = dx * A.Motion, dy * A.Motion, dz * A.Motion
 		if e.kind == "floor" then
 			dy += OrganMotion.relief(from, p.X, p.Z) * (1 - u) + OrganMotion.relief(to, p.X, p.Z) * u
 		end
-		local pos = p + Vector3.new(dx, dy, dz)
-		parts[i] = e.part
-		frames[i] = CFrame.new(pos) * e.home.Rotation
+		local move = Vector3.new(dx, dy, dz)
+		local frame = e.home + move
 		if e.hangs then
-			frames[i] *= CFrame.Angles(
+			frame *= CFrame.Angles(
 				0.07 * A.Motion * math.sin(t * 0.72 + p.X),
 				0,
 				0.07 * A.Motion * math.cos(t * 0.58 + p.Z)
 			)
 		end
-		if dt and e.part.CanCollide then
-			local velocity = (pos - e.last) / dt
+		table.insert(parts, e.part)
+		table.insert(frames, frame)
+		if near and e.solid and now > e.movedAt then
+			local velocity = (move - e.moved) / (now - e.movedAt)
 			-- A hitch or a rebuilt arena must not fling anyone.
 			e.part.AssemblyLinearVelocity = if velocity.Magnitude < 40
 				then velocity
 				else Vector3.zero
 		end
-		e.last = pos
+		e.moved = move
+		e.movedAt = now
 	end
 	world:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
 end

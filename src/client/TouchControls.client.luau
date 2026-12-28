@@ -143,6 +143,14 @@ end, function()
 	end
 end)
 
+-- Roblox hides its own jump button because Movement turns the built-in jump off.
+local jump = press("Jump")
+addButton("JUMP", Vector2.new(0, 0), 72, function()
+	jump(true)
+end, function()
+	jump(false)
+end)
+
 local reload, slide, ability = press("Reload"), press("Slide"), press("Ability")
 addButton("RELOAD", Vector2.new(-160, -54), 50, function()
 	reload(true)
@@ -165,7 +173,7 @@ end, function()
 		setSlide(false)
 	end
 end)
-addButton("DASH", Vector2.new(-222, -14), 50, function()
+addButton("DASH", Vector2.new(-214, -58), 50, function()
 	dash(true)
 end, function()
 	dash(false)
