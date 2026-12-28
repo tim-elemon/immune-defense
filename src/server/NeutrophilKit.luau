@@ -80,16 +80,100 @@ function Kit.moved(_: any, _: Player, data: any, kind: string)
 end
 
 -- How much of the life drain applies.
-function Kit.drain(_: any, player: Player, _: any, now: number): number
-	return if now < (player:GetAttribute("WindUntil") or 0) then 0 else 1
+function Kit.drain(G: any, player: Player, data: any, now: number): number
+	return if now < (player:GetAttribute("WindUntil") or 0) or G.ulting(data, "overdrive", now)
+		then 0
+		else 1
 end
 
-local function release(G: any, player: Player, data: any, pos: Vector3, now: number)
-	local part = G.glob("HunterCell", 1.8, ORANGE)
-	part.Position = pos
-	part.Parent = G.folder()
-	data.kit.cells = data.kit.cells or {}
-	table.insert(data.kit.cells, { part = part, pos = pos, diesAt = now + P.CellTime })
+-- Overdrive: it hurts, but it cannot kill.
+function Kit.guard(G: any, player: Player, data: any, amount: number, now: number): boolean
+	if not G.ulting(data, "overdrive", now) then
+		return false
+	end
+	G.heal(player, -amount)
+	return true
+end
+
+-- A small cell that hunts by itself and is gone after `bites`.
+local function release(G: any, player: Player, pos: Vector3, seconds: number, bites: number)
+	local zone = G.zone("HunterCell", player, pos, 1, seconds, 24)
+	zone.part:Destroy()
+	zone.part = G.glob("HunterCell", 1.8, ORANGE)
+	zone.part.Position = pos
+	zone.part.Parent = G.folder()
+	zone.bites, zone.restUntil = bites, 0
+end
+
+function Kit.ultimate(G: any, player: Player, data: any, _: Vector3, _: Vector3, now: number)
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	local cost = if hum then hum.MaxHealth * P.BloodCost else math.huge
+	if not hum or hum.Health <= cost then
+		return nil
+	end
+	G.heal(player, -cost)
+	local at = G.rootOf(player).Position
+	if data.ultimate == "great_net" then
+		local organ = G.state.phase == "Wave" and G.organ()
+		local middle = if organ then organ.Position - Vector3.new(0, 9, 0) else at
+		G.zone("GreatNet", player, middle, P.NetRadius, P.NetTime, 1)
+		return P.BloodWait, P.NetTime
+	elseif data.ultimate == "swarm_call" then
+		for i = 1, P.SwarmCells do
+			local around = CFrame.Angles(0, i / P.SwarmCells * math.pi * 2, 0)
+				* Vector3.new(5, 4, 0)
+			release(G, player, at + around, P.SwarmTime, math.huge)
+		end
+		return P.BloodWait, P.SwarmTime
+	end
+	G.putBack(player, data, math.huge)
+	data.bloodlustUntil = now + P.OverTime
+	data.kit.overEnds = now + P.OverMost
+	return P.BloodWait, P.OverTime
+end
+
+-- Great Net: a low web. Whatever swims over it sticks, however high.
+local function holdNet(G: any, player: Player, now: number)
+	for _, zone in G.zones do
+		if zone.owner ~= player or zone.name ~= "GreatNet" then
+			continue
+		end
+		for _, enemy in G.enemies do
+			local off = enemy.basePos - zone.pos
+			if Vector3.new(off.X, 0, off.Z).Magnitude <= zone.radius then
+				enemy.rootUntil = math.max(enemy.rootUntil, now + 0.3)
+				enemy.trapStunnedBy = player
+			end
+		end
+	end
+end
+
+local function hunt(G: any, player: Player, dt: number, now: number)
+	for _, cell in table.clone(G.zones) do
+		if cell.owner ~= player or cell.name ~= "HunterCell" then
+			continue
+		end
+		local target, nearest = nil, math.huge
+		for _, enemy in G.enemies do
+			local away = (enemy.basePos - cell.pos).Magnitude
+			if away < nearest then
+				target, nearest = enemy, away
+			end
+		end
+		local step = P.CellSpeed * dt
+		if now < cell.restUntil then
+			cell.pos += Vector3.yAxis * step * 0.2 -- draws back for the next bite
+		elseif target and nearest <= step + target.scale then
+			G.fx("blast", target.basePos, 4, ORANGE)
+			cell.bites -= 1
+			cell.restUntil = now + P.SwarmRest
+			cell.expiresAt = if cell.bites <= 0 then 0 else cell.expiresAt
+			G.hurt(target, P.CellDamage, player, now)
+		elseif target then
+			cell.pos += (target.basePos - cell.pos).Unit * step
+		end
+		cell.part.Position = cell.pos
+	end
 end
 
 function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
@@ -112,30 +196,8 @@ function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
 			end
 		end
 	end
-	local cells = data.kit.cells or {}
-	for i = #cells, 1, -1 do
-		local cell = cells[i]
-		local target, nearest = nil, math.huge
-		for _, enemy in G.enemies do
-			local away = (enemy.basePos - cell.pos).Magnitude
-			if away < nearest then
-				target, nearest = enemy, away
-			end
-		end
-		local step = P.CellSpeed * dt
-		if target and nearest <= step + target.scale then
-			G.fx("blast", target.basePos, 4, ORANGE)
-			G.hurt(target, P.CellDamage, player, now)
-			cell.diesAt = 0
-		elseif target then
-			cell.pos += (target.basePos - cell.pos).Unit * step
-			cell.part.Position = cell.pos
-		end
-		if now >= cell.diesAt or not cell.part.Parent then
-			cell.part:Destroy()
-			table.remove(cells, i)
-		end
-	end
+	holdNet(G, player, now)
+	hunt(G, player, dt, now)
 end
 
 function Kit.kill(G: any, player: Player, data: any, enemy: any, now: number, weak: boolean?)
@@ -143,7 +205,12 @@ function Kit.kill(G: any, player: Player, data: any, enemy: any, now: number, we
 		player:SetAttribute("WindUntil", now + P.WindTime)
 	end
 	if weak and data.owned.swarm_signal then
-		release(G, player, data, enemy.basePos, now)
+		release(G, player, enemy.basePos, P.CellTime, 1)
+	end
+	if G.ulting(data, "overdrive", now) then
+		data.ultUntil = math.min(data.kit.overEnds, data.ultUntil + P.OverKill)
+		data.bloodlustUntil = math.max(data.bloodlustUntil, data.ultUntil)
+		G.sync(player, data)
 	end
 end
 

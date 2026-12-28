@@ -20,7 +20,7 @@ Progression.SMALL, Progression.LARGE = 0.05, 0.10
 -- Levels that ask for a choice, and the ones whose effects exist in the game yet.
 Progression.CHOICE_LEVELS = { 3, 5, 9, 10 }
 Progression.BUILT = {} :: { [number]: boolean }
-for level = 1, 9 do
+for level = 1, 10 do
 	Progression.BUILT[level] = true
 end
 

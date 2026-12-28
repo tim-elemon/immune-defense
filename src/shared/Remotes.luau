@@ -10,6 +10,7 @@ local NAMES = {
 	"SwitchAmmo",
 	"Reload",
 	"UseAbility",
+	"UseUltimate",
 	"PickAdaptation",
 	"OfferAdaptations",
 	"ShotFeedback",

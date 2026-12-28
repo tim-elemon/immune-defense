@@ -19,6 +19,7 @@ function Kit.fire(_: any, _: Player, data: any, _: any, now: number)
 end
 
 function Kit.hit(_: any, _: Player, data: any, _: any, hit: any, enemy: any, now: number)
+	data.kit.lastHit = enemy
 	local times = 1
 	if hit.weakpoint then
 		if data.owned.affinity_maturation then
@@ -43,6 +44,68 @@ function Kit.hit(_: any, _: Player, data: any, _: any, hit: any, enemy: any, now
 	end
 end
 
+function Kit.ultimate(G: any, player: Player, data: any, _: Vector3, dir: Vector3, _: number)
+	if data.ultimate == "antibody_storm" then
+		return P.StormWait, P.StormTime
+	elseif data.ultimate == "perfect_match" then
+		return P.MatchWait, P.MatchTime
+	end
+	local at = G.rootOf(player).Position
+	local ahead = Vector3.new(dir.X, 0, dir.Z) * 16
+	local wall = G.cast(at, ahead, player)
+	local spot = (if wall then at else at + ahead) + Vector3.new(0, 1, 0)
+	G.zone("PlasmaTurret", player, spot, 3, P.TurretTime, 1)
+	return P.TurretWait, P.TurretTime
+end
+
+-- Antibody Storm: the shot also splits to everyone in view. The one it hits directly gets both.
+local function split(G: any, player: Player, mode: any, origin: Vector3, dir: Vector3, now: number)
+	local hits = 0
+	for _, enemy in table.clone(G.enemies) do
+		local to = enemy.basePos - origin
+		if
+			to.Magnitude <= mode.range
+			and to.Unit:Dot(dir) >= P.StormView
+			and not G.cast(origin, to, player)
+		then
+			hits += 1
+			G.fx("shot", origin + dir * 4 - Vector3.yAxis, enemy.basePos, BLUE, 0.12, 0)
+			G.hurt(enemy, mode.damage * P.StormShare, player, now)
+		end
+	end
+	if hits > 0 then
+		G.feedback(player, "hit")
+	end
+end
+
+-- Shoots what the player last hit while it can see it, otherwise whatever is closest.
+local function turretStep(G: any, player: Player, data: any, zone: any, now: number)
+	if now < (zone.nextShot or 0) then
+		return
+	end
+	zone.nextShot = now + P.TurretEvery
+	local near = {}
+	for _, enemy in G.enemies do
+		if (enemy.basePos - zone.pos).Magnitude <= P.TurretReach then
+			table.insert(near, enemy)
+		end
+	end
+	local function far(enemy: any): number
+		return if enemy == data.kit.lastHit then 0 else (enemy.basePos - zone.pos).Magnitude
+	end
+	table.sort(near, function(a, b)
+		return far(a) < far(b)
+	end)
+	for _, enemy in near do
+		if not G.cast(zone.pos, enemy.basePos - zone.pos, player) then
+			G.fx("shot", zone.pos, enemy.basePos, BLUE, 0.14, 0)
+			G.fx("impact", enemy.basePos, BLUE, false)
+			G.hurt(enemy, P.TurretDamage, player, now)
+			return
+		end
+	end
+end
+
 -- Held Breath: the shot ignores flesh and hits everything on its line.
 function Kit.shot(
 	G: any,
@@ -54,6 +117,9 @@ function Kit.shot(
 	stop: Vector3,
 	now: number
 ): boolean
+	if G.ulting(data, "antibody_storm", now) then
+		split(G, player, mode, origin, dir, now)
+	end
 	if not data.kit.breath then
 		return false
 	end
@@ -87,8 +153,15 @@ function Kit.landed(G: any, player: Player, data: any, _: any, pos: Vector3)
 end
 
 function Kit.step(G: any, player: Player, data: any, _: number, now: number)
+	for _, enemy in if G.ulting(data, "perfect_match", now) then G.enemies else {} do
+		enemy.slowUntil = math.max(enemy.slowUntil, now + 0.3)
+		enemy.slowFactor = math.min(enemy.slowFactor, P.MatchSlow)
+	end
 	for i = #G.zones, 1, -1 do
 		local zone = G.zones[i]
+		if zone.owner == player and zone.name == "PlasmaTurret" then
+			turretStep(G, player, data, zone, now)
+		end
 		if zone.owner ~= player or zone.name ~= "AntibodySpike" then
 			continue
 		end

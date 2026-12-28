@@ -1110,6 +1110,143 @@ assert(player:GetAttribute("MaxAmmo") == 2)
 send("LabSetClass", "BCell")
 assert(player:GetAttribute("Gun") == "", "another class has its own gun")
 
+-- Level 10. Each ultimate does its one thing, and then has to recover.
+local function ult(class, id, ...)
+	local dummies = perkLab(class, 10, id, ...)
+	assert(player:GetAttribute("Ultimate") == id)
+	moveTo(dummies[2], Vector3.new(0, 0, 30))
+	step(0.1)
+	return dummies
+end
+local function useUlt()
+	send("UseUltimate", root().Position, -Vector3.zAxis)
+end
+local function run(seconds)
+	for _ = 1, math.round(seconds / 0.1) do
+		step(0.1)
+	end
+end
+
+list = ult("Macrophage", "fever", "Klebsiella")
+useUlt()
+assert(remaining("UltUntil") == P.FeverTime and remaining("UltReadyAt") >= P.FeverTime)
+run(2)
+assert(hpBar(list[4]) < 1 and list[4]:GetAttribute("IsSlowed"), "a fever slows and burns")
+run(P.FeverTime + 4)
+local cooled = hpBar(list[4])
+run(1)
+assert(hpBar(list[4]) == cooled and not list[4]:GetAttribute("IsSlowed"), "and then it is over")
+local readyAgain = player:GetAttribute("UltReadyAt")
+useUlt()
+useUlt()
+assert(player:GetAttribute("UltReadyAt") - workspace:GetServerTimeNow() >= P.FeverTime)
+assert(readyAgain < player:GetAttribute("UltReadyAt"))
+
+list = ult("Macrophage", "swallow", "EColi", "EColi")
+away()
+useUlt()
+assert(remaining("UltReadyAt") <= 0, "nobody near: it costs nothing")
+moveTo(list[2], Vector3.new(0, 0, 10))
+useUlt()
+local eaten = 5 - #liveEnemies()
+step(0.1)
+assert(eaten >= 1 and player:GetAttribute("Meter") == `FULL · {eaten}`)
+send("LabSpawnDummy", "Klebsiella")
+local victim = liveEnemies()[#liveEnemies()]
+step(1)
+shootFrom(body(victim).Position + Vector3.new(0, 1, 30), -Vector3.zAxis)
+run(1)
+assert(not victim.Parent or hpBar(victim) < 1, "it all comes back out with the next shot")
+assert(player:GetAttribute("Meter") == "")
+
+list = ult("Macrophage", "regenerate")
+hum.Health = 12
+useUlt()
+assert(hum.Health == hum.MaxHealth)
+
+list = ult("Neutrophil", "great_net")
+hum.Health = hum.MaxHealth * P.BloodCost
+useUlt()
+assert(remaining("UltReadyAt") <= 0, "it may not cost the last of your health")
+hum.Health = hum.MaxHealth
+useUlt()
+assert(hum.Health == hum.MaxHealth * (1 - P.BloodCost))
+step(0.1)
+step(0.1)
+assert(list[2]:GetAttribute("IsRooted"))
+run(P.NetTime + 0.5)
+assert(not list[2]:GetAttribute("IsRooted"))
+
+list = ult("Neutrophil", "swarm_call", "Klebsiella")
+useUlt()
+local cells = 0
+for _, part in workspace:FindFirstChild("ImmuneActiveFx"):GetChildren() do
+	cells += if part.Name == "HunterCell" then 1 else 0
+end
+assert(cells == P.SwarmCells)
+run(P.SwarmTime + 0.5)
+assert(
+	#liveEnemies() < 4
+		and not workspace:FindFirstChild("ImmuneActiveFx"):FindFirstChild("HunterCell")
+)
+
+list = ult("Neutrophil", "overdrive")
+useUlt()
+local loaded = player:GetAttribute("Ammo")
+local lasts = player:GetAttribute("UltUntil")
+step(0.1)
+shoot(nil)
+assert(player:GetAttribute("Ammo") == loaded, "it never runs dry")
+killWith(weak(list[1]))
+assert(player:GetAttribute("UltUntil") > lasts, "a kill adds time")
+
+list = ult("BCell", "antibody_storm")
+useUlt()
+local mid = body(list[2]).Position
+step(1)
+shootFrom(mid + Vector3.new(0, 1, 90), -Vector3.zAxis)
+assert(hurtCount(list) == 3, "everybody in view is hit")
+
+list = ult("BCell", "plasma_turret", "Klebsiella")
+useUlt()
+run(P.TurretTime - 1)
+assert(hurtCount(list) >= 1)
+run(1.5)
+assert(not workspace:FindFirstChild("ImmuneActiveFx"):FindFirstChild("PlasmaTurret"))
+
+list = ult("BCell", "perfect_match")
+useUlt()
+step(0.1)
+step(0.1)
+assert(list[1]:GetAttribute("IsSlowed") and list[3]:GetAttribute("IsSlowed"))
+
+list = ult("NKT", "death_grip")
+moveTo(list[2], Vector3.new(0, 0, 40))
+useUlt()
+for _, enemy in list do
+	assert(enemy:GetAttribute("HookedBy") == 1)
+end
+run(0.6)
+for _, enemy in list do
+	assert((body(enemy).Position - root().Position).Magnitude < 20, "they all end up in front")
+end
+
+list = ult("NKT", "rip_cord")
+useUlt()
+hookFrom(list[2], 40)
+assert(remaining("AbilityReadyAt") <= 0, "no cooldown while it lasts")
+run(P.CordTime)
+hookFrom(list[2], 40)
+assert(remaining("AbilityReadyAt") > 0)
+
+list = ult("NKT", "execution", "EColi", "EColi", "EColi", "EColi", "EColi")
+useUlt()
+step(0.1)
+assert(fired.Fx[1] == "leap" or #liveEnemies() < 8)
+run(6)
+assert(#liveEnemies() == 0, `six leaps and one more for every kill: {#liveEnemies()} left`)
+assert(remaining("UltUntil") <= 0)
+
 print("test_game_server ok")
 
 -- NKT hook: a hooked enemy must end up at the player's face, terrain must reel the player to the hit point,
@@ -1439,4 +1576,38 @@ for _ = 1, 400 do
 	end
 end
 assert(caught, "the shield must turn a bolt into rounds")
+
+-- Overdrive takes the bites but never the last point of health.
+matchAs("Neutrophil", 10, "overdrive")
+send("UseUltimate", root().Position, Vector3.zAxis)
+assert(remaining("UltUntil") > 0)
+hum.Health = 2
+for _ = 1, 50 do
+	local near = liveEnemies()[1]
+	if near then
+		root().Position = body(near).Position + Vector3.new(0, 0, 4)
+	end
+	step(0.1)
+end
+assert(remaining("UltUntil") > 0 and hum.Health == 1, `bitten, but alive: {hum.Health}`)
+
+-- Regenerate calls a dead teammate back at once.
+store = {
+	User_1 = {
+		dna = { Macrophage = 1e5 },
+		picks = { Macrophage = { ["10"] = "regenerate" } },
+		comfort = {},
+	},
+}
+boot({ kind = "match", stageId = "lungs", squad = 2, classes = { ["1"] = "Macrophage" } }, 2)
+step(0.1)
+step(3)
+squad[2].CharacterAdded.fire(squad[2].Character)
+squad[2].LoadCharacter = function() end
+squad[2].Character:FindFirstChild("Humanoid").Died.fire()
+step(0.1)
+assert(phase() == "Wave" and squad[2]:GetAttribute("IsDead"))
+send("UseUltimate", root().Position, Vector3.zAxis)
+step(0.1)
+assert(not squad[2]:GetAttribute("IsDead"))
 print("test_game_server perks ok")

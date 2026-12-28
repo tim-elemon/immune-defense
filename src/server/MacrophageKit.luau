@@ -16,6 +16,49 @@ local function setGiant(player: Player, data: any, stacks: number)
 	end
 end
 
+-- Feverish enemies stay slow and burn for as long as it lasts.
+local function fever(G: any, player: Player, now: number)
+	for _, enemy in G.enemies do
+		enemy.slowUntil = math.max(enemy.slowUntil, now + 0.3)
+		enemy.slowFactor = math.min(enemy.slowFactor, P.FeverSlow)
+		enemy.burnStacks = math.max(enemy.burnStacks, P.FeverBurn)
+		enemy.burnUntil = math.max(enemy.burnUntil, now + 0.3)
+		enemy.burnBy = player
+	end
+end
+
+function Kit.ultimate(G: any, player: Player, data: any, _: Vector3, _: Vector3, now: number)
+	if data.ultimate == "fever" then
+		return P.FeverWait, P.FeverTime
+	elseif data.ultimate == "regenerate" then
+		WaveState.healOrgan(G.state, G.state.organMaxHp * P.RegenOrgan)
+		for ally, allyData in G.playerData do
+			allyData.respawnAt = if allyData.isDead then now else 0
+			G.heal(ally, math.huge)
+		end
+		return P.RegenWait
+	end
+	local at = G.rootOf(player).Position
+	local near = {}
+	for _, enemy in G.enemies do
+		if (enemy.basePos - at).Magnitude <= P.SwallowReach then
+			table.insert(near, enemy)
+		end
+	end
+	if #near == 0 then
+		return nil
+	end
+	table.sort(near, function(a, b)
+		return (a.basePos - at).Magnitude < (b.basePos - at).Magnitude
+	end)
+	data.kit.belly = math.min(#near, P.SwallowMost)
+	for i = 1, data.kit.belly do
+		G.fx("chain", near[i].basePos, at, GOLD)
+		G.hurt(near[i], near[i].hp, player, now)
+	end
+	return P.SwallowWait
+end
+
 function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
 	local root = G.rootOf(player)
 	if not root then
@@ -33,6 +76,9 @@ function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
 				G.heal(player, P.EngulfHeal)
 			end
 		end
+	end
+	if G.ulting(data, "fever", now) then
+		fever(G, player, now)
 	end
 	for _, zone in G.zones do
 		if zone.owner ~= player then
@@ -59,8 +105,9 @@ function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
 	end
 	G.meter(
 		player,
-		if data.owned.giant_cell and stacks > 0
-			then `GIANT CELL · {stacks}`
+		if data.kit.belly
+			then `FULL · {data.kit.belly}`
+			elseif data.owned.giant_cell and stacks > 0 then `GIANT CELL · {stacks}`
 			elseif data.owned.cytokine_storm then `STORM · {data.kit.storm or 0} / {P.StormKills}`
 			else ""
 	)
@@ -70,8 +117,17 @@ function Kit.switched(_: any, _: Player, data: any)
 	data.kit.fresh = data.perks.combo_chamber
 end
 
-function Kit.fire(_: any, _: Player, data: any)
+function Kit.fire(G: any, player: Player, data: any, _: any, _: number, dir: Vector3)
 	data.kit.double, data.kit.fresh = data.kit.fresh, false
+	local belly = data.kit.belly
+	if belly then
+		-- Swallow: everything eaten comes back out with the next shot.
+		data.kit.belly = nil
+		local from = G.rootOf(player).Position + Vector3.new(0, 1.5, 0) + dir * 3
+		G.throw(player, "MortarGlob", GOLD, 4, from, dir * 160, 40, 4, function(pos: Vector3)
+			G.blast(pos, P.SwallowRadius, belly * P.SwallowDamage, GOLD, player)
+		end)
+	end
 end
 
 function Kit.hit(_: any, _: Player, data: any, _: any, hit: any)

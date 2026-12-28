@@ -64,6 +64,45 @@ local function glow(enemy: Model, color: Color3?)
 	end
 end
 
+-- Perfect Match: a ring on every weak point, through walls, for the whole squad.
+local rings: { [Instance]: BillboardGui } = {}
+local function ring(weak: Instance, on: boolean)
+	if on and not rings[weak] then
+		local gui = Instance.new("BillboardGui")
+		gui.Name = "WeakRing"
+		gui.AlwaysOnTop = true
+		gui.LightInfluence = 0
+		gui.Size = UDim2.new(3.4, 8, 3.4, 8) -- the pixels keep it visible from afar
+		gui.Parent = weak
+		local dot = Instance.new("Frame")
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.Position = UDim2.fromScale(0.5, 0.5)
+		dot.Size = UDim2.fromScale(0.7, 0.7)
+		dot.BackgroundColor3 = UiStyle.COLORS.Gold
+		dot.BackgroundTransparency = 0.65
+		dot.Parent = gui
+		UiStyle.corner(dot, 200)
+		UiStyle.stroke(dot, UiStyle.COLORS.Gold, 3, 0)
+		rings[weak] = gui
+	elseif rings[weak] and not on then
+		rings[weak]:Destroy()
+		rings[weak] = nil
+	end
+end
+
+local function matching(): boolean
+	local now = Workspace:GetServerTimeNow()
+	for _, ally in Players:GetPlayers() do
+		if
+			ally:GetAttribute("Ultimate") == "perfect_match"
+			and now < ((ally:GetAttribute("UltUntil") or 0) :: number)
+		then
+			return true
+		end
+	end
+	return false
+end
+
 Remotes.waitFor("ShotFeedback").OnClientEvent:Connect(function(kind: string)
 	if perks.airborne and not Movement.grounded and string.find(kind, "kill") then
 		Movement.dashes = math.min(M.Dashes, Movement.dashes + 1)
@@ -96,10 +135,15 @@ RunService.RenderStepped:Connect(function()
 	meter.Text = if fighting then text else ""
 
 	local chasing = false
-	if perks.chemotaxis or perks.most_wanted or next(glows) then
+	local match = matching()
+	if perks.chemotaxis or perks.most_wanted or match or next(glows) or next(rings) then
 		for _, enemy in Workspace:GetChildren() do
 			if not enemy:IsA("Model") or not enemy:GetAttribute("IsEnemy") then
 				continue
+			end
+			local weak = enemy:FindFirstChild("Weakpoint")
+			if weak then
+				ring(weak, match)
 			end
 			local hurt = perks.chemotaxis and enemy:GetAttribute("Hurt") == true
 			local wanted = enemy:GetAttribute("WantedBy") == me.UserId
@@ -117,6 +161,11 @@ RunService.RenderStepped:Connect(function()
 		for enemy in glows do
 			if not enemy.Parent then
 				glows[enemy] = nil
+			end
+		end
+		for weak in rings do
+			if not weak:IsDescendantOf(Workspace) then
+				rings[weak] = nil
 			end
 		end
 	end

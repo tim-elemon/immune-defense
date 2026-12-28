@@ -2385,7 +2385,8 @@ RunService.RenderStepped:Connect(function(dt)
 	-- The belt cannot turn, because Roblox stops clipping its bullets then. It sways and swells instead.
 	if ammoCard.Visible then
 		local sway = if GuiService.ReducedMotionEnabled then 0 else Tuning.Feel.Squirm
-		ammoCard.Position = UDim2.new(1, -100 + math.sin(now * 1.4) * 1.6 * sway, 1, -248)
+		-- Not Position: TouchControls moves the belt on phones.
+		ammoCard.AnchorPoint = Vector2.new(math.sin(now * 1.4) * 0.015 * sway, 0)
 		ammoSwell.Scale = 1 + math.sin(now * 2.2) * 0.012 * sway
 	end
 

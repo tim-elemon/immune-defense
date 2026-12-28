@@ -72,7 +72,8 @@ type EnemyEntity = {
 	hookArrived: boolean,
 	hookFrom: Vector3,
 	hookUntil: number,
-	hookSide: number,
+	hookSide: number, -- places to the right
+	hookRow: number?, -- Death Grip: which row up, and all of them further away
 	trapStunnedBy: Player?,
 	pinnedBy: Player?, -- Sticky Pseudopods
 	pinnedAt: number,
@@ -157,6 +158,9 @@ type PlayerData = {
 	owned: { [string]: boolean },
 	perks: { [string]: boolean },
 	gun: string, -- the level 9 gun in use, "" for the usual one
+	ultimate: string, -- "" below level 10
+	ultReadyAt: number,
+	ultUntil: number, -- while its effect lasts
 	labPicks: { [string]: string }, -- "<class><level>" to perk, only in the lab
 	kit: { [string]: any }, -- whatever the class's kit wants to remember
 	aimSince: number?,
@@ -368,6 +372,8 @@ local function syncPlayerAmmo(player: Player, data: PlayerData)
 	player:SetAttribute("Reloading", now < data.reloadingUntil)
 	player:SetAttribute("AbilityReadyAt", data.abilityReadyAt)
 	player:SetAttribute("RallyUntil", data.rallyUntil)
+	player:SetAttribute("UltReadyAt", data.ultReadyAt)
+	player:SetAttribute("UltUntil", data.ultUntil)
 	player:SetAttribute("BCellKills", data.kills)
 	player:SetAttribute("SavageUntil", data.savageUntil)
 	player:SetAttribute(
@@ -522,7 +528,7 @@ local function syncLevel(player: Player, data: PlayerData)
 		else Progression.levelOf(Progress.dna(player, data.classId))
 	-- The perks that count right now. The lab starts from the player's own and lets them try the others.
 	table.clear(data.perks)
-	local gun = ""
+	local gun, ultimate = "", ""
 	local inLab = state.phase == "Testing"
 	local list: { string }, shown: { string } = {}, {}
 	for _, level in Progression.CHOICE_LEVELS do
@@ -531,6 +537,7 @@ local function syncLevel(player: Player, data: PlayerData)
 		if id and id ~= "" and level <= data.level and Progression.BUILT[level] then
 			data.perks[id] = true
 			gun = if level == 9 then id else gun
+			ultimate = if level == 10 then id else ultimate
 			table.insert(list, id)
 			table.insert(shown, `{level}={id}`)
 		end
@@ -542,6 +549,10 @@ local function syncLevel(player: Player, data: PlayerData)
 		data.reloadingUntil = 0
 	end
 	player:SetAttribute("Gun", gun)
+	if ultimate ~= data.ultimate then
+		data.ultimate, data.ultReadyAt, data.ultUntil = ultimate, 0, 0
+	end
+	player:SetAttribute("Ultimate", ultimate)
 	if inLab then
 		player:SetAttribute(`Picks_{data.classId}`, table.concat(shown, ","))
 	end
@@ -741,7 +752,7 @@ local function addZone(
 	radius: number,
 	seconds: number,
 	most: number
-)
+): ZoneEntity
 	local expiresAt = Workspace:GetServerTimeNow() + seconds
 	local mine: { ZoneEntity } = {}
 	for _, zone in zones do
@@ -753,14 +764,16 @@ local function addZone(
 		mine[1].part:Destroy()
 		table.remove(zones, table.find(zones, mine[1]))
 	end
-	table.insert(zones, {
+	local zone = {
 		name = name,
 		part = makeZone(name, pos, radius, expiresAt),
 		owner = owner,
 		pos = pos,
 		radius = radius,
 		expiresAt = expiresAt,
-	})
+	}
+	table.insert(zones, zone)
+	return zone
 end
 
 -- Something heavy that flies until it meets flesh or an enemy. `burst` gets the place, the enemy and whether its weak
@@ -1031,6 +1044,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		hookFrom = spawnPos,
 		hookUntil = 0,
 		hookSide = 0,
+		hookRow = nil,
 		trapStunnedBy = nil,
 		pinnedBy = nil,
 		pinnedAt = 0,
@@ -1067,7 +1081,7 @@ local function findEnemyIndexByModel(model: Instance): number?
 	return nil
 end
 
-local function hookEnemy(enemy: EnemyEntity, by: Player, side: number, now: number)
+local function hookEnemy(enemy: EnemyEntity, by: Player, side: number, now: number, row: number?)
 	enemy.hookHeld = true
 	enemy.hookArrived = false
 	enemy.hookFrom = enemy.basePos
@@ -1080,6 +1094,7 @@ local function hookEnemy(enemy: EnemyEntity, by: Player, side: number, now: numb
 	enemy.hookedAt = now
 	enemy.hookUntil = now + 5 -- gives up if it cannot catch the player
 	enemy.hookSide = side
+	enemy.hookRow = row
 	enemy.model:SetAttribute("HookedBy", by.UserId)
 	fx("hook", by, enemy.primary.Position, enemy.model, true)
 end
@@ -1253,8 +1268,11 @@ local function reelEnemy(enemy: EnemyEntity, dt: number, now: number): boolean
 	local face = root.Position + Vector3.new(0, 1.5, 0)
 	local length = enemy.primary.Size.Z / 2
 	local goal = face
-		+ root.CFrame.LookVector * (length + CombatMath.NKT_HOOK_FACE_GAP)
+		+ root.CFrame.LookVector * (length + CombatMath.NKT_HOOK_FACE_GAP + (if enemy.hookRow
+			then Tuning.Perks.GripGap
+			else 0))
 		+ root.CFrame.RightVector * enemy.hookSide * enemy.primary.Size.X * 1.2
+		+ Vector3.yAxis * (enemy.hookRow or 0) * enemy.primary.Size.Y * 1.2
 	local speed = CombatMath.NKT_HOOK_PULL_SPEED
 	local to = goal - enemy.basePos
 	enemy.basePos += to * math.min(1, speed * dt / math.max(to.Magnitude, 0.01)) -- never divides by zero
@@ -1585,6 +1603,9 @@ function G.meter(player: Player, text: string)
 		player:SetAttribute("Meter", text)
 	end
 end
+function G.ulting(data: PlayerData, id: string, now: number): boolean
+	return data.ultimate == id and now < data.ultUntil
+end
 function G.quickHookKill(enemy: EnemyEntity, player: Player, now: number): boolean
 	return enemy.hookedBy == player and CombatMath.shouldRefundHook(enemy.hookedAt, now)
 end
@@ -1652,6 +1673,9 @@ local function onPlayerReady(player: Player)
 		owned = {},
 		perks = {},
 		gun = "",
+		ultimate = "",
+		ultReadyAt = 0,
+		ultUntil = 0,
 		labPicks = {},
 		kit = {},
 		aimSince = nil,
@@ -1727,7 +1751,7 @@ local function onPlayerReady(player: Player)
 					d.respawnAt = Workspace:GetServerTimeNow() + 1.5
 				end
 				d.isDead = true
-				d.kit, d.aimSince = {}, nil
+				d.kit, d.aimSince, d.ultUntil = {}, nil, 0
 				d.reloadingUntil = 0
 				syncPlayerAmmo(player, d)
 				syncPlayerLife(player, d)
@@ -1778,6 +1802,43 @@ game:BindToClose(function()
 	Progress.save()
 end)
 
+-- Where the player looks from and to. What the client says only counts if it is close to the truth.
+local function aimOf(root: BasePart, origin: any, dir: any): (Vector3, Vector3)
+	local eye = root.Position + Vector3.new(0, 1.5, 0)
+	return if typeof(origin) == "Vector3" and (origin - eye).Magnitude < MAX_SHOT_OFFSET
+		then origin
+		else eye,
+		if typeof(dir) == "Vector3" and dir.Magnitude > 0.01
+			then dir.Unit
+			else root.CFrame.LookVector
+end
+
+-- Level 10. The kit says how long until the next one and how long this one lasts, or nothing if it cannot start.
+remotes.UseUltimate.OnServerEvent:Connect(function(player, origin, dir)
+	local data = playerData[player]
+	local root = rootOf(player)
+	local now = Workspace:GetServerTimeNow()
+	if
+		not data
+		or not root
+		or data.isDead
+		or data.ultimate == ""
+		or now < data.ultReadyAt
+		or (state.phase ~= "Wave" and state.phase ~= "Testing")
+	then
+		return
+	end
+	local from, aim = aimOf(root, origin, dir)
+	local wait, seconds = call(player, data, "ultimate", from, aim, now)
+	if wait then
+		wait = if state.phase == "Testing" then Tuning.Perks.LabWait else wait
+		data.ultUntil = now + (seconds or 0)
+		data.ultReadyAt = math.max(now + wait, data.ultUntil)
+		syncPlayerAmmo(player, data)
+		fx("ultimate", root.Position, data.classId)
+	end
+end)
+
 -- Active Abilities: Macrophage Rallying Ligands & Neutrophil HP-cost fibrous NETosis Trap.
 remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 	local data = playerData[player]
@@ -1804,14 +1865,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 		return
 	end
 
-	local aim = if typeof(dir) == "Vector3" and dir.Magnitude > 0.01
-		then dir.Unit
-		else root.CFrame.LookVector
-	local eyeNow = root.Position + Vector3.new(0, 1.5, 0)
-	local from = if typeof(origin) == "Vector3"
-			and (origin - eyeNow).Magnitude < MAX_SHOT_OFFSET
-		then origin
-		else eyeNow
+	local from, aim = aimOf(root, origin, dir)
 	if call(player, data, "ability", from, aim, now) then
 		syncPlayerAmmo(player, data)
 		return
@@ -1959,7 +2013,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 		data.lastTrapCastTime = now
 		local function readyAgain(): number
 			local at = now + cDef.ability.cooldown
-			return call(player, data, "spend", at) or at
+			return call(player, data, "spend", at, now) or at
 		end
 		local range = CombatMath.NKT_HOOK_RANGE
 		local head = root.Position + Vector3.new(0, 1.5, 0)
@@ -2068,7 +2122,7 @@ remotes.ChoosePerk.OnServerEvent:Connect(function(player, classId, level, id)
 			Progress.choose(player, classId, level, id)
 		end
 		if data and classId == data.classId then
-			data.kit = {}
+			data.kit, data.ultUntil = {}, 0
 			syncLevel(player, data)
 			syncPlayerAmmo(player, data)
 		end

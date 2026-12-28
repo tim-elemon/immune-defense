@@ -196,6 +196,18 @@ end, function()
 	ability(false)
 end)
 
+local ultimate = press("Ultimate")
+local ultButton = addButton("", Vector2.new(-206, -112), 54, function()
+	ultimate(true)
+end, function()
+	ultimate(false)
+end)
+local function showUlt()
+	ultButton.Visible = (player:GetAttribute("Ultimate") or "") ~= ""
+end
+player:GetAttributeChangedSignal("Ultimate"):Connect(showUlt)
+showUlt()
+
 -- Tapping the top pill stands in for the V and G keys.
 local topPill = hud:WaitForChild("TopPill") :: GuiObject
 local pillButton = Instance.new("TextButton")
@@ -213,6 +225,7 @@ end)
 -- HUD pieces that would sit under the thumbs on a touch screen, with their touch layout.
 local vitals = hud:WaitForChild("Vitals") :: GuiObject
 local abilityCard = vitals:WaitForChild("AbilityCard") :: GuiObject
+local ultDisc = vitals:WaitForChild("UltimateDisc") :: GuiObject
 local touchLayout: { [GuiObject]: { [string]: any } } = {
 	[vitals] = { Position = UDim2.fromOffset(12, 58) },
 	[abilityCard] = {
@@ -221,6 +234,12 @@ local touchLayout: { [GuiObject]: { [string]: any } } = {
 		Position = UDim2.fromScale(0.55, 0.5),
 		Size = UDim2.fromScale(1.35, 1.35),
 	},
+	[ultDisc] = {
+		Parent = ultButton,
+		Position = UDim2.fromScale(0, 0),
+		Size = UDim2.fromScale(1, 1),
+	},
+	[ultDisc:WaitForChild("UltName") :: GuiObject] = { Visible = false },
 	[abilityCard:WaitForChild("Key") :: GuiObject] = { Visible = false },
 	[abilityCard:WaitForChild("AbilityName") :: GuiObject] = { Visible = false },
 	[hud:WaitForChild("AmmoBeltHud") :: GuiObject] = { Position = UDim2.new(1, -110, 0, 6) },

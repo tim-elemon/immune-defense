@@ -74,6 +74,7 @@ local lastY = 0
 local reelPart: BasePart? = nil
 local reelOffset = Vector3.zero
 local reelStuck = 0
+local reelSpeed = M.HookSpeed
 local rope: number? = nil -- its length while swinging
 local reelFrom = Vector3.zero
 local heldUp = 0 -- seconds spent not falling although nothing walkable is below
@@ -127,17 +128,19 @@ function Movement.launch(velocity: Vector3)
 	launch = velocity
 end
 
--- Fly all the way to an anchor. `offset` is relative to `part`, or a world position without one.
-function Movement.reel(part: BasePart?, offset: Vector3)
+-- Fly all the way to an anchor, at the hook's speed unless told otherwise. `offset` is relative to `part`, or a world position without one.
+function Movement.reel(part: BasePart?, offset: Vector3, speed: number?)
 	reelPart = part
 	reelOffset = offset
 	reelStuck = 0
+	reelSpeed = speed or M.HookSpeed
 	Movement.reeling = true
 	local root = player.Character
 		and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	reelFrom = if root then root.Position - Movement.velocity / 60 else Vector3.zero
 	rope = if root
 			and Movement.canSwing
+			and not speed
 			and Movement.hookHeld()
 		then ((if part then part.CFrame:PointToWorldSpace(offset) else offset) - root.Position).Magnitude
 		else nil
@@ -191,7 +194,7 @@ local function reelStep(root: BasePart, humanoid: Humanoid, dt: number, letGo: b
 	end
 	local moved = (root.Position - reelFrom).Magnitude
 	reelFrom = root.Position
-	reelStuck = if moved < M.HookSpeed * dt * 0.25 then reelStuck + dt else 0
+	reelStuck = if moved < reelSpeed * dt * 0.25 then reelStuck + dt else 0
 	local dir = if to.Magnitude > 0.1 then to.Unit else Vector3.zero
 	if letGo then
 		-- Jumping off the rope keeps the speed.
@@ -203,7 +206,7 @@ local function reelStep(root: BasePart, humanoid: Humanoid, dt: number, letGo: b
 		Movement.onEvent("hooked", 1)
 		return false
 	end
-	local velocity = dir * math.min(M.HookSpeed, to.Magnitude / dt)
+	local velocity = dir * math.min(reelSpeed, to.Magnitude / dt)
 	root.AssemblyLinearVelocity = velocity
 	Movement.velocity = velocity
 	Movement.grounded = false

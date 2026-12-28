@@ -8,6 +8,8 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local Classes = require(Shared:WaitForChild("Classes"))
+local Perks = require(Shared:WaitForChild("Tuning")).Perks
 local FxKit = require(script.Parent:WaitForChild("FxKit"))
 local Movement = require(script.Parent:WaitForChild("Movement"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
@@ -97,6 +99,17 @@ function draw.strike(target: Vector3)
 		body:Destroy()
 	end)
 	fall:Play()
+end
+
+-- Somebody uses their ultimate. A wide, slow ring: big enough to notice, thin enough to see through.
+function draw.ultimate(center: Vector3, classId: string)
+	local def = Classes.getClass(classId) :: Classes.ClassDef
+	local first = def.modes[def.modeOrder[1]].color
+	local color = Color3.new(first[1], first[2], first[3])
+	FxKit.ring(center - Vector3.yAxis * 2, color, 34, 0.7)
+	FxKit.membrane(center, 30, color, 0.7)
+	FxKit.splats(center, color, 16, 1.1, 60)
+	Sfx.play("land", 0.9)
 end
 
 local function rootOf(player: Player): BasePart?
@@ -199,8 +212,21 @@ function draw.hook(owner: Player, position: Vector3, enemy: Model?, hit: boolean
 		rope = FxKit.strand(hand, tip, ROPE, 0.5),
 		landed = false,
 	})
-	if owner == me then
+	local before = hooks[#hooks - 1]
+	if owner == me and not (before and before.born == time()) then -- Death Grip throws many at once
 		Sfx.play("hook", 0.5)
+	end
+end
+
+-- Execution: from one enemy to the next.
+function draw.leap(owner: Player, position: Vector3)
+	local from = handOf(owner)
+	if from then
+		FxKit.lash(from, position, ROPE, 0.9, 0.3)
+	end
+	if owner == me then
+		Movement.reel(nil, position, Perks.ExecSpeed)
+		Sfx.play("whoosh", 0.5)
 	end
 end
 
@@ -376,6 +402,55 @@ local function tail(part: BasePart, color: Color3, width: number, rate: number)
 	drips.Parent = part
 end
 
+-- Great Net: a spider's web draped over the floor, which moves, so every knot is laid on it again each frame.
+local NET_SPOKES, NET_RINGS = 14, 4
+local nets: { [BasePart]: { { at: Attachment, off: Vector3 } } } = {}
+local ground = RaycastParams.new()
+ground.FilterType = Enum.RaycastFilterType.Exclude
+ground.RespectCanCollide = true
+
+local function layNet(part: BasePart)
+	local knots = {}
+	for ringNo = 1, NET_RINGS do
+		for spoke = 1, NET_SPOKES do
+			local a = spoke / NET_SPOKES * math.pi * 2
+			local far = part.Size.X / 2 * (0.25 + 0.75 * ringNo / NET_RINGS)
+			local at = Instance.new("Attachment")
+			at.Parent = part
+			table.insert(knots, { at = at, off = Vector3.new(math.cos(a), 0, math.sin(a)) * far })
+		end
+	end
+	for i, knot in knots do
+		local beside = knots[if i % NET_SPOKES == 0 then i - NET_SPOKES + 1 else i + 1]
+		for _, other in { beside, knots[i + NET_SPOKES] or beside } do
+			local line = FxKit.strand(knot.at, other.at, GOLD, 0.7)
+			line.Segments = 1
+		end
+	end
+	nets[part] = knots
+end
+
+local function updateNets()
+	for part, knots in nets do
+		if not part.Parent then
+			nets[part] = nil
+			continue
+		end
+		local skip: { Instance } = {}
+		for _, player in Players:GetPlayers() do
+			table.insert(skip, player.Character :: any)
+		end
+		ground.FilterDescendantsInstances = skip
+		for _, knot in knots do
+			local above = part.Position + knot.off + Vector3.new(0, 14, 0)
+			local floor = Workspace:Raycast(above, Vector3.new(0, -60, 0), ground)
+			knot.at.WorldPosition = if floor
+				then floor.Position + Vector3.new(0, 0.3, 0)
+				else part.Position + knot.off
+		end
+	end
+end
+
 -- A place players stand in: a small knot in the middle, a thin skin and rising motes, so it never blocks the view.
 local function patch(part: BasePart, color: Color3)
 	weave(part, 2.2, 7, color, 0.5, false)
@@ -412,6 +487,11 @@ local function dress(part: Instance)
 		patch(part, GOLD)
 	elseif part.Name == "AntibodySpike" then
 		weave(part, 3, 5, BLUE, 0.7, false)
+	elseif part.Name == "GreatNet" then
+		layNet(part)
+	elseif part.Name == "PlasmaTurret" then
+		weave(part, 2, 9, BLUE, 0.5, false)
+		tail(part, BLUE, 1.2, 8)
 	elseif part.Name == "HunterCell" or part.Name == "Antigen" then
 		weave(part, 1.8, 5, part.Color, 0.35, false)
 		tail(part, part.Color, 1.2, 14)
@@ -468,6 +548,7 @@ end
 RunService.RenderStepped:Connect(function(dt)
 	updateHooks()
 	updateTangles(dt)
+	updateNets()
 end)
 task.spawn(function()
 	while task.wait(0.2) do

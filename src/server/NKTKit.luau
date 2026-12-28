@@ -7,7 +7,10 @@ local RED = Color3.fromRGB(255, 72, 96)
 local Kit = {}
 
 -- A hit on its way to the player. True when a skin takes it.
-function Kit.guard(G: any, player: Player, data: any): boolean
+function Kit.guard(G: any, player: Player, data: any, _: number, now: number): boolean
+	if G.ulting(data, "execution", now) then
+		return true
+	end
 	if (data.kit.skins or 0) == 0 then
 		return false
 	end
@@ -47,13 +50,81 @@ local function throwBody(G: any, player: Player, data: any, enemy: any)
 end
 
 -- When the hook is ready again after a use. Twin Hooks keeps a second one waiting.
-function Kit.spend(_: any, _: Player, data: any, readyAt: number): number
+function Kit.spend(G: any, _: Player, data: any, readyAt: number, now: number): number
+	if G.ulting(data, "rip_cord", now) then
+		return now
+	end
 	if not data.perks.twin_hooks then
 		return readyAt
 	end
 	local spare = data.kit.spareReadyAt or 0
 	data.kit.spareReadyAt = readyAt
 	return spare
+end
+
+function Kit.ultimate(G: any, player: Player, data: any, _: Vector3, _: Vector3, now: number)
+	if data.ultimate == "rip_cord" then
+		data.abilityReadyAt = now
+		return P.CordWait, P.CordTime
+	end
+	local at = G.rootOf(player).Position
+	local reach = if data.ultimate == "execution" then P.ExecReach else P.GripReach
+	local near = {}
+	for _, enemy in G.enemies do
+		if (enemy.basePos - at).Magnitude <= reach then
+			table.insert(near, enemy)
+		end
+	end
+	if #near == 0 then
+		return nil
+	elseif data.ultimate == "execution" then
+		data.kit.leaps = { left = P.ExecLeaps, made = 0, struck = {}, target = nil, lands = 0 }
+		return P.ExecWait, P.ExecMost -- cut short after the last leap
+	end
+	table.sort(near, function(a, b)
+		return (a.basePos - at).Magnitude < (b.basePos - at).Magnitude
+	end)
+	for i, enemy in near do
+		-- Rows of seven, filled from the middle: 0, 1, -1, 2, -2, 3, -3.
+		local place = (i - 1) % 7
+		local side = math.ceil(place / 2) * (if place % 2 == 1 then 1 else -1)
+		G.hook(enemy, player, side, now, (i - 1) // 7)
+		enemy.rootUntil = math.max(enemy.rootUntil, now + P.GripStun)
+	end
+	return P.GripWait
+end
+
+-- Execution: strike whoever was reached, then fly at the next one.
+local function leap(G: any, player: Player, data: any, root: BasePart, now: number)
+	local run = data.kit.leaps
+	if now < run.lands then
+		return
+	end
+	if run.target then
+		G.fx("impact", run.target.basePos, RED, true)
+		if G.hurt(run.target, P.ExecDamage, player, now) and run.left + run.made < P.ExecMost then
+			run.left += 1
+		end
+		G.feedback(player, "hit")
+	end
+	local nearest, reach = nil, P.ExecReach
+	for _, enemy in G.enemies do
+		local away = (enemy.basePos - root.Position).Magnitude
+		if away < reach and not run.struck[enemy.model] then
+			nearest, reach = enemy, away
+		end
+	end
+	run.target = nearest
+	if run.left == 0 or not nearest then
+		data.kit.leaps, data.ultUntil = nil, now
+		G.sync(player, data)
+		return
+	end
+	run.left -= 1
+	run.made += 1
+	run.struck[nearest.model] = true
+	run.lands = now + math.max(0.22, reach / P.ExecSpeed)
+	G.fx("leap", player, nearest.basePos)
 end
 
 function Kit.pellets(
@@ -74,6 +145,9 @@ end
 
 function Kit.step(G: any, player: Player, data: any, _: number, now: number)
 	local root = G.rootOf(player)
+	if data.kit.leaps and root then
+		leap(G, player, data, root, now)
+	end
 	if data.perks.wall_hunter and root and now >= (data.kit.loadAt or 0) then
 		data.kit.loadAt = now + P.HunterLoad
 		if
