@@ -4,7 +4,8 @@
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
-local S = require(Shared:WaitForChild("Tuning")).Sound
+local Tuning = require(Shared:WaitForChild("Tuning"))
+local S = Tuning.Sound
 
 local IDS = {
 	gun_Macrophage = 87615039417429,
@@ -27,6 +28,10 @@ local IDS = {
 	lungs = 127469869554392,
 	liver = 128100524990138,
 	flatline = 84664650169570,
+	alarm = 90291887976077,
+	charge = 122859532632060,
+	shock = 127992178018396,
+	pulse = 82457526383421,
 	beep = 79663410255395,
 	chime = 77261442177365,
 	vent = 106014462352099,
@@ -117,6 +122,50 @@ function Sfx.at(name: string, part: Instance, volume: number, reach: number): ()
 	emitter.Parent = part
 	connect(sound, emitter)
 	return function()
+		sound.TimePosition = 0
+		sound:Play()
+	end
+end
+
+-- Sounds from outside the body: dull, echoing, and high above the organ. Built the first time it is needed.
+local body: AudioFilter?
+function Sfx.outside(source: AudioPlayer | AudioTextToSpeech)
+	if not body then
+		local P = Tuning.Patient
+		local above = Instance.new("Part")
+		above.Name = "OutsideTheBody"
+		above.Anchored, above.CanCollide, above.CanQuery, above.CanTouch = true, false, false, false
+		above.Transparency = 1
+		above.Size = Vector3.one
+		above.Position = Vector3.new(0, P.Height, 0)
+		above.Parent = Workspace
+		local wall = Instance.new("AudioFilter")
+		wall.FilterType = Enum.AudioFilterType.Lowpass24dB
+		wall.Frequency = P.Outside
+		wall.Parent = above
+		local echo = Instance.new("AudioReverb")
+		echo.DecayTime = 2.2
+		echo.WetLevel = -5
+		echo.DryLevel = -2
+		echo.Parent = above
+		local emitter = Instance.new("AudioEmitter")
+		emitter:SetDistanceAttenuation({ [0] = 1, [P.Height] = 1, [P.Height * 3] = 0.5 })
+		emitter.Parent = above
+		connect(wall, echo)
+		connect(echo, emitter)
+		body = wall
+	end
+	source.Parent = Workspace
+	connect(source, body :: AudioFilter)
+end
+
+-- One of the game's own sounds from outside. Call the result to play it.
+function Sfx.above(name: string, volume: number): (number?) -> ()
+	local sound = Instance.new("AudioPlayer")
+	sound.Asset = `rbxassetid://{IDS[name]}`
+	Sfx.outside(sound)
+	return function(share: number?)
+		sound.Volume = volume * (share or 1) * S.Volume
 		sound.TimePosition = 0
 		sound:Play()
 	end

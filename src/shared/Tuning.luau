@@ -84,6 +84,28 @@ Tuning.Sound = {
 	CutAbove = 16000, -- nothing above this pitch (Hz) is ever heard; lower is more muffled
 }
 
+-- The patient you are inside of. Shares are of the organ's full health.
+Tuning.Patient = {
+	Unstable = 0.65, -- the trace turns amber
+	Critical = 0.4, -- alarm and PATIENT CRITICAL
+	Arrest = 0.22, -- the doctors reach for the defibrillator
+	ShockEvery = 14, -- seconds from one shock to the next
+	Monitor = 1, -- loudness of the beeps, which also grow louder as the organ fails; 0 is silent
+	Doctors = 1, -- loudness of voices and shocks
+	Alarm = 1,
+	Outside = 1500, -- how much of their sound (Hz) gets through the body; lower is more muffled
+	Height = 170, -- studs above the organ these sounds come from
+	Captions = true, -- what the doctors say, in writing
+}
+
+-- What you see and hear when you are hurt.
+Tuning.Hurt = {
+	Flash = 1, -- strength of the red flash; 0 turns it off
+	Low = 0.35, -- share of your health where the edge closes in and your heart beats
+	Edge = 1, -- strength of that edge
+	Heartbeat = 1, -- loudness
+}
+
 -- How many enemies come and from how far. One "share" is the wave list in WaveState, multiplied by the difficulty.
 Tuning.Waves = {
 	Solo = 0.6, -- share of the wave list one player faces

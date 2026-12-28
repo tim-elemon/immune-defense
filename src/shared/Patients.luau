@@ -1,6 +1,8 @@
 --!strict
 -- Who lies in the lobby's beds: a random name and what is wrong with them. Every illness belongs to an enemy that
 -- lives in that organ, so a chart is also a warning. Pure data and dice, so Lune can test it.
+local T = require("./Tuning").Patient
+
 local Patients = {}
 
 export type Patient = { name: string, age: number, bpm: number, illnesses: { string } }
@@ -62,6 +64,17 @@ function Patients.admit(
 		bpm = roll(56, 68) + 22 * severity, -- the sicker, the faster
 		illnesses = illnesses,
 	}
+end
+
+-- What the monitor shows for the share of the organ that is left: beats per minute, and how bad it is.
+function Patients.vitals(share: number): (number, "stable" | "unstable" | "critical" | "arrest")
+	local lost = 1 - math.clamp(share, 0, 1)
+	return 72 + 108 * lost ^ 1.3,
+		if share <= T.Arrest
+			then "arrest"
+			elseif share <= T.Critical then "critical"
+			elseif share <= T.Unstable then "unstable"
+			else "stable"
 end
 
 return Patients

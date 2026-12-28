@@ -557,5 +557,7 @@ task.spawn(function()
 end)
 
 Remotes.waitFor("Fx").OnClientEvent:Connect(function(kind: string, ...: any)
-	draw[kind](...)
+	if draw[kind] then -- "hurt" is for Hurt.client.luau
+		draw[kind](...)
+	end
 end)

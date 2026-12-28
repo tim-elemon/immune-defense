@@ -1555,6 +1555,7 @@ local function hurtPlayer(player: Player, hum: Humanoid, amount: number, now: nu
 		data.lastDamagedAt = now
 	end
 	hum:TakeDamage(amount)
+	remotes.Fx:FireClient(player, "hurt", amount)
 end
 
 -- One direct hit on an enemy. Returns the word the shooter's hit marker needs.

@@ -65,9 +65,24 @@ def strand(path):
     save(path, value, alpha)
 
 
+def vignette(path):
+    """Flesh closing in from the edges of a 16:9 screen; the middle stays clear."""
+    h, w = 576, 1024
+    y, x = (np.mgrid[0:h, 0:w] + 0.5) / [[[h / 2]], [[w / 2]]] - 1
+    a = np.arctan2(y, x)
+    # A box with round corners, 1 at the edge of the screen.
+    out = (np.abs(x) ** 5 + np.abs(y) ** 5) ** 0.2
+    d = out - (0.9 + wave(a, range(5, 18), 0.16))
+    folds = 0.6 + 0.12 * np.sin(d * 55 + wave(a, range(3, 14), 5)) - 0.9 * d
+    value = np.where(d > 0.014, folds, np.where(d > 0, 0.12, 0.85))
+    alpha = np.where(d > 0, np.clip(0.7 + d * 2.5, 0, 1), 0.62 * np.clip(1 + d / 0.42, 0, 1) ** 2)
+    save(path, value, alpha)
+
+
 if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     ring(out / "fx_ring.png")
     splat(out / "fx_splat.png")
     strand(out / "fx_strand.png")
+    vignette(out / "hurt_vignette.png")

@@ -137,11 +137,17 @@ SOUNDS = {
     "chime": mix((0, 1, tone(0.5, 330, 0.12)), (0.42, 0.9, tone(0.8, 262, 0.2))),
     "vent": mix((0, 1, breath(1.5, 180, 700)), (1.7, 0.7, breath(1.9, 120, 420)), (1.55, 0.35, drop(0.12, 120, 70, 20))),
     "room": loop(12, (0, 0.5, noise(14, 70, 240, 0)), (0, 0.22, tone(14, 60, 0.5)), (0, 0.12, noise(14, 300, 900, 0))),
+    # The theatre outside the body. The game muffles these and plays them from above. The charge swells, it never rises.
+    "alarm": mix(*[(at, 1, tone(0.15, BEEP, 0.025)) for at in (0, 0.22, 0.44, 0.84, 1.06)]),
+    "charge": tone(2.2, 98, 0.1) * np.linspace(0.15, 1, int(2.2 * RATE)) ** 2 * (1 + 0.35 * np.sin(2 * np.pi * 14 * t(2.2))),
+    "shock": hard(2, (0, 1, blast(1.2)), (0, 0.8, burst(30, 200, 3000)), (0, 1, drop(0.4, 140, 38, 14)), (0.16, 0.5, drop(0.3, 95, 45, 16)), (0.18, 0.35, burst(40, 200, 2500))),
+    # Your own heart when you are nearly dead: felt more than heard.
+    "pulse": mix((0, 1, drop(0.24, 78, 42, 16)), (0.21, 0.7, drop(0.26, 68, 38, 15))),
     "flatline": mix((0, 0.8, tone(0.13, BEEP, 0.025)), (1.0, 0.7, tone(0.13, BEEP, 0.025)), (2.3, 0.9, tone(4.6, BEEP, 0.03) * np.minimum(1, (4.6 - t(4.6)) / 2.2))),
 }
 LOOPS = {"room"}
-SOFT = {"beep", "chime", "vent", "room", "flatline"}  # the lobby stays calm: nothing above 1.8 kHz
-SLOW = SOFT | {"whoosh", "organ_heart", "organ_lungs", "organ_liver"}  # no crack
+SOFT = {"beep", "chime", "vent", "room", "flatline", "alarm", "charge", "pulse"}  # the lobby stays calm: nothing above 1.8 kHz
+SLOW = SOFT | {"whoosh", "organ_heart", "organ_lungs", "organ_liver", "shock"}  # no crack
 
 
 def finish(name, a):

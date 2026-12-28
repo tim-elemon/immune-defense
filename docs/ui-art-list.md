@@ -17,7 +17,7 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 
 | # | What | Files | Canvas | What I do with it |
 |---|---|---|---|---|
-| 1 | **Organ health bar** | `organbar_frame.png` flesh frame with an open channel | 1560 x 200 | Sits top centre and squirms, harder as the organ weakens |
+| 1 | **Patient monitor** | `organbar_frame.png` flesh frame with an open channel, and a calm spot at the right end for the pulse number | 1560 x 200 | Sits top centre and squirms, harder as the organ weakens. I draw the live heart trace in the channel |
 | | | `organbar_fill.png` blood or tissue filling the whole channel | 1560 x 200 | Cut off from the right as health drops; tinted pale, then dark red |
 | | | `organbar_damage.png` cracks and wounds over the whole bar | 1560 x 200 | Fades in as health is lost |
 | 2 | **Organ icons** | `organ_heart.png`, `organ_lungs.png`, `organ_liver.png` | 256 x 256 | At the left end of the bar; beats, breathes or churns with the arena |
@@ -37,6 +37,7 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 | 11 | **Sniper scope** | `scope.png` a ring, clear in the middle, dark outside | 1080 x 1080 | Fills the screen height; the ring tightens as you aim |
 | 12 | **Rally buff** | `rally.png` | 660 x 100 | Under the organ bar; empties as the buff runs out |
 | 13 | **Hurt edge** | `hurt_vignette.png` flesh or blood creeping in, clear in the middle | 1920 x 1080 | New. Fades in with damage, beats when you are nearly dead |
+| 13b | **Patient alert** | `patient_alert.png` | 1160 x 130 | Under the monitor: PATIENT CRITICAL, CARDIAC ARREST; beats with the pulse |
 | 14 | **Key caps** | `keycap.png` | 96 x 80 | Behind F, 1, 2 and 3 |
 
 ## 3. Full screens

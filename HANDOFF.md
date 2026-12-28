@@ -65,6 +65,8 @@ Studio & Git notes:
 | `src/client/Loadout.client.luau` | Loadout screen, the small DNA helix in a match, the level-up note |
 | `src/server/<Class>Kit.luau` | What a class's perks and mutations do. `GameServer` finds the file by class id and calls its functions by name with `call(player, data, "hit", …)`: `step`, `fire`, `shot`, `hit`, `landed`, `kill`, `ability`, `moved`, `switched`, `bolt`, `guard`, `drain`, `dry`, `rally`, `spend`, `pellets`, `ultimate`. All are optional. `G` is the toolbox (damage, healing, effects, zones), `data.kit` the class's own memory |
 | `src/client/Perks.client.luau` | The client's half: glows through walls, the counter under the crosshair, Trap Jump, Airborne, Chemotaxis speed. Swing is in `Movement.luau` |
+| `src/client/Patient.client.luau` | The patient's monitor in the top pill (organ health as a live heart trace), the alarm, and the doctors with their defibrillator. Numbers in `Tuning.Patient` |
+| `src/client/Hurt.client.luau` | Red flash for each hit, and the beating flesh edge at low health. Numbers in `Tuning.Hurt` |
 | `src/client/Ultimate.client.luau` | The ultimate's key (`Q` / gamepad `R3`) and its disc beside the ability; on phones the disc sits on a thumb button |
 | `src/shared/WaveState.luau` | 10-wave progression, `ADAPTATION_EVERY_WAVES = 2`, `ADAPTATION_DURATION = 25`, `SHIFT_WAIT_DURATION = 10`, passive organ regen (`1 HP/s`), pathogen-specific medical fatality reports |
 | `src/shared/Tuning.luau` | Every open look-and-feel choice in one table (touch, movement speeds, gun and camera feel, arena motion, visuals) |
@@ -121,6 +123,8 @@ Studio & Git notes:
 - **All ten levels work:** 2 and 4 are boosts, 3 and 5 perks, 6 and 8 one reroll each per match, 7 adds mutations to the cards, 9 is a second gun, 10 an ultimate. Everybody counts as level 10 in the lab.
 - **Level 9 guns** (`GUNS` in `Classes.luau`): each keeps its class's ammo types and changes the numbers, so every card and perk still works. Glob Mortar lobs shots that burst (its Repair globs heal the player too), Acid Spray hits everything in a cone, Repeater is a fast rifle without a scope, Double Barrel fires two huge shots and throws the player back. The player attribute `Gun` names the one in use ("" is the usual gun); always ask `Classes.getMode(class, mode, gun)`.
 - **Ultimates** (level 10, numbers in `Tuning.Perks`): the server handler `UseUltimate` checks the wait, then the kit's `ultimate` does the work and returns how long until the next one and how long this one lasts, or nothing if it cannot start (nobody in reach, too little health: then it costs nothing). `G.ulting(data, id, now)` asks whether one is running. Attributes: `Ultimate`, `UltReadyAt`, `UltUntil`. The wait survives death, the effect does not. Neutrophil ultimates cost half of full health and are ready again after 15 s or when they end. In the lab the wait is 5 s.
+- **The patient:** `Patients.vitals(share)` turns organ health into a pulse (72 to 180) and a state: stable, unstable (65%), critical (40%, alarm and banner), arrest (22%). In arrest the doctors go through call, charge, "Clear!", shock and answer every 14 s. It is only drama: a shock heals nothing. The voices are Roblox's `AudioTextToSpeech`, translated automatically; the lines are also written on screen.
+- **Hurt:** `hurtPlayer` sends `Fx "hurt"` to that player only. Drains, prices paid in health and blocked hits do not flash.
 - **Loadout:** `Q` / gamepad `Y` / tap at a cell tube, or the button on Dr. Ryan's cards. Choices are free to change, in the lobby or the lab only; the server checks the level.
 - **Saving:** on leaving, before every trip, every 2 minutes and at shutdown. Clients read the player attributes `Dna_<class>`, `Picks_<class>`, `Level`, `Rerolls` and `ProgressState`.
 - **Illnesses are flavour only.** Every match in an organ uses all of that organ's enemies.
@@ -163,7 +167,7 @@ Studio & Git notes:
 - The previous models are in `ServerStorage.OldModels`; delete the folder once the user is happy.
 - **Colour, normal and roughness come inside the GLB. Glow does not:** set `SurfaceAppearance.EmissiveMaskContent` by hand in Edit mode. Masks: E. coli `117368625823452`, Staph `92703705668540`, Strep `86435124201052`, TB `76411658241621`, Salmonella `104757881468735`, Klebsiella `109956588008180`, Macrophage chamber `78793092268892` / muscle `94032152491873`, SMG chamber `103095106817984` / muscle `110957977928622`, Sniper chamber `137297831939047` / muscle `71703780813275` / lens `117181924999095`, NKT chamber `110728365457232` / receiver `103468589113034`, nucleoid `96463146096047`.
 - Gun parts named `chamber` have no colour map, so code can recolour them per ammo type.
-- Effect sprites: ring `86882403365805`, splat `114981447455165`, strand `96830915674614`
+- Effect sprites: ring `86882403365805`, splat `114981447455165`, strand `96830915674614`. Hurt edge `80945638270378`
 
 ### PBR `MaterialVariant`s (`MaterialService`, `StudsPerTile = 22`)
 All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps can only be set in Edit mode, and they live only in the place.
@@ -180,7 +184,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - Light shaft beam texture: `111117466731984` (`119431423873329` is an unused first try with the streaks across the beam). Villus mesh: `VillusModel` `135996751445444`.
 
 ### Audio (`Sfx.luau`, made by `make_sfx.py`)
-- Lobby: Beep `79663410255395`, Chime `77261442177365`, Ventilator `106014462352099`, Room hum `124400784521951`. Defeat: Flatline `84664650169570`
+- Lobby: Beep `79663410255395`, Chime `77261442177365`, Ventilator `106014462352099`, Room hum `124400784521951`. From above the arena: Alarm `90291887976077`, Charge `122859532632060`, Shock `127992178018396`. Own heartbeat `82457526383421`. Defeat: Flatline `84664650169570`
 - Guns: Macrophage `87615039417429`, Neutrophil `124619454588365`, B-Cell `88380476225135`, NKT `110712166520716`, Mortar `101666682668426`, Spray `108465010929478`, Repeater `82676430165757`, Double Barrel `108240217792208`
 - Hit `85104445466635`, Weakpoint `127804572967614`, Kill `89848463272041`, Whoosh `78432040715013`, Land `106423285688749`, Reload `70969558609542`, Hook `124077584601916`, Footstep `127180965396646`
 - Organ damage: Heart `89344777619476`, Lungs `127469869554392`, Liver `128100524990138`
@@ -215,8 +219,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Decided:** the cut Macrophage `Overclocked Golgi` slot stays empty for now.
 - **Decided:** B-Cell kill scaling is additive (`+5%` per `10` kills, capped at `100%`), resets every run, and ignores Testing Lab kills.
 - **Decided:** phones are a target platform. Touch controls were checked in Studio's iPhone 17 Pro simulator, not yet on a real phone.
-- **Next (asked by the user):** a red flash when you take damage, and a low-health state: a red vignette with a heartbeat. The heartbeat must be low and soft, and the pulse must respect Reduce Motion. The user's drawing list already has `hurt_vignette.png` for it.
-- **After the current plan (asked by the user):** movement based on velocity. The player keeps inertia and built-up speed, and a dash flows into what follows instead of dropping back to the old speed. Today `Movement.luau` leaves a dash with `dashExitSpeed` (run speed or the speed before it), and `GroundDrag` bleeds extra speed while running.
+- **Being worked on (asked by the user):** enemy and gun models, enemy deaths and the hub in the low-poly look of the arenas; more kinds of enemies; fewer ranged ones per round.
+- **After that (asked by the user):** movement based on velocity. The player keeps inertia and built-up speed, and a dash flows into what follows instead of dropping back to the old speed. Today `Movement.luau` leaves a dash with `dashExitSpeed` (run speed or the speed before it), and `GroundDrag` bleeds extra speed while running.
 - **Not checked:** the reworked adaptation cards, the 24 perks, the 8 mutations, the 4 level 9 guns and the 12 ultimates in a real wave or with a second player. Tests play each one against lab dummies.
 - **First guesses to test:** every perk and mutation number (`Tuning.Perks`), the card numbers in `CombatMath`, `Adaptations.WEIGHT`, everything in `Tuning.Climb` (wall pairs, gap, heights, shelves), `Tuning.Waves`, `Tuning.Sound.Guns`, level costs, `TEAM_SHARE`, `SMALL` and `LARGE` (`Progression.luau`), the three difficulties (`Difficulty.luau`) and each organ's `tough` (`Stages.luau`).
 - **Open options for the user** (all in `Tuning.luau`): auto-fire on by default, aim or slide as hold instead of tap, button size, everything in `Tuning.Movement`, `Tuning.Feel` (set parts to 0 for motion sickness) and `Tuning.Arena`, and the strength of each visual layer (`Tuning.Visuals`: grade, bloom, vein glow and pulse, light shafts, amount of detail).
@@ -304,6 +308,9 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 
 - **An optional argument can hide a reset.** `startNextWave(…, stageId)` called `setStage`, which refilled the organ at every wave, while the test passed because it left the argument out. The argument is gone.
 - **The Humanoid brakes in the air.** With no key held it eats the horizontal speed `Movement` has just set, about 2 studs/s every frame. The swing therefore keeps its own velocity and does not read it back from the body. The planned movement rework needs the same.
+- **Speech requests are rationed** (1 + 6 per player each minute). The doctors' lines are fetched one every 10 s from the start of a match, and kept.
+- **`task.wait()` returns a number, which is true.** `task.wait(1) or failing()` never asks the second question.
+- **Run the tests with the real `Travel.luau`.** A Studio shortcut left in it fails the server test.
 - **Lay big nets on the floor.** Great Net was first a wide `weave`; its curved strands crossed the whole screen. Now each knot is cast down onto the moving floor every frame (`layNet`).
 - **Leave room to see what you grab.** Several enemies on hooks at the normal distance hid everything, so Death Grip holds them 11 studs further away in rows.
 - **Animate a HUD piece by its anchor or size, not its position,** when `TouchControls` moves it. The swaying ammo belt had put itself back over the AIM and JUMP buttons on phones.
@@ -328,6 +335,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **DNA is a helix, never a plain bar.** Its rungs light up in the class colour, tall in the loadout and small above the cell in a match.
 - **Two alphabets:** `Michroma` headings and `RobotoMono` readouts on dark glass in the lobby, round `FredokaOne` inside the body.
 - **The infection leaks into the lobby:** flesh grows out of the wall behind every patient. It is the only warm, organic thing in the room.
+- **The outside world is above.** Monitor, alarm, doctors and shocks come from one point high over the organ, dull and echoing, as if heard through the patient's own body (`Sfx.outside`). Everything inside the body stays crisp.
+- **The organ's health is the patient's pulse.** The trace reaches only as far as there is life left and lies flat beyond.
 - **One medical pitch:** monitors beep on a soft low G (392 Hz), and the flatline at a defeat is two last beats and then that same note held.
 - **Hub against body:** the hospital is cold, clean and white-cyan; the organs are warm, wet and enclosed with no visible sky.
 - **Medical voice:** patients, procedures, diagnostics; defeat screens read like a cause of death.

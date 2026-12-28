@@ -213,7 +213,7 @@ modalUnlock.ZIndex = 1
 modalUnlock.Parent = screenGui
 
 -- TOP CENTER: Inked-organic wave & organ capsule pill.
-local topPill, topStroke =
+local topPill =
 	UiStyle.glassPanel(screenGui, UDim2.fromOffset(520, 58), UDim2.new(0.5, -260, 0, 18), 16, nil)
 topPill.Name = "TopPill"
 UiStyle.addDroplets(topPill, 2)
@@ -242,39 +242,19 @@ enemyBadge.Parent = topPill
 UiStyle.corner(enemyBadge, 10)
 UiStyle.stroke(enemyBadge, C.Ink, 1.2, 0.25)
 
-local organBarBg = Instance.new("Frame")
-organBarBg.Size = UDim2.new(1, -36, 0, 11)
-organBarBg.Position = UDim2.fromOffset(18, 36)
-organBarBg.BackgroundColor3 = Color3.fromRGB(36, 18, 24)
-organBarBg.BorderSizePixel = 0
-organBarBg.Parent = topPill
-UiStyle.corner(organBarBg, 6)
-UiStyle.stroke(organBarBg, C.Ink, 1, 0.4)
+-- Filled by Patient.client.luau: the organ's health as a live heart trace.
+local organStrip = Instance.new("Frame")
+organStrip.Name = "OrganStrip"
+organStrip.Size = UDim2.new(1, -36, 0, 40)
+organStrip.Position = UDim2.fromOffset(18, 34)
+organStrip.BackgroundTransparency = 1
+organStrip.Parent = topPill
 
-local organBarFill = Instance.new("Frame")
-organBarFill.Size = UDim2.fromScale(1, 1)
-organBarFill.BackgroundColor3 = Color3.fromRGB(224, 64, 92)
-organBarFill.BorderSizePixel = 0
-organBarFill.Parent = organBarBg
-UiStyle.corner(organBarFill, 6)
-local organGrad = Instance.new("UIGradient")
-organGrad.Color = ColorSequence.new(Color3.fromRGB(246, 118, 138), Color3.fromRGB(168, 38, 62))
-organGrad.Parent = organBarFill
-
-local organHpText = Instance.new("TextLabel")
-organHpText.Size = UDim2.new(1, 0, 1, 0)
-organHpText.BackgroundTransparency = 1
-organHpText.TextColor3 = C.Text
-organHpText.Font = UiStyle.FONT_TITLE
-organHpText.TextSize = 9
-organHpText.Text = ""
-organHpText.Parent = organBarBg
-
--- RALLYING LIGANDS buff indicator chip directly under top pill.
+-- RALLYING LIGANDS buff indicator chip under the top pill and the patient's alert.
 local rallyChip = UiStyle.glassPanel(
 	screenGui,
 	UDim2.fromOffset(220, 24),
-	UDim2.new(0.5, -110, 0, 82),
+	UDim2.new(0.5, -110, 0, 172),
 	12,
 	C.Gold
 )
@@ -1903,25 +1883,19 @@ local function refreshHud()
 	local wave = (Workspace:GetAttribute("WaveIndex") or 0) :: number
 	local total = (Workspace:GetAttribute("TotalWaves") or 0) :: number
 	local organName = tostring(Workspace:GetAttribute("OrganName") or "HEART (MYOCARDIUM)")
-	local hp = (Workspace:GetAttribute("OrganHp") or 0) :: number
-	local maxHp = math.max(1, (Workspace:GetAttribute("OrganMaxHp") or 280) :: number)
 	local activeE = (Workspace:GetAttribute("ActiveEnemies") or 0) :: number
 	local remSpawns = (Workspace:GetAttribute("RemainingSpawns") or 0) :: number
 	local timer = (Workspace:GetAttribute("AdaptationTimer") or 0) :: number
 	local classId = tostring(player:GetAttribute("ClassId") or "Macrophage")
 	local classDef = Classes.getClass(classId)
 
-	local hpRatio = math.clamp(hp / maxHp, 0, 1)
-	UiStyle.tween(organBarFill, UiStyle.FAST_TWEEN, { Size = UDim2.fromScale(hpRatio, 1) })
-	organHpText.Text = `{hp} / {maxHp}`
-
 	if phase == "Hub" then
 		enemyBadge.Visible = false
-		organBarBg.Visible = false
+		organStrip.Visible = false
 	elseif phase == "Testing" then
 		topTitle.Text = `TESTING LAB · {UiStyle.keyHint("[G / B]", "TAP FOR MENU")}`
 		enemyBadge.Visible = false
-		organBarBg.Visible = false
+		organStrip.Visible = false
 		topPill.Size = UDim2.fromOffset(260, 36)
 		topPill.Position = UDim2.new(0.5, -130, 0, 18)
 	elseif phase == "Waiting" then
@@ -1935,8 +1909,8 @@ local function refreshHud()
 		enemyBadge.Text = `{wt}s`
 		enemyBadge.BackgroundColor3 = C.Accent
 		enemyBadge.TextColor3 = C.Ink
-		organBarBg.Visible = true
-		topPill.Size = UDim2.fromOffset(440, 56)
+		organStrip.Visible = true
+		topPill.Size = UDim2.fromOffset(440, 84)
 		topPill.Position = UDim2.new(0.5, -220, 0, 18)
 	elseif phase == "Adaptation" then
 		topTitle.Text = `ADAPTATION · {wave}/{total}`
@@ -1944,8 +1918,8 @@ local function refreshHud()
 		enemyBadge.Text = `{timer}s`
 		enemyBadge.BackgroundColor3 = C.Gold
 		enemyBadge.TextColor3 = C.Ink
-		organBarBg.Visible = true
-		topPill.Size = UDim2.fromOffset(440, 56)
+		organStrip.Visible = true
+		topPill.Size = UDim2.fromOffset(440, 84)
 		topPill.Position = UDim2.new(0.5, -220, 0, 18)
 		adaptSub.Text = `{timer}s · Select 1`
 	else
@@ -1955,8 +1929,8 @@ local function refreshHud()
 		enemyBadge.Text = `{activeE + remSpawns}`
 		enemyBadge.BackgroundColor3 = C.Danger
 		enemyBadge.TextColor3 = C.Text
-		organBarBg.Visible = true
-		topPill.Size = UDim2.fromOffset(440, 56)
+		organStrip.Visible = true
+		topPill.Size = UDim2.fromOffset(440, 84)
 		topPill.Position = UDim2.new(0.5, -220, 0, 18)
 	end
 
@@ -1983,8 +1957,6 @@ local function refreshHud()
 		local shown = if ratio <= 0 then 0 else math.ceil(ratio * #AMMO_TOP_FRACS - 1e-4)
 		setAmmoBulletsVisible(shown)
 	end
-	topStroke.Color = if hpRatio < 0.3 then C.Danger else C.FleshBorder
-	topStroke.Transparency = if hpRatio < 0.3 then 0.05 else 0.18
 
 	if phase == "Testing" and labFrame.Visible then
 		rebuildLabList()
@@ -2170,13 +2142,6 @@ labMenuAction.Pressed:Connect(function()
 			rebuildLabList()
 		end
 		syncCameraLock()
-	end
-end)
-
--- The patient is lost: the monitor's last beats, then the held tone.
-Workspace:GetAttributeChangedSignal("Phase"):Connect(function()
-	if Workspace:GetAttribute("Phase") == "Defeat" then
-		Sfx.play("flatline", 0.5)
 	end
 end)
 

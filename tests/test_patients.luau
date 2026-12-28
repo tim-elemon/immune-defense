@@ -28,4 +28,15 @@ for _, stage in Stages.LIST do
 	end
 	assert(count > 150 and seenTwo, "patients should differ")
 end
+local last = 0
+for i = 100, 0, -1 do
+	local bpm = Patients.vitals(i / 100)
+	assert(bpm > last, "the pulse must rise as the organ fails")
+	last = bpm
+end
+assert(last <= 180)
+assert(select(2, Patients.vitals(1)) == "stable")
+assert(select(2, Patients.vitals(0.5)) == "unstable")
+assert(select(2, Patients.vitals(0.4)) == "critical")
+assert(select(2, Patients.vitals(0.05)) == "arrest")
 print("test_patients ok")

@@ -1531,7 +1531,10 @@ end
 step(0.1)
 assert(player:GetAttribute("Meter") == "SKIN · 1", player:GetAttribute("Meter"))
 hum.Health = 100
+fired.Fx = nil
+local flashed = false
 for _ = 1, 300 do
+	flashed = flashed or (fired.Fx ~= nil and fired.Fx[1] == "hurt")
 	if player:GetAttribute("Meter") == "" then
 		break
 	end
@@ -1542,11 +1545,13 @@ for _ = 1, 300 do
 	step(0.1)
 end
 assert(player:GetAttribute("Meter") == "" and hum.Health == 100, "the skin takes the bite")
+assert(not flashed, "a blocked bite must not flash the screen")
 for _ = 1, 40 do
 	root().Position = body(liveEnemies()[1]).Position + Vector3.new(0, 0, 4)
 	step(0.1)
+	flashed = flashed or fired.Fx[1] == "hurt"
 end
-assert(hum.Health < 100)
+assert(hum.Health < 100 and flashed)
 
 -- Enemy bolts become ammo while the shield is up.
 local shooter = matchAs("Macrophage", 5, "opsonin_shield")
