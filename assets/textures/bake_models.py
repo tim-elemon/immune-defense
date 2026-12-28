@@ -94,6 +94,11 @@ MODELS = {
         "tail_l": paint("38100a", "b03a20", "f09a60", "cardiac", 2.0, 1.0, size=512),
         "tail_r": paint("38100a", "b03a20", "f09a60", "cardiac", 2.0, 1.0, size=512),
     },
+    "organ": {
+        "core": paint("4a0810", "d43c44", "ffb49c", "cardiac", 1.2, 1.0, "veins", "ff8a70", wet=0.2, soft=0.7, facet=0.55),
+        "ring_band": paint("5a1420", "e8a890", "fff0dc", "rib", 1.4, 0.8, wet=0.4, size=512, soft=0.6, facet=0.5),
+        "pedestal": paint("2c0610", "8c2834", "d87868", "cardiac", 1.4, 1.0, wet=0.4, size=512, facet=0.5),
+    },
     "influenza": {
         "body": paint("063a3c", "1fa79c", "a8f6e0", "alveolar", 1.4, 1.0, "veins", "7cffe4", size=512),
         "spikes": paint("4a2a3c", "d8a0b0", "fff0ec", "rib", 1.2, 0.8, wet=0.36, size=512),
@@ -184,6 +189,7 @@ PACKS = {
     "guns": ["macrophage_gun", "neutrophil_smg", "bcell_sniper", "nkt_shotgun", "macrophage_mortar",
              "neutrophil_spray", "bcell_repeater", "nkt_double"],
     "lobby": ["lobby_ward", "lobby_lab", "lobby_people"],
+    "arena": ["organ"],
 }
 # Seen from afar and always moving, so they need big plain facets and a calm skin.
 for _name in PACKS["enemies"]:

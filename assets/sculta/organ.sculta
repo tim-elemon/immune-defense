@@ -1,4 +1,4 @@
-# Untextured placeholder Organ defense objective (Z-up, meters).
+# The heart on its pedestal (Z-up, meters).
 
 def lobe(r, x, y, z) = sphere(r, segs=24, rings=14) | scale(0.9, 1.0, 1.25) | move(x, y, z)
 
@@ -19,3 +19,8 @@ core = lobe(0.85, -0.25, 0, 2.0)
 ring_band = torus(1.2, 0.11, segs=32, rings=12)
   | move(0, 0, 0.46)
   | mat("vessel_ring", color=(0.72, 0.18, 0.28), metallic=0.0, roughness=0.58)
+# Low poly: how much of each part's mesh stays, flat facets like the arena's.
+def facet(m, keep) = m | decimate(keep) | flat() | unwrap(angle=40, margin=0.01)
+core = facet(core, 0.2823)
+ring_band = facet(ring_band, 0.2474)
+pedestal = facet(pedestal, 0.3481)

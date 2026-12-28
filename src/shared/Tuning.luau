@@ -122,6 +122,7 @@ Tuning.Waves = {
 
 -- What the special enemies do. Distances in studs, times in seconds.
 Tuning.Enemies = {
+	BiteFrom = 7, -- everybody stops this far from a player instead of filling the screen; a bite reaches 9.5
 	BurstReach = 13, -- Aspergillus starts to swell this close to a player
 	BurstFuse = 0.7, -- time to get away
 	BurstRadius = 17,

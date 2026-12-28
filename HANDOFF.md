@@ -167,7 +167,7 @@ Studio & Git notes:
 - **Everything is low poly since the facet pass.** Three uploads hold all the models: `LowEnemies` `131079763906391` (11 enemies and the effect pieces), `LowGuns` `131393230343798` (8 guns), `LowLobby` `75072394100656` with newer textures from `LowLobby2` `83307706980399`. A part is called `model__part` in there and plain `part` in the place.
 - **Glow masks** come as the colour of a helper upload with one triangle per mask: `LowGlow` `88113355603239`, lobby cells `LowGlow2` `99695578688243`. Read the ids off its `SurfaceAppearance`s. Parts that glow all over use plain white `84113290846909`.
 - In the place: `MacrophageGunModel`, `NeutrophilSmgModel`, `BCellSniperModel`, `NktShotgunModel`, `MacrophageMortarModel`, `NeutrophilSprayModel`, `BCellRepeaterModel`, `NktDoubleModel`; `EColiModel`, `StaphModel`, `StrepModel`, `TuberculosisModel`, `SalmonellaModel`, `KlebsiellaModel`, `InfluenzaModel`, `AspergillusModel`, `EntamoebaModel`, `CandidaModel`, `TrypanosomaModel`; `FxProps`; and `Lobby` with one model per prop (pivot at the origin on the floor, front towards +Z, solid parts use box collision).
-- Organ / Ammo: `OrganModel` `99873351559511`, `AmmoGlobModel` `103681237041206`
+- The heart on its pedestal (`OrganModel`): `LowHeart` `78212562140087`, 3.6 times its upload size, glow `LowGlow3` `103926363028144`. Lungs and liver still have only a plain blob. `AmmoGlobModel` `103681237041206`
 - Monitor traces: heartbeat `95404096532107`, breath `132813666037566`
 - The smooth models from before are in `ServerStorage.SmoothModels`, even older ones in `ServerStorage.OldModels`; both can go once the user is happy.
 - **Colour, normal and roughness come inside the GLB. Glow does not:** set `SurfaceAppearance.EmissiveMaskContent` by hand in Edit mode.
@@ -185,7 +185,6 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 | `CardiacRib` | `89021098957663` | `81137290111385` | `112844370550618` | none |
 | `BioLabMembrane` | `99156248725966` | `119430295951764` | `104260428062914` | none |
 
-- `OrganModel` still uses its own texture plus the alveolar normal, roughness and glow maps.
 - Light shaft beam texture: `111117466731984` (`119431423873329` is an unused first try with the streaks across the beam). Villus mesh: `VillusModel` `135996751445444`.
 
 ### Audio (`Sfx.luau`, made by `make_sfx.py`)

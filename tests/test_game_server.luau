@@ -1587,6 +1587,32 @@ end
 assert(caught, "the shield must turn a bolt into rounds")
 Tuning.Waves.Ranged = 0.08
 
+-- A biter stays in front of the player and is not thrown about by the rescue for stuck enemies.
+startMatch("Macrophage")
+step(1)
+local biter = liveEnemies()[1]
+root().Position = body(biter).Position + Vector3.new(0, 0, 20)
+local bitten = false
+for _ = 1, 400 do
+	step(0.05)
+	bitten = hum.Health < 100
+	if bitten then
+		break
+	end
+end
+assert(bitten)
+for _ = 1, 40 do
+	step(0.05) -- it bites from the edge of its reach, then comes closer
+end
+for _ = 1, 60 do
+	hum.Health = 100
+	local was = body(biter).Position
+	step(0.05)
+	local gap = (body(biter).Position - root().Position).Magnitude
+	assert(gap > 4 and gap < 9.5, `bites from {gap} studs`)
+	assert((body(biter).Position - was).Magnitude < 2, "it must not jump")
+end
+
 -- The special enemies, each alone in a heart.
 local heart = Stages.getById("heart")
 local mix = heart.mix

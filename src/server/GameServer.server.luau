@@ -3106,10 +3106,6 @@ RunService.Heartbeat:Connect(function(dt)
 		local sinceCharge = now - enemy.chargeAt
 		local aiming = enemy.burstAt ~= nil or sinceCharge < E.ChargeAim
 		local charging = not aiming and sinceCharge < E.ChargeAim + E.ChargeTime
-		if aiming then
-			enemy.lastProgressTime = now -- standing still on purpose is not being stuck
-			enemy.lastCheckPos = ePos
-		end
 		enemy.swimPhase += dt * (if enemy.isRod then 4.2 else 2.6) * (if rooted
 			then 2.8
 			elseif slowed then 0.5
@@ -3143,7 +3139,10 @@ RunService.Heartbeat:Connect(function(dt)
 					math.max(0, enemy.swimAltBias)
 				)
 			local dist3D = (targetPos - ePos).Magnitude
-			local holdRange = if enemy.attackKind == "ranged" then enemy.rangedRange * 0.65 else 3.2
+			local holdRange = if enemy.attackKind == "ranged"
+				then enemy.rangedRange * 0.65
+				elseif targetPlayer then E.BiteFrom
+				else 3.2
 			local offset3D =
 				Vector3.new(targetPos.X - ePos.X, cruiseAlt - ePos.Y, targetPos.Z - ePos.Z)
 
@@ -3206,7 +3205,9 @@ RunService.Heartbeat:Connect(function(dt)
 					enemy.lastProgressTime = now
 				end
 			else
-				-- Ranged enemies turn smoothly to face their target while hovering at firing range.
+				-- Close enough, or aiming: turn to face the target. Standing still on purpose is not being stuck.
+				enemy.lastProgressTime = now
+				enemy.lastCheckPos = ePos
 				local aimCf = CFrame.lookAt(ePos, targetPos)
 				enemy.baseRot = enemy.baseRot:Lerp(aimCf.Rotation, math.min(1, dt * 8.0))
 			end
