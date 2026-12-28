@@ -17,6 +17,7 @@ local me = Players.LocalPlayer
 local playerGui = me:WaitForChild("PlayerGui")
 local chooseRemote = Remotes.waitFor("ChoosePerk")
 local selectRemote = Remotes.waitFor("SelectClass")
+local labRemote = Remotes.waitFor("LabSetClass")
 
 local rgb = Color3.fromRGB
 local GLASS, RAISED = rgb(8, 20, 26), rgb(18, 42, 52)
@@ -31,6 +32,9 @@ local function classColor(classId: string): Color3
 end
 
 local function dnaOf(classId: string): number
+	if Workspace:GetAttribute("Phase") == "Testing" then
+		return math.huge -- the lab opens every level
+	end
 	return (me:GetAttribute(`Dna_{classId}`) or 0) :: number
 end
 
@@ -183,7 +187,8 @@ end)
 local become = button(panel, 704, 456, 244, 42)
 become.Activated:Connect(function()
 	if view then
-		selectRemote:FireServer(view)
+		local inLab = Workspace:GetAttribute("Phase") == "Testing"
+		(if inLab then labRemote else selectRemote):FireServer(view)
 		me:SetAttribute("LoadoutOpen", nil)
 	end
 end)

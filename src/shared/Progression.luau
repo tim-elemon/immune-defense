@@ -19,8 +19,10 @@ Progression.SMALL, Progression.LARGE = 0.05, 0.10
 
 -- Levels that ask for a choice, and the ones whose effects exist in the game yet.
 Progression.CHOICE_LEVELS = { 3, 5, 9, 10 }
-Progression.BUILT =
-	{ [1] = true, [2] = true, [4] = true, [6] = true, [8] = true } :: { [number]: boolean }
+Progression.BUILT = {} :: { [number]: boolean }
+for level = 1, 8 do
+	Progression.BUILT[level] = true
+end
 
 local FIRE = { stat = "fire", text = "+5% fire rate" }
 local MOVE = { stat = "move", text = "+5% move speed" }

@@ -1090,6 +1090,18 @@ local function rebuildLabList()
 	end
 end
 
+do
+	local perksBtn = labKeyHint:Clone()
+	perksBtn.Position = UDim2.new(1, -262, 0, 8)
+	perksBtn.Text = "PERKS"
+	perksBtn.TextColor3 = C.Gold
+	perksBtn.Parent = labFrame
+	perksBtn.Activated:Connect(function()
+		labFrame.Visible = false
+		player:SetAttribute("LoadoutOpen", player:GetAttribute("ClassId"))
+	end)
+end
+
 -- VICTORY / FATALITY REPORT CARD (biological medical framing).
 local endCard, endStroke = UiStyle.glassPanel(
 	screenGui,
@@ -2114,6 +2126,9 @@ abilityAction.Pressed:Connect(function()
 	end
 end)
 dashAction.Pressed:Connect(Movement.dash)
+Movement.hookHeld = function()
+	return abilityAction:GetState() == true
+end
 Movement.slideHeld = function()
 	return slideAction:GetState() == true
 end
@@ -2122,7 +2137,7 @@ Movement.jumpHeld = function()
 end
 Movement.onEvent = function(kind, strength)
 	GunFeel.onMove(kind, strength)
-	if kind == "dash" or kind == "slide" or kind == "walljump" then
+	if kind ~= "land" and kind ~= "jump" then
 		Remotes.waitFor("Moved"):FireServer(kind)
 	end
 	if kind == "slide" or kind == "walljump" then
@@ -2456,10 +2471,6 @@ RunService.RenderStepped:Connect(function(dt)
 	local bonus = Progression.bonus(classId, (player:GetAttribute("Level") or 1) :: number)
 	Movement.speedMult = bonus.move * (if rallyActive then CombatMath.RALLY_SPEED_MULT else 1)
 	local sliding = Movement.sliding
-	if not sliding and slideAlpha > 0.99 then
-		slideAlpha = 0.98 -- once per slide: it counts from its end as well
-		Remotes.waitFor("Moved"):FireServer("slide")
-	end
 	local moving = Movement.grounded and Movement.velocity.Magnitude > 4
 
 	adsAlpha += ((if aiming then 1 else 0) - adsAlpha) * math.min(1, dt * 16)
@@ -2540,7 +2551,10 @@ RunService.RenderStepped:Connect(function(dt)
 		and fireAction:GetState() == true
 		and localFireCooldown <= 0
 		and player:GetAttribute("Reloading") ~= true
-		and (player:GetAttribute("Ammo") or 0) > 0
+		and ((player:GetAttribute("Ammo") or 0) > 0 or (string.find(
+			tostring(player:GetAttribute("Perks")),
+			"blood_price"
+		) and hum and hum.Health > 2))
 		and mode
 	then
 		local savageActive = serverNow < ((player:GetAttribute("SavageUntil") or 0) :: number)

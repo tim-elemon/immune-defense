@@ -157,6 +157,16 @@ function GunFeel.fire(mode: any, aim: CFrame, muzzle: Vector3)
 	local color = Color3.new(mode.color[1], mode.color[2], mode.color[3])
 	local pellets = mode.pellets or 1
 	local spread = if pellets > 1 then mode.spreadRad or 0.09 else 0
+	if pellets > 1 then
+		local me = Players.LocalPlayer
+		pellets += (me:GetAttribute("ExtraPellets") or 0) :: number
+		if
+			string.find(tostring(me:GetAttribute("Perks")), "tight_choke")
+			and Workspace:GetServerTimeNow() < ((me:GetAttribute("ChokeUntil") or 0) :: number)
+		then
+			spread *= Tuning.Perks.ChokeSpread
+		end
+	end
 	for _ = 1, pellets do
 		local dir = (aim * CFrame.Angles(
 			(math.random() * 2 - 1) * spread,

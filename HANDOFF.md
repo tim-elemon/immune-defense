@@ -55,7 +55,7 @@ Studio & Git notes:
 | Path | Role |
 |---|---|
 | `src/shared/Classes.luau` | 4 unlocked classes (`Macrophage`, `Neutrophil`, `BCell`, `NKT`), weapon modes, ADS FOV, shotgun pellets/spread, active abilities |
-| `src/shared/Adaptations.luau` | **38** active behavioral adaptations (`Macrophage`: 11, `Neutrophil`: 9, `BCell`: 9, `NKT`: 9), each **common**, **uncommon** or **rare** (`Adaptations.WEIGHT` sets how often each is drawn; `team` cards never show up solo). No flat stat filler, no cards that trigger on your death |
+| `src/shared/Adaptations.luau` | **46** active behavioral adaptations (`Macrophage`: 13, the others 11), each **common**, **uncommon**, **rare** or, from level 7, a **mutation** (`Adaptations.WEIGHT` sets how often each is drawn; `team` cards never show up solo). No flat stat filler, no cards that trigger on your death |
 | `src/shared/CombatMath.luau` | Pure math helpers (no `Vector3` global so Lune runs cleanly): hit resolution, weakpoint mult, reload/fire-rate scaling, B-Cell kill scaling & chain params, NKT hook range & 1s refund check, fire-rate check (`acceptShot`), 3D swim pose & obstacle steering |
 | `src/shared/Stages.luau` | 3 stages (`heart`, `lungs`, `liver`), 4 pathogen species per stage, organ max HP, `tough` multipliers |
 | `src/shared/Difficulty.luau` | Easy, Medium and Hard, multiplied by each organ's `tough` numbers in `Stages`: health, harm, speed, how much the organ regains between waves, DNA |
@@ -63,6 +63,8 @@ Studio & Git notes:
 | `src/shared/Progression.luau` | DNA costs, the ten levels, and every class's perks, gun and ultimates as data (`TRACKS`). `BUILT` says which levels work in the game yet; the others read "In development" |
 | `src/server/Progress.luau` | Saves DNA, choices and comfort switches (data store `Progress`, or `Progress_Studio` in Studio) |
 | `src/client/Loadout.client.luau` | Loadout screen, the small DNA helix in a match, the level-up note |
+| `src/server/<Class>Kit.luau` | What a class's perks and mutations do. `GameServer` finds the file by class id and calls its functions by name with `call(player, data, "hit", …)`: `step`, `fire`, `shot`, `hit`, `landed`, `kill`, `ability`, `moved`, `switched`, `bolt`, `guard`, `drain`, `dry`, `rally`, `slowed`, `hold`, `spend`, `pellets`. All are optional. `G` is the toolbox (damage, healing, effects, zones), `data.kit` the class's own memory |
+| `src/client/Perks.client.luau` | The client's half: glows through walls, the counter under the crosshair, Trap Jump, Airborne, Chemotaxis speed. Swing is in `Movement.luau` |
 | `src/shared/WaveState.luau` | 10-wave progression, `ADAPTATION_EVERY_WAVES = 2`, `ADAPTATION_DURATION = 25`, `SHIFT_WAIT_DURATION = 10`, passive organ regen (`1 HP/s`), pathogen-specific medical fatality reports |
 | `src/shared/Tuning.luau` | Every open look-and-feel choice in one table (touch, movement speeds, gun and camera feel, arena motion, visuals) |
 | `src/shared/MoveMath.luau`, `src/client/Movement.luau` | Movement: pure maths (tested in Lune) and the controller that owns the player's velocity |
@@ -121,6 +123,7 @@ Studio & Git notes:
 - **Illnesses are flavour only.** Every match in an organ uses all of that organ's enemies.
 - **Living HUD:** `UiStyle.squirm` leans and squeezes the hand-drawn pieces by 1 to 2 degrees and about 2 percent, more when the cell is hurt. `Tuning.Feel.Squirm` scales it, and Roblox's Reduce Motion setting turns it off. The ammo belt only sways, because rotated parts are not clipped.
 - **Next drawings:** `docs/ui-art-list.md` lists every UI piece the user will draw, with file names and canvas sizes. Wire them in as they arrive.
+- **Perks in the lab:** `G` / `B`, then PERKS. Every level is open there and nothing is saved.
 - **Testing Lab:** Switch between all 4 classes (`MACRO`, `NEUTRO`, `B-CELL`, `NKT`) and toggle adaptations via **`G` / `B`**.
 - **Combat HUD:**
   - Top-center minimal pill (organ HP bar, pathogen count; shows `SHIFTING ARENA · [V] ADAPTATIONS` + countdown during the `10s` post-adaptation shift wait).
@@ -209,8 +212,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Decided:** B-Cell kill scaling is additive (`+5%` per `10` kills, capped at `100%`), resets every run, and ignores Testing Lab kills.
 - **Decided:** phones are a target platform. Touch controls were checked in Studio's iPhone 17 Pro simulator, not yet on a real phone.
 - **After the current plan (asked by the user):** movement based on velocity. The player keeps inertia and built-up speed, and a dash flows into what follows instead of dropping back to the old speed. Today `Movement.luau` leaves a dash with `dashExitSpeed` (run speed or the speed before it), and `GroundDrag` bleeds extra speed while running.
-- **Not checked:** the reworked adaptation cards in a real wave. Tests play each one against lab dummies.
-- **First guesses to test:** the card numbers in `CombatMath`, `Adaptations.WEIGHT`, everything in `Tuning.Climb` (wall pairs, gap, heights, shelves), `Tuning.Waves`, `Tuning.Sound.Guns`, level costs, `TEAM_SHARE`, `SMALL` and `LARGE` (`Progression.luau`), the three difficulties (`Difficulty.luau`) and each organ's `tough` (`Stages.luau`).
+- **Not checked:** the reworked adaptation cards, the 24 perks and the 8 mutations in a real wave or with a second player. Tests play each one against lab dummies.
+- **First guesses to test:** every perk and mutation number (`Tuning.Perks`), the card numbers in `CombatMath`, `Adaptations.WEIGHT`, everything in `Tuning.Climb` (wall pairs, gap, heights, shelves), `Tuning.Waves`, `Tuning.Sound.Guns`, level costs, `TEAM_SHARE`, `SMALL` and `LARGE` (`Progression.luau`), the three difficulties (`Difficulty.luau`) and each organ's `tough` (`Stages.luau`).
 - **Open options for the user** (all in `Tuning.luau`): auto-fire on by default, aim or slide as hold instead of tap, button size, everything in `Tuning.Movement`, `Tuning.Feel` (set parts to 0 for motion sickness) and `Tuning.Arena`, and the strength of each visual layer (`Tuning.Visuals`: grade, bloom, vein glow and pulse, light shafts, amount of detail).
 - **Not checked:** frame rate of the new visuals on a real phone. The arena gained about 1,000 small parts; lower `Tuning.Visuals.Detail` first if phones struggle.
 - **Balance to watch:** players are much faster than before, so enemies hit them less often. Enemy numbers have not been changed for this.
@@ -292,6 +295,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **The Character Controller Library is still a Studio beta** (December 2026) that the owner must switch on, so the game does not depend on it. Look again when it leaves beta.
 
 - **An optional argument can hide a reset.** `startNextWave(…, stageId)` called `setStage`, which refilled the organ at every wave, while the test passed because it left the argument out. The argument is gone.
+- **The Humanoid brakes in the air.** With no key held it eats the horizontal speed `Movement` has just set, about 2 studs/s every frame. The swing therefore keeps its own velocity and does not read it back from the body. The planned movement rework needs the same.
+- **Never weave a net where a player stands.** Up close the strands fill the screen. Places to stand in get a thin skin and motes (`patch` in `Effects`), and a beacon hangs above the head.
 - **Every kill goes through `applyKillRewards`.** Use `hurtEnemy` for damage that is not a shot, and `heal` for health given or taken as a price (it never kills). Blasts and burns once had their own copies, and burns forgot the credit.
 - **Shotgun pellets are cast first and do damage after.** Otherwise the pellet that kills makes the rest fly through, and "every pellet hits" can never happen on a kill.
 - **The last round starts the reload before its hit counts.** Anything that puts rounds back uses `putBack`, which also calls that reload off.

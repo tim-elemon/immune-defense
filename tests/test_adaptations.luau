@@ -8,15 +8,15 @@ local function seq(values)
 	end
 end
 
--- Verify active adaptations per class (Macrophage 11, Neutrophil 9, BCell 9, NKT 9) and zero death-contingent cards.
+-- Verify active adaptations per class (two of each class are mutations) and zero death-contingent cards.
 local mList = Adaptations.getForClass("Macrophage")
 local nList = Adaptations.getForClass("Neutrophil")
 local bList = Adaptations.getForClass("BCell")
 local kList = Adaptations.getForClass("NKT")
-assert(#mList == 11, "expected 11 Macrophage adaptations, got " .. #mList)
-assert(#nList == 9, "expected 9 Neutrophil adaptations, got " .. #nList)
-assert(#bList == 9, "expected 9 BCell adaptations, got " .. #bList)
-assert(#kList == 9, "expected 9 NKT adaptations, got " .. #kList)
+assert(#mList == 13, "expected 13 Macrophage adaptations, got " .. #mList)
+assert(#nList == 11, "expected 11 Neutrophil adaptations, got " .. #nList)
+assert(#bList == 11, "expected 11 BCell adaptations, got " .. #bList)
+assert(#kList == 11, "expected 11 NKT adaptations, got " .. #kList)
 assert(Adaptations.getById("apoptosis_bomb") == nil, "apoptosis_bomb must be removed")
 assert(Adaptations.getById("overclocked_golgi") == nil, "overclocked_golgi must be removed")
 assert(Adaptations.getById("degranulation") == nil, "degranulation must be removed")
@@ -52,11 +52,12 @@ end
 local drawn = { common = 0, uncommon = 0, rare = 0 }
 local kinds = { common = 0, uncommon = 0, rare = 0 }
 for _, a in mList do
-	kinds[a.strength] += if a.team then 0 else 1
+	kinds[a.strength] = (kinds[a.strength] or 0) + (if a.team then 0 else 1)
 end
 for _ = 1, 4000 do
 	for _, a in Adaptations.pickThree({}, nil, "Macrophage", true) do
 		assert(not a.team, `{a.id} was offered to a solo player`)
+		assert(a.strength ~= "mutation", "mutations wait for level 7")
 		drawn[a.strength] += 1
 	end
 end
@@ -67,5 +68,13 @@ assert(
 	each("common") > each("uncommon") * 1.15 and each("uncommon") > each("rare") * 1.5,
 	`{each("common")} / {each("uncommon")} / {each("rare")}`
 )
+
+local mutations = 0
+for _ = 1, 2000 do
+	for _, a in Adaptations.pickThree({}, nil, "NKT", false, true) do
+		mutations += if a.strength == "mutation" then 1 else 0
+	end
+end
+assert(mutations > 100 and mutations < 1000, `{mutations} mutations in 2000 hands`)
 
 print("test_adaptations ok")

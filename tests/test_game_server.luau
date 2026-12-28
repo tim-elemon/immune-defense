@@ -128,6 +128,9 @@ function Inst:TakeDamage(amount)
 	self.Health = math.max(0, self.Health - amount)
 end
 function Inst.Emit() end
+function Inst:ScaleTo(scale)
+	self._p.Scale = scale
+end
 function Inst:SetTeleportData(data)
 	self.data = data
 end
@@ -182,7 +185,13 @@ local function boot(joinData, count, forged)
 		return SERVER_EPOCH + clock
 	end
 	function Inst.Raycast()
-		return if rayTarget then { Instance = rayTarget, Position = rayTarget.Position } else nil
+		return if rayTarget
+			then {
+				Instance = rayTarget,
+				Position = rayTarget.Position,
+				Normal = rayTarget.Normal or Vector3.zAxis,
+			}
+			else nil
 	end
 
 	heartbeat = newSignal()
@@ -405,6 +414,13 @@ local function boot(joinData, count, forged)
 		}
 	do
 		env[name] = roblox[name]
+	end
+	for _, def in Classes.ROSTER do
+		local kit = `{def.id}Kit`
+		modules[kit] = luau.load(fs.readFile(`src/server/{kit}.luau`), {
+			debugName = kit,
+			environment = env,
+		})()
 	end
 	modules.Progress = luau.load(fs.readFile("src/server/Progress.luau"), {
 		debugName = "Progress",
@@ -725,6 +741,298 @@ local once = hpBar(list[1])
 step(0.1)
 assert(once < 1 and hpBar(list[1]) == once, "a flight cuts each enemy once")
 
+-- Perks and mutations. In the lab every perk can be tried.
+local P = Tuning.Perks
+local function perkLab(class, level, perk, ...)
+	local out = lab(class, "none", ...)
+	send("ChoosePerk", class, level, perk)
+	assert(player:GetAttribute("Perks") == perk, `{perk} is not on`)
+	return out
+end
+local root = function()
+	return char:FindFirstChild("HumanoidRootPart")
+end
+local function moveTo(enemy, offset)
+	root().Position = body(enemy).Position + offset
+end
+local function away()
+	root().Position = Vector3.new(0, 0, 400)
+end
+
+list = perkLab("Macrophage", 3, "engulf")
+away()
+while hpBar(list[2]) > P.EngulfBelow do
+	step(1)
+	shoot(body(list[2]))
+end
+hum.Health = 50
+step(0.1)
+assert(list[2].Parent, "too far away to eat")
+moveTo(list[2], Vector3.new(0, 0, 5))
+step(0.1)
+assert(not list[2].Parent and hum.Health == 50 + P.EngulfHeal)
+
+list = perkLab("Macrophage", 3, "combo_chamber")
+step(1)
+shoot(body(list[2]))
+local plain = 1 - hpBar(list[2])
+send("SwitchAmmo", "Cytokine")
+send("SwitchAmmo", "Phagocyte")
+step(1)
+shoot(body(list[2]))
+local doubled = 1 - hpBar(list[2]) - plain
+step(1)
+shoot(body(list[2]))
+local after = 1 - hpBar(list[2]) - plain - doubled
+assert(math.abs(doubled - plain * 2) < 1e-3 and math.abs(after - plain) < 1e-3)
+
+list = perkLab("Macrophage", 5, "tissue_graft")
+send("SwitchAmmo", "Repair")
+local flesh = newInst("Part", "Flesh")
+local spot = Vector3.new(60, 0, 60)
+for i = 0, 2 do
+	flesh.Position = spot + Vector3.new(i * 30, 0, 0)
+	step(1)
+	shoot(flesh)
+end
+root().Position = spot
+hum.Health = 50
+step(1)
+assert(hum.Health == 50, "only two patches, the oldest is gone")
+root().Position = spot + Vector3.new(60, 0, 0)
+step(1)
+assert(hum.Health == 50 + P.GraftHeal)
+
+list = perkLab("Macrophage", 5, "ligand_beacon")
+root().Position = spot
+step(1)
+send("UseAbility", root().Position, Vector3.zAxis)
+step(0.1)
+assert(player:GetAttribute("RallyUntil") > workspace:GetServerTimeNow())
+away()
+step(2)
+assert(player:GetAttribute("RallyUntil") < workspace:GetServerTimeNow(), "the beacon stays behind")
+root().Position = spot
+step(0.1)
+assert(player:GetAttribute("RallyUntil") > workspace:GetServerTimeNow())
+
+list = lab("Macrophage", "giant_cell")
+killWith(body(list[1]))
+assert(char.Scale == 1 + P.GiantGrowth)
+step(P.GiantFade + 0.1)
+assert(char.Scale == 1, "a giant without kills shrinks")
+
+list = lab("Macrophage", "cytokine_storm")
+send("SwitchAmmo", "Cytokine")
+for _ = 1, 100 do
+	step(4)
+	if not list[2].Parent then
+		send("LabSpawnDummy", "Staphylococcus")
+		list[2] = liveEnemies()[#liveEnemies()]
+	end
+	shoot(body(list[2]))
+	step(0.1)
+	if list[1]:GetAttribute("IsRooted") then
+		break
+	end
+end
+assert(list[1]:GetAttribute("IsRooted"), "the storm must freeze everybody")
+
+list = perkLab("Neutrophil", 3, "recycle")
+moveTo(list[1], Vector3.new(0, 60, 40))
+hum.Health = 60
+send("UseAbility", root().Position, Vector3.yAxis)
+for _ = 1, 10 do
+	step(0.1)
+end
+local function trapCount()
+	local n = 0
+	for _, part in workspace:FindFirstChild("ImmuneActiveFx"):GetChildren() do
+		n += if part.Name == "NETosisTrap" then 1 else 0
+	end
+	return n
+end
+assert(trapCount() == 1 and hum.Health == 42)
+send("UseAbility", root().Position, Vector3.yAxis)
+assert(trapCount() == 0 and hum.Health == 60, "the trap must come back with its price")
+
+list = perkLab("Neutrophil", 3, "body_check")
+moveTo(list[2], Vector3.new(0, 0, 8))
+for _ = 1, 10 do
+	step(0.1)
+	shoot(nil)
+end
+local had = player:GetAttribute("Ammo")
+step(0.1)
+assert(hpBar(list[2]) == 1)
+send("Moved", "slide")
+step(0.1)
+step(0.1)
+assert(math.abs(hpBar(list[2]) - (1 - P.CheckDamage / 152)) < 1e-3, "one check per slide")
+assert(player:GetAttribute("Ammo") == had + P.CheckRounds)
+
+list = perkLab("Neutrophil", 5, "blood_price")
+for _ = 1, 40 do
+	step(0.1)
+	shoot(nil)
+end
+assert(player:GetAttribute("Ammo") == 0 and not player:GetAttribute("Reloading"))
+assert(hum.Health == 100 - 4 * P.BloodPrice, `four rounds paid with health, {hum.Health}`)
+
+list = perkLab("Neutrophil", 5, "live_wire")
+moveTo(list[2], Vector3.new(0, 0, 40))
+send("UseAbility", root().Position, -Vector3.zAxis)
+for _ = 1, 10 do
+	step(0.1)
+end
+assert(trapCount() == 1 and hpBar(list[2]) == 1)
+rayTarget = nil
+local head = char:FindFirstChild("Head")
+head.Position = root().Position
+send("FireShot", head.Position, -Vector3.zAxis)
+assert(trapCount() == 0 and hpBar(list[2]) < 1, "a shot at the core bursts the trap")
+
+list = lab("Neutrophil", "swarm_signal")
+killWith(weak(list[1]))
+for _ = 1, 20 do
+	step(0.1)
+end
+assert(math.min(hpBar(list[2]), hpBar(list[3])) < 1, "the hunter cell must find somebody")
+
+list = perkLab("BCell", 3, "bank_shot")
+local mirror = newInst("Part", "Flesh")
+mirror.Position = Vector3.new(0, 0, 50)
+step(1)
+shoot(body(list[2]))
+local direct = 1 - hpBar(list[2])
+list = perkLab("BCell", 3, "bank_shot")
+step(1)
+local casts = 0
+rayTarget = setmetatable({}, {
+	__index = function(_, key)
+		if key == "Position" then
+			return if casts < 2 then mirror.Position else body(list[2]).Position
+		end
+		return mirror[key]
+	end,
+})
+local realRaycast = Inst.Raycast
+function Inst.Raycast()
+	casts += 1
+	local at = if casts <= 2 then mirror else body(list[2])
+	return { Instance = at, Position = at.Position, Normal = -Vector3.zAxis }
+end
+send("FireShot", char:FindFirstChild("Head").Position, Vector3.zAxis)
+Inst.Raycast = realRaycast
+rayTarget = nil
+assert(
+	math.abs(1 - hpBar(list[2]) - direct * P.BankDamage) < 0.01,
+	`a bounced shot hits harder: {direct} / {1 - hpBar(list[2])}`
+)
+
+list = perkLab("BCell", 3, "quickscope")
+step(1)
+send("Moved", "aim")
+step(0.2)
+shoot(body(list[2]))
+assert(math.abs(1 - hpBar(list[2]) - direct * P.QuickDamage) < 0.01)
+
+list = perkLab("BCell", 3, "held_breath")
+local line = body(list[2]).Position
+char:FindFirstChild("Head").Position = line - Vector3.new(0, 0, 60)
+send("Moved", "aim")
+step(0.5)
+send("FireShot", char:FindFirstChild("Head").Position, Vector3.zAxis)
+assert(hpBar(list[2]) == 1, "too early: an ordinary miss")
+step(1.5)
+send("FireShot", char:FindFirstChild("Head").Position, Vector3.zAxis)
+assert(not list[2].Parent or hpBar(list[2]) < 1, "a held breath goes through")
+
+list = perkLab("BCell", 5, "antibody_spikes")
+flesh.Position = body(list[2]).Position + Vector3.new(0, -5, 0)
+step(1)
+shoot(flesh)
+step(0.1)
+step(0.1)
+assert(math.abs(1 - hpBar(list[2]) - P.SpikeDamage / 152) < 0.01, "a spike stings once")
+
+list = perkLab("BCell", 5, "most_wanted")
+step(0.1)
+local wanted
+for _, enemy in list do
+	wanted = if enemy:GetAttribute("WantedBy") == 1 then enemy else wanted
+end
+assert(wanted)
+root().Position = body(wanted).Position + Vector3.new(0, 0, 40)
+send("UseAbility", root().Position, -Vector3.zAxis)
+assert(remaining("AbilityReadyAt") > 5)
+for _ = 1, 8 do
+	if wanted.Parent then
+		step(1)
+		shoot(weak(wanted))
+	end
+end
+assert(not wanted.Parent and remaining("AbilityReadyAt") <= 0)
+
+local function strikeKinds(card)
+	local dummies = lab("BCell", card)
+	root().Position = body(dummies[1]).Position + Vector3.new(0, 0, 40)
+	step(1)
+	send("UseAbility", root().Position, -Vector3.zAxis)
+	local struck = 0
+	for _, enemy in dummies do
+		struck += if hpBar(enemy) < 1 then 1 else 0
+	end
+	return struck
+end
+assert(strikeKinds("clonal_echo") == 1 and strikeKinds("isotype_switch") == 2)
+
+list = perkLab("NKT", 5, "twin_hooks")
+hookFrom(list[2], 40)
+assert(remaining("AbilityReadyAt") <= 0, "the second hook must be ready")
+step(3)
+hookFrom(list[2], 40)
+assert(remaining("AbilityReadyAt") > 0, "both hooks are used up")
+
+list = perkLab("NKT", 5, "throw")
+hookFrom(list[2], 60)
+assert(list[2]:GetAttribute("HookedBy") == 1)
+local held = body(list[2]).Position
+send("UseAbility", root().Position, Vector3.yAxis)
+for _ = 1, 15 do
+	step(0.1)
+end
+assert((body(list[2]).Position - held).Magnitude > 60 and hpBar(list[2]) < 1, "thrown and burst")
+
+list = perkLab("NKT", 3, "wall_hunter")
+step(1)
+shoot(nil)
+step(0.6)
+assert(player:GetAttribute("Ammo") == 6, "in the air a shell loads by itself")
+
+list = lab("NKT", "chain_hook")
+moveTo(list[2], Vector3.new(0, 0, 30))
+hookFrom(list[2], 30)
+for _ = 1, 10 do
+	if list[2].Parent then
+		step(0.7)
+		if not list[2]:GetAttribute("HookedBy") then
+			step(7)
+			hookFrom(list[2], 30)
+		end
+		shoot(weak(list[2]))
+	end
+end
+assert(list[1]:GetAttribute("HookedBy") == 1 or list[3]:GetAttribute("HookedBy") == 1)
+
+list = lab("NKT", "meat_grinder")
+killWith(body(list[1]))
+step(0.1)
+assert(player:GetAttribute("ExtraPellets") == P.GrindPellets)
+step(P.GrindTime)
+step(0.1)
+assert(player:GetAttribute("ExtraPellets") == 0)
+
 print("test_game_server ok")
 
 -- NKT hook: a hooked enemy must end up at the player's face, terrain must reel the player to the hit point,
@@ -955,3 +1263,75 @@ send("RerollAdaptations")
 send("RerollAdaptations")
 assert(player:GetAttribute("Rerolls") == 0)
 print("test_game_server progress ok")
+
+-- Perks that need real attackers, with progress from the store.
+local function matchAs(class, level, perk)
+	store = {
+		User_1 = {
+			dna = { [class] = 1e5 },
+			picks = { [class] = { [tostring(level)] = perk } },
+			comfort = {},
+		},
+	}
+	spawnPos = Vector3.new(300, 0, 300)
+	startMatch(class)
+	step(1)
+	assert(player:GetAttribute("Perks") == perk)
+	return liveEnemies()[1]
+end
+-- An enemy beside the player bites; the one on the hook takes it.
+local function bitten(perk)
+	local first = matchAs("NKT", 3, perk)
+	for _ = 1, 100 do
+		if #liveEnemies() >= 2 then
+			break
+		end
+		step(0.2)
+	end
+	local me = char:FindFirstChild("HumanoidRootPart")
+	me.Position = first:FindFirstChild("Body").Position + Vector3.new(0, 0, 4)
+	rayTarget = first:FindFirstChild("Body")
+	send("UseAbility", me.Position, -Vector3.zAxis)
+	rayTarget = nil
+	step(0.1)
+	step(0.1)
+	assert(first:GetAttribute("HookedBy") == 1)
+	hum.Health = 100
+	for _ = 1, 16 do
+		step(0.1)
+	end
+	return hum.Health, first
+end
+assert(bitten("tight_choke") < 100, "this test needs a bite")
+local unhurt, shield = bitten("flesh_shield")
+assert(unhurt == 100 and (not shield.Parent or hpBar(shield) < 1), "the held enemy takes the bite")
+
+-- Enemy bolts become ammo while the shield is up.
+local shooter = matchAs("Macrophage", 5, "opsonin_shield")
+assert(shooter)
+send("SwitchAmmo", "Repair")
+for _ = 1, 5 do
+	step(0.3)
+	shoot(nil)
+end
+local rounds = player:GetAttribute("Ammo")
+send("Moved", "aim")
+local caught = false
+for _ = 1, 400 do
+	step(0.05)
+	local facing = char:FindFirstChild("HumanoidRootPart")
+	local folder = workspace:FindFirstChild("ImmuneActiveFx")
+	local bolt = folder and folder:FindFirstChild("EnemyBioBolt")
+	local near = liveEnemies()[1]
+	if bolt then
+		facing.CFrame = CFrame.lookAt(bolt.Position + Vector3.new(0, 0, 6), bolt.Position)
+	elseif near then
+		facing.Position = near:FindFirstChild("Body").Position + Vector3.new(0, 0, 20)
+	end
+	if player:GetAttribute("Ammo") > rounds then
+		caught = true
+		break
+	end
+end
+assert(caught, "the shield must turn a bolt into rounds")
+print("test_game_server perks ok")

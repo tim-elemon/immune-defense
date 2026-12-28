@@ -15,6 +15,7 @@ local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local me = Players.LocalPlayer
 local GOLD = Color3.fromRGB(246, 226, 150)
 local BLUE = Color3.fromRGB(110, 190, 255)
+local GREEN = Color3.fromRGB(120, 226, 130)
 local CYAN = Color3.fromRGB(96, 220, 232)
 local ROPE = Color3.fromRGB(255, 148, 138)
 local CLAW_SPEED = 700
@@ -198,7 +199,7 @@ local function updateHooks()
 		local goal: Vector3? = if h.part and h.part.Parent
 			then h.part.CFrame:PointToWorldSpace(h.position)
 			else h.position
-		local done = age > 5
+		local done = age > 5 and not (h.owner == me and Movement.reeling)
 		if h.enemy then
 			local body = h.enemy.PrimaryPart
 			goal = if h.enemy.Parent and body then body.Position else nil
@@ -362,6 +363,19 @@ local function tail(part: BasePart, color: Color3, width: number, rate: number)
 	drips.Parent = part
 end
 
+-- A place players stand in: a small knot in the middle, a thin skin and rising motes, so it never blocks the view.
+local function patch(part: BasePart, color: Color3)
+	weave(part, 2.2, 7, color, 0.5, false)
+	shell(part, color)
+	local motes = FxKit.splatEmitter(color, 0.6)
+	motes.Shape = Enum.ParticleEmitterShape.Sphere
+	motes.Rate = part.Size.X
+	motes.Lifetime = NumberRange.new(1, 1.6)
+	motes.Speed = NumberRange.new(0, 1)
+	motes.Acceleration = Vector3.new(0, 7, 0)
+	motes.Parent = part
+end
+
 local function dress(part: Instance)
 	if not part:IsA("BasePart") then
 		return
@@ -379,6 +393,15 @@ local function dress(part: Instance)
 		drops.Speed = NumberRange.new(0, 1)
 		drops.Acceleration = Vector3.new(0, -4, 0)
 		drops.Parent = part
+	elseif part.Name == "TissueGraft" then
+		patch(part, GREEN)
+	elseif part.Name == "LigandBeacon" then
+		patch(part, GOLD)
+	elseif part.Name == "AntibodySpike" then
+		weave(part, 3, 5, BLUE, 0.7, false)
+	elseif part.Name == "HunterCell" or part.Name == "Antigen" then
+		weave(part, 1.8, 5, part.Color, 0.35, false)
+		tail(part, part.Color, 1.2, 14)
 	elseif part.Name == "NetosisProjectile" then
 		weave(part, 1.9, 6, GOLD, 0.4, false)
 		tail(part, GOLD, 1.6, 18)

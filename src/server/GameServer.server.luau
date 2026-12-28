@@ -22,6 +22,12 @@ local ArenaBuilder = require(script.Parent:WaitForChild("ArenaBuilder"))
 local Progress = require(script.Parent:WaitForChild("Progress"))
 local Travel = require(script.Parent:WaitForChild("Travel"))
 
+-- One behaviour file per class. A new class needs its entry in Classes and Progression and a file here.
+local Kits: { [string]: any } = {}
+for _, def in Classes.ROSTER do
+	Kits[def.id] = require(script.Parent:WaitForChild(`{def.id}Kit`) :: any)
+end
+
 Players.CharacterAutoLoads = false
 
 local remotes = Remotes.ensureAll()
@@ -95,6 +101,15 @@ type PickupEntity = {
 	expiresAt: number,
 }
 
+type ZoneEntity = {
+	name: string,
+	part: BasePart,
+	owner: Player,
+	pos: Vector3,
+	radius: number,
+	expiresAt: number,
+}
+
 type TrapEntity = {
 	part: BasePart,
 	owner: Player,
@@ -129,6 +144,11 @@ type PlayerData = {
 	magAmmo: { [string]: number },
 	reloadingUntil: number,
 	owned: { [string]: boolean },
+	perks: { [string]: boolean },
+	labPicks: { [string]: string }, -- "<class><level>" to perk, only in the lab
+	kit: { [string]: any }, -- whatever the class's kit wants to remember
+	aimSince: number?,
+	hookAt: number, -- last time the hook did something
 	lastFireTime: number,
 	lastGolgiTime: number?,
 	abilityReadyAt: number,
@@ -159,6 +179,7 @@ local playerData: { [Player]: PlayerData } = {}
 local enemies: { EnemyEntity } = {}
 local puddles: { PuddleEntity } = {}
 local pickups: { PickupEntity } = {}
+local zones: { ZoneEntity } = {} -- patches, beacons and spikes that belong to a perk
 local traps: { TrapEntity } = {}
 local trapProjectiles: { TrapProjEntity } = {}
 local enemyProjectiles: { EnemyProjEntity } = {}
@@ -237,6 +258,9 @@ local function updateHealthBar(enemy: EnemyEntity, now: number)
 	enemy.hpFill.Size = UDim2.fromScale(ratio, 1)
 	local rooted = enemy.rootUntil > now
 	local slowed = enemy.slowUntil > now
+	if enemy.model:GetAttribute("Hurt") ~= (ratio < 0.5) then
+		enemy.model:SetAttribute("Hurt", ratio < 0.5)
+	end
 	if enemy.model:GetAttribute("IsRooted") ~= rooted then
 		enemy.model:SetAttribute("IsRooted", rooted)
 	end
@@ -281,6 +305,7 @@ local function clearEntities()
 		p.part:Destroy()
 	end
 	table.clear(puddles)
+	table.clear(zones)
 	table.clear(pickups) -- their parts lie in the folder wiped below
 	for _, t in traps do
 		t.part:Destroy()
@@ -481,6 +506,23 @@ local function syncLevel(player: Player, data: PlayerData)
 	data.level = if state.phase == "Testing"
 		then Progression.MAX
 		else Progression.levelOf(Progress.dna(player, data.classId))
+	-- The perks that count right now. The lab starts from the player's own and lets them try the others.
+	table.clear(data.perks)
+	local inLab = state.phase == "Testing"
+	local list: { string }, shown: { string } = {}, {}
+	for _, level in Progression.CHOICE_LEVELS do
+		local id = inLab and data.labPicks[data.classId .. level]
+			or Progress.pick(player, data.classId, level)
+		if id and id ~= "" and level <= data.level and Progression.BUILT[level] then
+			data.perks[id] = true
+			table.insert(list, id)
+			table.insert(shown, `{level}={id}`)
+		end
+	end
+	player:SetAttribute("Perks", table.concat(list, ","))
+	if inLab then
+		player:SetAttribute(`Picks_{data.classId}`, table.concat(shown, ","))
+	end
 	player:SetAttribute("Level", data.level)
 	player:SetAttribute("Rerolls", Progression.rerolls(data.level) - data.rerollsUsed)
 end
@@ -505,10 +547,10 @@ local function offerAdaptations(player: Player, data: PlayerData, avoid: { [stri
 	for id in avoid do
 		out[id] = true
 	end
-	local solo = #getConnectedPlayers() == 1
-	local picks = Adaptations.pickThree(out, nil, data.classId, solo)
+	local solo, mutations = #getConnectedPlayers() == 1, data.level >= 7
+	local picks = Adaptations.pickThree(out, nil, data.classId, solo, mutations)
 	if #picks < 3 then
-		picks = Adaptations.pickThree(data.owned, nil, data.classId, solo)
+		picks = Adaptations.pickThree(data.owned, nil, data.classId, solo, mutations)
 	end
 	data.offered = {}
 	data.offeredList = {}
@@ -569,6 +611,11 @@ local function setPlayerClass(player: Player, classId: string)
 	data.reloadingUntil = 0
 	data.abilityReadyAt = 0
 	data.rallyUntil = 0
+	if data.kit.giant and player.Character then
+		player.Character:ScaleTo(1)
+	end
+	data.kit = {}
+	player:SetAttribute("Meter", "")
 	player:SetAttribute("ClassId", classId)
 	syncLevel(player, data)
 	syncPlayerAmmo(player, data)
@@ -646,6 +693,52 @@ local function findEnemyAncestor(inst: Instance): Model?
 	return nil
 end
 
+-- The toolbox handed to the kits; filled once all its functions exist.
+local G: any = {}
+
+-- Calls a function of the player's kit, if it has that one.
+local function call(player: Player, data: PlayerData, name: string, ...: any): ...any
+	local fn = Kits[data.classId][name]
+	if fn then
+		return fn(G, player, data, ...)
+	end
+	return nil
+end
+
+local function rootOf(player: Player): BasePart?
+	return player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- A place that belongs to a perk. Beyond `most` the player's oldest one goes.
+local function addZone(
+	name: string,
+	owner: Player,
+	pos: Vector3,
+	radius: number,
+	seconds: number,
+	most: number
+)
+	local expiresAt = Workspace:GetServerTimeNow() + seconds
+	local mine: { ZoneEntity } = {}
+	for _, zone in zones do
+		if zone.owner == owner and zone.name == name then
+			table.insert(mine, zone)
+		end
+	end
+	if #mine >= most then
+		mine[1].part:Destroy()
+		table.remove(zones, table.find(zones, mine[1]))
+	end
+	table.insert(zones, {
+		name = name,
+		part = makeZone(name, pos, radius, expiresAt),
+		owner = owner,
+		pos = pos,
+		radius = radius,
+		expiresAt = expiresAt,
+	})
+end
+
 local function deployTrapAt(owner: Player, dropPos: Vector3)
 	local data = playerData[owner]
 	if not data then
@@ -667,8 +760,10 @@ local function deployTrapAt(owner: Player, dropPos: Vector3)
 	local expiresAt = now + CombatMath.TRAP_LIFETIME
 	fx("blast", dropPos, CombatMath.TRAP_RADIUS * 0.55, Color3.fromRGB(246, 232, 168))
 
+	local part = makeZone("NETosisTrap", dropPos, CombatMath.TRAP_RADIUS, expiresAt)
+	part:SetAttribute("Owner", owner.UserId)
 	table.insert(traps, {
-		part = makeZone("NETosisTrap", dropPos, CombatMath.TRAP_RADIUS, expiresAt),
+		part = part,
 		owner = owner,
 		pos = dropPos,
 		radius = CombatMath.TRAP_RADIUS,
@@ -924,6 +1019,11 @@ local function hookEnemy(enemy: EnemyEntity, by: Player, side: number, now: numb
 	enemy.hookHeld = true
 	enemy.hookArrived = false
 	enemy.hookFrom = enemy.basePos
+	local hooker = playerData[by]
+	if hooker then
+		hooker.hookAt = now
+		by:SetAttribute("ChokeUntil", now + Tuning.Perks.ChokeTime)
+	end
 	enemy.hookedBy = by
 	enemy.hookedAt = now
 	enemy.hookUntil = now + 5 -- gives up if it cannot catch the player
@@ -970,7 +1070,7 @@ local function putBack(player: Player, data: PlayerData, rounds: number)
 	end
 end
 
-local function applyKillRewards(owner: Player, enemy: EnemyEntity, now: number)
+local function applyKillRewards(owner: Player, enemy: EnemyEntity, now: number, weak: boolean?)
 	local data = playerData[owner]
 	if not data then
 		return
@@ -1006,6 +1106,7 @@ local function applyKillRewards(owner: Player, enemy: EnemyEntity, now: number)
 			table.clear(data.killTimes)
 		end
 	end
+	call(owner, data, "kill", enemy, now, weak)
 end
 
 -- Damage from anything but a shot. True if it killed: the enemy is then gone from the list.
@@ -1109,8 +1210,10 @@ local function reelEnemy(enemy: EnemyEntity, dt: number, now: number): boolean
 		enemy.hookUntil = now
 			+ CombatMath.NKT_HOOK_HOLD
 			+ (if data.owned.blood_tether then CombatMath.NKT_TETHER_HOLD else 0)
+			+ (call(by :: Player, data, "hold") or 0)
 		enemy.rootUntil = math.max(enemy.rootUntil, enemy.hookUntil)
-		data.movedAt = now
+		data.movedAt, data.hookAt = now, now;
+		(by :: Player):SetAttribute("ChokeUntil", now + Tuning.Perks.ChokeTime)
 		if data.owned.serrated_barb then
 			local pulled = (enemy.basePos - enemy.hookFrom).Magnitude
 			fx("impact", enemy.basePos, Color3.fromRGB(255, 72, 96), true)
@@ -1139,7 +1242,15 @@ local function applyEnemyDamage(
 	if not enemy then
 		return false
 	end
+	local ownerData = playerData[owner]
+	local owned: { [string]: boolean } = if ownerData then ownerData.owned else {}
+	if ownerData and not isChain then
+		call(owner, ownerData, "hit", mode, hit, enemy, now)
+	end
 	if hit.slowDuration > 0 then
+		if ownerData and mode.id == "Cytokine" and enemy.slowUntil <= now then
+			call(owner, ownerData, "slowed", now)
+		end
 		enemy.slowUntil = math.max(enemy.slowUntil, now + hit.slowDuration)
 		enemy.slowFactor = math.min(enemy.slowFactor, hit.slowFactor)
 	end
@@ -1169,8 +1280,6 @@ local function applyEnemyDamage(
 	elseif hit.detonatedMark then
 		enemy.taggedUntil = 0
 	end
-	local ownerData = playerData[owner]
-	local owned: { [string]: boolean } = if ownerData then ownerData.owned else {}
 	local bursts = owned.myeloperoxidase
 		and hit.weakpoint
 		and enemy.burnStacks >= CombatMath.BURN_MAX
@@ -1193,7 +1302,7 @@ local function applyEnemyDamage(
 
 	if enemy.hp <= 0 then
 		destroyEnemyAt(index)
-		applyKillRewards(owner, enemy, now)
+		applyKillRewards(owner, enemy, now, hit.weakpoint)
 		local data = ownerData
 		if data then
 			if
@@ -1264,31 +1373,28 @@ local function applyEnemyDamage(
 					syncPlayerAmmo(owner, data)
 				end
 			end
-			if not isChain then
-				if data.classId == "BCell" then
-					local away = if ownerRoot then (pos - ownerRoot.Position).Magnitude else 0
-					local maxChain, cRadius, dmgFrac =
-						CombatMath.getBCellChainParams(data.owned, away)
-					local spawned = 0
-					for ci = #enemies, 1, -1 do
-						local other = enemies[ci]
-						if (other.primary.Position - pos).Magnitude <= cRadius then
-							fx("chain", pos, other.primary.Position, Color3.fromRGB(92, 184, 255))
-							fx("blast", other.primary.Position, 3.2, Color3.fromRGB(92, 184, 255))
-							local cHit = CombatMath.resolveHit(mode, data.owned, {
-								kind = "enemy",
-								slowed = other.slowUntil > now,
-								weakpoint = data.owned.chain_resonance and hit.weakpoint,
-							})
-							cHit.damage = math.floor(cHit.damage * dmgFrac)
-							applyEnemyDamage(ci, cHit, owner, mode, true, now)
-							spawned += 1
-							if spawned >= maxChain then
-								break
-							end
-						end
+			-- The B-Cell's chain bullet. With Endless Chain a bolt that kills jumps on.
+			if data.classId == "BCell" and (not isChain or data.owned.endless_chain) then
+				local away = if ownerRoot then (pos - ownerRoot.Position).Magnitude else 0
+				local left, cRadius, dmgFrac = CombatMath.getBCellChainParams(data.owned, away)
+				local blue = Color3.fromRGB(92, 184, 255)
+				for _, other in table.clone(enemies) do
+					local ci = left > 0 and table.find(enemies, other)
+					if ci and (other.primary.Position - pos).Magnitude <= cRadius then
+						left -= 1
+						fx("chain", pos, other.primary.Position, blue)
+						fx("blast", other.primary.Position, 3.2, blue)
+						local cHit = CombatMath.resolveHit(mode, data.owned, {
+							kind = "enemy",
+							slowed = other.slowUntil > now,
+							weakpoint = data.owned.chain_resonance and hit.weakpoint,
+						})
+						cHit.damage = math.floor(cHit.damage * dmgFrac)
+						applyEnemyDamage(ci, cHit, owner, mode, true, now)
 					end
 				end
+			end
+			if not isChain then
 				if hit.weakpoint and data.owned.oxidative_burst then
 					applyAreaBlast(
 						pos,
@@ -1372,6 +1478,67 @@ local function beginReload(player: Player, data: PlayerData)
 	syncPlayerAmmo(player, data)
 end
 
+local function hurtPlayer(player: Player, hum: Humanoid, amount: number, now: number)
+	local data = playerData[player]
+	if data then
+		if call(player, data, "guard", amount, now) then
+			return
+		end
+		data.lastDamagedAt = now
+	end
+	hum:TakeDamage(amount)
+end
+
+-- One direct hit on an enemy. Returns the word the shooter's hit marker needs.
+local function landHit(
+	enemy: EnemyEntity,
+	player: Player,
+	data: PlayerData,
+	mode: Classes.AmmoMode,
+	weak: boolean,
+	now: number
+): string
+	local index = table.find(enemies, enemy)
+	local hit = CombatMath.resolveHit(mode, data.owned, {
+		kind = "enemy",
+		slowed = enemy.slowUntil > now,
+		tagged = enemy.taggedUntil > now,
+		weakpoint = weak,
+		shotNumber = data.shotCounter,
+	})
+	if index and applyEnemyDamage(index, hit, player, mode, false, now) then
+		return if weak then "weakpoint_kill" else "kill"
+	end
+	return if weak then "weakpoint" else "hit"
+end
+
+G.enemies, G.playerData, G.traps, G.zones = enemies, playerData, traps, zones
+G.fx, G.rootOf, G.glob, G.folder, G.zone = fx, rootOf, makeGlob, getActiveFxFolder, addZone
+G.heal, G.hurt, G.blast, G.putBack, G.land = heal, hurtEnemy, applyAreaBlast, putBack, landHit
+G.sync, G.hook, G.state = syncPlayerAmmo, hookEnemy, state
+function G.organ(): BasePart?
+	return world.organPart
+end
+-- What a ray from the player's side of things meets, looking past the player and every enemy.
+function G.cast(from: Vector3, ray: Vector3, player: Player): RaycastResult?
+	local ignore = if player.Character then aimIgnores(player.Character) else {}
+	for _, enemy in enemies do
+		table.insert(ignore, enemy.model)
+	end
+	return castWorld(from, ray, ignore)
+end
+function G.feedback(player: Player, kind: string)
+	remotes.ShotFeedback:FireClient(player, kind)
+end
+function G.meter(player: Player, text: string)
+	if player:GetAttribute("Meter") ~= text then
+		player:SetAttribute("Meter", text)
+	end
+end
+function G.quickHookKill(enemy: EnemyEntity, player: Player, now: number): boolean
+	return enemy.hookedBy == player and CombatMath.shouldRefundHook(enemy.hookedAt, now)
+end
+
 local function travel(group: { Player }, kind: Travel.Kind, stageId: string, difficulty: string?)
 	for _, player in group do
 		remotes.Travel:FireClient(
@@ -1433,6 +1600,11 @@ local function onPlayerReady(player: Player)
 		magAmmo = initMagazines(Classes.MACROPHAGE.id),
 		reloadingUntil = 0,
 		owned = {},
+		perks = {},
+		labPicks = {},
+		kit = {},
+		aimSince = nil,
+		hookAt = -math.huge,
 		lastFireTime = 0,
 		lastGolgiTime = nil,
 		abilityReadyAt = 0,
@@ -1504,6 +1676,7 @@ local function onPlayerReady(player: Player)
 					d.respawnAt = Workspace:GetServerTimeNow() + 1.5
 				end
 				d.isDead = true
+				d.kit, d.aimSince = {}, nil
 				d.reloadingUntil = 0
 				syncPlayerAmmo(player, d)
 				syncPlayerLife(player, d)
@@ -1580,6 +1753,19 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 		return
 	end
 
+	local aim = if typeof(dir) == "Vector3" and dir.Magnitude > 0.01
+		then dir.Unit
+		else root.CFrame.LookVector
+	local eyeNow = root.Position + Vector3.new(0, 1.5, 0)
+	local from = if typeof(origin) == "Vector3"
+			and (origin - eyeNow).Magnitude < MAX_SHOT_OFFSET
+		then origin
+		else eyeNow
+	if call(player, data, "ability", from, aim, now) then
+		syncPlayerAmmo(player, data)
+		return
+	end
+
 	if cDef.ability.id == "rallying_ligands" then
 		if now < data.abilityReadyAt then
 			return
@@ -1587,9 +1773,9 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 		data.abilityReadyAt = now + cDef.ability.cooldown
 		local rallyEnd = now + CombatMath.RALLY_DURATION
 		fx("rally", root.Position, CombatMath.RALLY_RADIUS)
-		for _, ally in getConnectedPlayers() do
-			local aRoot = ally.Character
-				and ally.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local planted = call(player, data, "rally")
+		for _, ally in if planted then {} else getConnectedPlayers() do
+			local aRoot = rootOf(ally)
 			if
 				ally == player
 				or (aRoot and (aRoot.Position - root.Position).Magnitude <= CombatMath.RALLY_RADIUS)
@@ -1668,12 +1854,27 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 		if not bestIdx or bestScore < 0.72 then
 			return
 		end
-		local targetSpecies = enemies[bestIdx].enemyId
+		local struck = { [enemies[bestIdx].enemyId] = true }
+		if data.owned.isotype_switch then
+			-- The most common of the other species comes along.
+			local counts: { [string]: number }, most = {}, nil :: string?
+			for _, enemy in enemies do
+				if not struck[enemy.enemyId] then
+					counts[enemy.enemyId] = (counts[enemy.enemyId] or 0) + 1
+					most = if not most or counts[enemy.enemyId] > counts[most]
+						then enemy.enemyId
+						else most
+				end
+			end
+			if most then
+				struck[most] = true
+			end
+		end
 		local frac = CombatMath.getBCellAbilityFrac(data.kills)
 		data.abilityReadyAt = now + cDef.ability.cooldown
 		local hitCount = 0
 		for _, enemy in table.clone(enemies) do
-			if enemy.enemyId == targetSpecies then
+			if struck[enemy.enemyId] then
 				local ePos = enemy.primary.Position
 				fx("strike", ePos)
 				local dmg = math.max(1, math.floor(enemy.maxHp * frac + 0.5))
@@ -1705,6 +1906,10 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 			return
 		end
 		data.lastTrapCastTime = now
+		local function readyAgain(): number
+			local at = now + cDef.ability.cooldown
+			return call(player, data, "spend", at) or at
+		end
 		local range = CombatMath.NKT_HOOK_RANGE
 		local head = root.Position + Vector3.new(0, 1.5, 0)
 		local eye = if typeof(origin) == "Vector3"
@@ -1734,7 +1939,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 			end
 		end
 		if target then
-			data.abilityReadyAt = now + cDef.ability.cooldown
+			data.abilityReadyAt = readyAgain()
 			hookEnemy(target, player, 0, now)
 			if data.owned.double_lash then
 				for _, other in enemies do
@@ -1750,7 +1955,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 			end
 			remotes.ShotFeedback:FireClient(player, "hit")
 		elseif res then
-			data.abilityReadyAt = now + cDef.ability.cooldown
+			data.abilityReadyAt = readyAgain()
 			data.reelAt = hitPos
 			data.reelUntil = now + (hitPos - eye).Magnitude / Tuning.Movement.HookSpeed + 0.7
 			table.clear(data.reelCut)
@@ -1775,10 +1980,17 @@ remotes.Moved.OnServerEvent:Connect(function(player, kind)
 		return
 	end
 	local now = Workspace:GetServerTimeNow()
-	if kind == "slide" or kind == "walljump" then
+	if kind == "slide" or kind == "slideEnd" or kind == "walljump" then
 		data.movedAt = now
+	elseif kind == "aim" then
+		data.aimSince = now
+	elseif kind == "aimEnd" then
+		data.aimSince = nil
 	elseif kind == "dash" and data.owned.evasive_reload and now < data.reloadingUntil then
 		data.reloadingUntil = now -- the next step fills the magazine
+	end
+	if typeof(kind) == "string" then
+		call(player, data, "moved", kind)
 	end
 end)
 
@@ -1796,7 +2008,18 @@ remotes.ChoosePerk.OnServerEvent:Connect(function(player, classId, level, id)
 		and typeof(level) == "number"
 		and typeof(id) == "string"
 	then
-		Progress.choose(player, classId, level, id)
+		local data = playerData[player]
+		if state.phase == "Testing" then
+			if data and Progression.canPick(classId, level, math.huge, id) then
+				data.labPicks[classId .. level] = id
+			end
+		else
+			Progress.choose(player, classId, level, id)
+		end
+		if data and classId == data.classId then
+			data.kit = {}
+			syncLevel(player, data)
+		end
 	end
 end)
 
@@ -1881,6 +2104,7 @@ remotes.SwitchAmmo.OnServerEvent:Connect(function(player, deltaOrMode)
 	end
 	if nextMode ~= prev then
 		data.ammoMode = nextMode
+		call(player, data, "switched")
 		data.reloadingUntil = 0
 		syncPlayerAmmo(player, data)
 	end
@@ -1933,15 +2157,19 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	local bottomless = now < data.bloodlustUntil
 	local ammo = data.magAmmo[data.ammoMode] or mode.magSize
 	if not bottomless and ammo <= 0 then
-		beginReload(player, data)
-		return
+		if not call(player, data, "dry") then
+			beginReload(player, data)
+			return
+		end
+		bottomless = true
 	end
 	data.lastFireTime = shotTime
 	data.shotCounter += 1
+	call(player, data, "fire", mode, now)
 	if not bottomless then
 		data.magAmmo[data.ammoMode] = ammo - 1
 		syncPlayerAmmo(player, data)
-		if ammo - 1 <= 0 then
+		if ammo - 1 <= 0 and not data.perks.blood_price then
 			beginReload(player, data)
 		end
 	end
@@ -1962,6 +2190,8 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	local pelletCount = mode.pellets or 1
 	if pelletCount > 1 then
 		local spread = mode.spreadRad or 0.09
+		local count, width = call(player, data, "pellets", pelletCount, spread, now)
+		pelletCount, spread = count or pelletCount, width or spread
 		local anyKill, anyWeak = false, false
 		-- All pellets fly at once, so each finds its enemy before any of them does damage.
 		local hits: { { enemy: EnemyEntity, weak: boolean } } = {}
@@ -2008,6 +2238,18 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	end
 
 	fx("shot", muzzleStart, endPos, color3FromRgb(mode.color), 0.07, player.UserId)
+	if call(player, data, "shot", mode, origin, unitDir, endPos, now) then
+		return
+	end
+	if data.perks.bank_shot and result and not findEnemyAncestor(result.Instance) then
+		local normal = result.Normal
+		origin = endPos + normal * 0.3
+		unitDir = (unitDir - normal * 2 * unitDir:Dot(normal)).Unit
+		result = castWorld(origin, unitDir * mode.range, exclude)
+		endPos = if result then result.Position else origin + unitDir * mode.range
+		data.kit.banked = true
+		fx("shot", origin, endPos, color3FromRgb(mode.color), 0.07, 0)
+	end
 	if data.owned.adrenal_siphon and not (result and findEnemyAncestor(result.Instance)) then
 		heal(player, -CombatMath.ADRENAL_MISS_HP)
 	end
@@ -2017,6 +2259,12 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 
 	local hitInst = result.Instance
 	local hitModel = findEnemyAncestor(hitInst) or hitInst:FindFirstAncestorOfClass("Model")
+	if
+		not hitModel
+		or not (hitModel:GetAttribute("IsEnemy") or hitModel:FindFirstChildOfClass("Humanoid"))
+	then
+		call(player, data, "landed", mode, endPos)
+	end
 	if mode.id == "Repair" then
 		if hitModel then
 			local targetPlayer = Players:GetPlayerFromCharacter(hitModel)
@@ -2025,6 +2273,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 				local hum = hitModel:FindFirstChildOfClass("Humanoid")
 				if hum then
 					local hit = CombatMath.resolveHit(mode, data.owned, { kind = "ally" })
+					call(player, data, "hit", mode, hit, nil, now)
 					hum.Health = if isAllyDummy and hum.Health >= hum.MaxHealth
 						then 50
 						else math.min(hum.MaxHealth, hum.Health + hit.heal)
@@ -2061,48 +2310,8 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 				weakpoint = isWeak,
 				shotNumber = data.shotCounter,
 			})
-			-- B-Cell precision & avoid-damage modifiers.
-			if data.classId == "BCell" then
-				if isWeak then
-					if data.owned.affinity_maturation and data.wpStreak > 0 then
-						hit.damage = math.floor(
-							hit.damage * (1 + data.wpStreak * CombatMath.BCELL_AFFINITY_PER_STACK)
-								+ 0.5
-						)
-					end
-					data.wpStreak =
-						math.min(CombatMath.BCELL_AFFINITY_MAX_STACKS, data.wpStreak + 1)
-				else
-					data.wpStreak = 0
-				end
-				if
-					data.owned.untouched_focus
-					and (now - data.lastDamagedAt) >= CombatMath.BCELL_UNTOUCHED_FOCUS_TIME
-				then
-					hit.damage =
-						math.floor(hit.damage * CombatMath.BCELL_UNTOUCHED_FOCUS_MULT + 0.5)
-				end
-				if enemy.crosslinkUntil > now then
-					hit.damage += CombatMath.BCELL_CROSSLINK_BONUS
-					enemy.crosslinkUntil = 0
-				end
-			end
 			local killed = false
-			if hit.pierce then
-				for pi = #enemies, 1, -1 do
-					local other = enemies[pi]
-					local toE = other.primary.Position - origin
-					local proj = toE:Dot(unitDir)
-					if proj > 0 and proj <= mode.range then
-						local perp = (toE - unitDir * proj).Magnitude
-						if perp <= 5.5 then
-							if applyEnemyDamage(pi, hit, player, mode, false, now) then
-								killed = true
-							end
-						end
-					end
-				end
-			elseif hit.splashRadius > 0 then
+			if hit.splashRadius > 0 then
 				local rad = if hit.echoRipple then hit.splashRadius * 1.65 else hit.splashRadius
 				if hit.echoRipple then
 					fx("blast", hitPos, rad, Color3.fromRGB(92, 238, 255))
@@ -2261,8 +2470,9 @@ RunService.Heartbeat:Connect(function(dt)
 				and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if data.isDead or not root or now > data.reelUntil then
 				data.reelAt = nil
+				player:SetAttribute("ChokeUntil", now + Tuning.Perks.ChokeTime)
 			else
-				data.movedAt = now
+				data.movedAt, data.hookAt = now, now
 				if data.owned.razor_reel then
 					for _, enemy in table.clone(enemies) do
 						if
@@ -2278,6 +2488,7 @@ RunService.Heartbeat:Connect(function(dt)
 				end
 				if (root.Position - data.reelAt).Magnitude < 12 then
 					data.reelAt = nil
+					player:SetAttribute("ChokeUntil", now + Tuning.Perks.ChokeTime)
 					if data.owned.killer_slam then
 						applyAreaBlast(
 							root.Position,
@@ -2295,9 +2506,13 @@ RunService.Heartbeat:Connect(function(dt)
 			if cDef and cDef.apoptosisDrain > 0 and player.Character then
 				local hum = player.Character:FindFirstChildOfClass("Humanoid")
 				if hum and hum.Health > 0 then
-					hum.Health = CombatMath.applyApoptosis(hum.Health, cDef.apoptosisDrain, dt)
+					local drain = cDef.apoptosisDrain * (call(player, data, "drain") or 1)
+					hum.Health = CombatMath.applyApoptosis(hum.Health, drain, dt)
 				end
 			end
+		end
+		if not data.isDead then
+			call(player, data, "step", dt, now)
 		end
 	end
 
@@ -2308,6 +2523,12 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
+	for i = #zones, 1, -1 do
+		if now >= zones[i].expiresAt then
+			zones[i].part:Destroy()
+			table.remove(zones, i)
+		end
+	end
 	for i = #pickups, 1, -1 do
 		local pickup = pickups[i]
 		local data = playerData[pickup.owner]
@@ -2392,12 +2613,15 @@ RunService.Heartbeat:Connect(function(dt)
 				local ch = p.Character
 				local rt = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
 				local h = ch and ch:FindFirstChildOfClass("Humanoid")
-				if rt and h and h.Health > 0 and (nextPos - rt.Position).Magnitude <= 3.6 then
-					local pd = playerData[p]
-					if pd then
-						pd.lastDamagedAt = now
-					end
-					h:TakeDamage(ep.damage)
+				local pd = playerData[p]
+				if not rt or not h or not pd or h.Health <= 0 then
+					continue
+				end
+				if call(p, pd, "bolt", nextPos) then
+					hit = true
+					break
+				elseif (nextPos - rt.Position).Magnitude <= 3.6 then
+					hurtPlayer(p, h, ep.damage, now)
 					fx("blast", nextPos, 3.0, ep.part.Color)
 					hit = true
 					break
@@ -2707,11 +2931,7 @@ RunService.Heartbeat:Connect(function(dt)
 					enemy.lastAttackTime = now
 					enemy.model:SetAttribute("AttackKind", "melee")
 					enemy.model:SetAttribute("AttackPulseAt", now)
-					local pd = playerData[targetPlayer]
-					if pd then
-						pd.lastDamagedAt = now
-					end
-					hum:TakeDamage(enemy.playerDamage)
+					hurtPlayer(targetPlayer, hum, enemy.playerDamage, now)
 				end
 			end
 		elseif (enemy.basePos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then

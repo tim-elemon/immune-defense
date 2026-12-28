@@ -49,6 +49,9 @@ Tuning.Movement = {
 
 	HookSpeed = 150, -- how fast the grapple flies you to what it hit
 	HookStop = 1.5, -- it lets go this close to the spot
+	SwingReel = 14, -- how fast the rope shortens while you swing
+	SwingSteer = 60,
+	SwingMax = 130,
 	HookExit = 30, -- speed you keep on arrival; jump on the way to let go early and keep it all
 }
 
@@ -120,6 +123,75 @@ Tuning.Visuals = {
 	LightShafts = 1, -- opacity of the baked light shafts
 	Gore = 1, -- amount of flesh, membrane and splats from hits, kills and blasts; lower it if phones struggle
 	Detail = 1, -- amount of villi, capillaries, tendons and beads; lower it if phones struggle
+}
+
+-- Perks (levels 3 and 5) and mutations (level 7 cards). Distances in studs, times in seconds.
+Tuning.Perks = {
+	-- Macrophage
+	EngulfBelow = 0.2, -- share of health
+	EngulfReach = 7,
+	EngulfHeal = 12,
+	OrganReach = 15, -- how close to the organ a Repair shot must land
+	OrganHeal = 1, -- HP per Repair shot
+	ShieldReach = 11,
+	ShieldRounds = 2,
+	Grafts = 2,
+	GraftRadius = 10,
+	GraftTime = 20,
+	GraftHeal = 6, -- HP per second
+	BeaconRadius = 26,
+	BeaconTime = 12,
+	GiantMost = 12, -- kills that count
+	GiantDamage = 0.04, -- each
+	GiantGrowth = 0.025,
+	GiantFade = 5, -- seconds without a kill until one is lost
+	StormSlows = 40,
+	StormFreeze = 4,
+	-- Neutrophil
+	RecycleReach = 90,
+	CheckReach = 9,
+	CheckDamage = 30,
+	CheckRounds = 5,
+	ChemoSpeed = 1.2,
+	TrapJumpUp = 105,
+	BloodPrice = 1, -- HP per round
+	WireCore = 3.5,
+	WireRadius = 17,
+	WireDamage = 55,
+	WindEnemies = 3,
+	WindReach = 40,
+	CellSpeed = 85,
+	CellDamage = 40,
+	CellTime = 6,
+	-- B-Cell
+	BankDamage = 1.6,
+	BreathTime = 1.2,
+	QuickWindow = 0.4, -- 0.35 plus a little for the network
+	QuickDamage = 1.45,
+	Spikes = 4,
+	SpikeReach = 9,
+	SpikeTime = 40,
+	SpikeDamage = 50,
+	SpikeSlow = 2,
+	AirborneFall = 14, -- fall speed while aiming in the air
+	-- NKT
+	ShieldHold = 1.2,
+	ShieldTakes = 1, -- share of the damage the held enemy takes
+	HunterLoad = 0.5, -- seconds per shell
+	HunterHeight = 6.5, -- of your middle above the ground to count as in the air
+	ChokeTime = 1.5,
+	ChokeSpread = 0.35,
+	ThrowHold = 0.6,
+	ThrowTime = 1.2,
+	ThrowSpeed = 140,
+	ThrowSelf = 40,
+	ThrowRadius = 16,
+	ThrowDamage = 45,
+	ChainHookReach = 75,
+	GrindMost = 5,
+	GrindTime = 3,
+	GrindPellets = 2, -- per quick kill
+	GrindSpread = 0.12,
 }
 
 return Tuning

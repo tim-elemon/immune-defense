@@ -159,6 +159,7 @@ end
 function UiStyle.strengthBadge(strength: string): (string, Color3)
 	local color = if strength == "rare"
 		then UiStyle.COLORS.Gold
+		elseif strength == "mutation" then UiStyle.COLORS.BioPurple
 		elseif strength == "uncommon" then UiStyle.COLORS.Accent
 		else UiStyle.COLORS.Muted
 	return string.upper(strength), color

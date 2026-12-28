@@ -1,7 +1,8 @@
 --!strict
 
 -- Commons are plainly weaker or come with a price; rares are strong and show up less, so drawing one feels good.
-export type Strength = "common" | "uncommon" | "rare"
+-- Mutations change what a class is. They turn up from level 7, and seldom.
+export type Strength = "common" | "uncommon" | "rare" | "mutation"
 
 export type Adaptation = {
 	id: string,
@@ -15,7 +16,7 @@ export type Adaptation = {
 local Adaptations = {}
 
 -- How often a card of each strength is drawn, compared with the others.
-Adaptations.WEIGHT = { common = 10, uncommon = 6, rare = 2.5 }
+Adaptations.WEIGHT = { common = 10, uncommon = 6, rare = 2.5, mutation = 1.5 }
 
 -- Every card changes how you play. No plain stat bonuses, nothing that triggers on your own death.
 Adaptations.POOL = {
@@ -294,6 +295,64 @@ Adaptations.POOL = {
 		description = "Hooking to a wall cuts every enemy you fly past.",
 		strength = "uncommon",
 	},
+
+	-- Mutations
+	{
+		id = "giant_cell",
+		classId = "Macrophage",
+		name = "Giant Cell",
+		description = "Kills make you grow. Each adds 4% damage, up to 12, and one fades every 5 s without a kill.",
+		strength = "mutation",
+	},
+	{
+		id = "cytokine_storm",
+		classId = "Macrophage",
+		name = "Cytokine Storm",
+		description = "Slow 40 enemies with Cytokine and the whole room freezes for 4 s.",
+		strength = "mutation",
+	},
+	{
+		id = "second_wind",
+		classId = "Neutrophil",
+		name = "Second Wind",
+		description = "Your life stops draining while three or more enemies are near you.",
+		strength = "mutation",
+	},
+	{
+		id = "swarm_signal",
+		classId = "Neutrophil",
+		name = "Swarm Signal",
+		description = "Weak point kills release a small cell that hunts the next enemy.",
+		strength = "mutation",
+	},
+	{
+		id = "endless_chain",
+		classId = "BCell",
+		name = "Endless Chain",
+		description = "The chain bullet jumps on for as long as it kills.",
+		strength = "mutation",
+	},
+	{
+		id = "isotype_switch",
+		classId = "BCell",
+		name = "Isotype Switch",
+		description = "Clonal Strike also hits a second species, the most common one.",
+		strength = "mutation",
+	},
+	{
+		id = "chain_hook",
+		classId = "NKT",
+		name = "Chain Hook",
+		description = "Killing a hooked enemy hooks the next one by itself.",
+		strength = "mutation",
+	},
+	{
+		id = "meat_grinder",
+		classId = "NKT",
+		name = "Meat Grinder",
+		description = "Each kill within 3 s of the last adds pellets to your blast and widens it, up to five times.",
+		strength = "mutation",
+	},
 } :: { Adaptation }
 
 local BY_ID: { [string]: Adaptation } = {}
@@ -320,12 +379,17 @@ function Adaptations.pickThree(
 	ownedSet: { [string]: boolean },
 	rng: (() -> number)?,
 	classId: string?,
-	solo: boolean?
+	solo: boolean?,
+	mutations: boolean?
 ): { Adaptation }
 	local available: { Adaptation } = {}
 	local total = 0
 	for _, item in Adaptations.getForClass(classId or "Macrophage") do
-		if not ownedSet[item.id] and not (solo and item.team) then
+		if
+			not ownedSet[item.id]
+			and not (solo and item.team)
+			and (mutations or item.strength ~= "mutation")
+		then
 			table.insert(available, item)
 			total += Adaptations.WEIGHT[item.strength]
 		end

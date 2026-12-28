@@ -31,6 +31,13 @@ local Movement = {
 	jumpHeld = (function()
 		return false
 	end) :: () -> boolean,
+	hookHeld = (function()
+		return false
+	end) :: () -> boolean,
+	-- Set by Perks.client.
+	perkMult = 1,
+	fallLimit = math.huge, -- slowest of this and gravity
+	canSwing = false,
 	onEvent = (function() end) :: (kind: string, strength: number) -> (), -- jump, land, slide, walljump, dash, hooked
 
 	-- Read by the HUD, camera and touch controls.
@@ -67,6 +74,7 @@ local lastY = 0
 local reelPart: BasePart? = nil
 local reelOffset = Vector3.zero
 local reelStuck = 0
+local rope: number? = nil -- its length while swinging
 local reelFrom = Vector3.zero
 local heldUp = 0 -- seconds spent not falling although nothing walkable is below
 
@@ -125,16 +133,62 @@ function Movement.reel(part: BasePart?, offset: Vector3)
 	reelOffset = offset
 	reelStuck = 0
 	Movement.reeling = true
+	local root = player.Character
+		and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	reelFrom = if root then root.Position - Movement.velocity / 60 else Vector3.zero
+	rope = if root
+			and Movement.canSwing
+			and Movement.hookHeld()
+		then ((if part then part.CFrame:PointToWorldSpace(offset) else offset) - root.Position).Magnitude
+		else nil
+end
+
+-- Hanging from the anchor: gravity does the work, the rope only stops you from getting further away.
+local function swingStep(root: BasePart, humanoid: Humanoid, to: Vector3, dt: number)
+	-- Not read back from the body: the Humanoid brakes it in the air. Only a wall may take speed away.
+	local velocity = Movement.velocity
+	local moved = (root.Position - reelFrom) / dt
+	reelFrom = root.Position
+	if moved.Magnitude < velocity.Magnitude * 0.4 then
+		velocity = moved
+	end
+	velocity -= Vector3.yAxis * Workspace.Gravity * dt
+	local wish = flatUnit(humanoid.MoveDirection)
+	velocity += wish * M.SwingSteer * dt
+	local length = math.max(6, math.min(rope :: number, to.Magnitude) - M.SwingReel * dt)
+	rope = length
+	if to.Magnitude > length then
+		local dir = to.Unit
+		local inward = math.min((to.Magnitude - length) * 10, 40)
+		velocity += dir * math.max(0, inward - velocity:Dot(dir))
+	end
+	if velocity.Magnitude > M.SwingMax then
+		velocity = velocity.Unit * M.SwingMax
+	end
+	root.AssemblyLinearVelocity = velocity
+	Movement.velocity = velocity
+	humanoid.WalkSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
 end
 
 -- Sets the velocity for this step. False once the player has arrived, let go or got stuck.
-local function reelStep(root: BasePart, dt: number, letGo: boolean): boolean
+local function reelStep(root: BasePart, humanoid: Humanoid, dt: number, letGo: boolean): boolean
 	local part = reelPart
 	if part and not part.Parent then
 		return false
 	end
 	local goal = if part then part.CFrame:PointToWorldSpace(reelOffset) else reelOffset
 	local to = goal - root.Position
+	if rope then
+		if letGo or not Movement.hookHeld() then
+			launch = Movement.velocity + Vector3.yAxis * (if letGo then M.JumpSpeed * 0.5 else 0)
+			return false
+		end
+		swingStep(root, humanoid, to, dt)
+		Movement.grounded, Movement.sliding = false, false
+		Movement.dashes = M.Dashes
+		wallJumps = 0
+		return true
+	end
 	local moved = (root.Position - reelFrom).Magnitude
 	reelFrom = root.Position
 	reelStuck = if moved < M.HookSpeed * dt * 0.25 then reelStuck + dt else 0
@@ -195,10 +249,10 @@ RunService.PreSimulation:Connect(function(dt)
 	local free = Movement.enabled and not Movement.calm
 	if Movement.reeling then
 		local held = Movement.jumpHeld()
-		Movement.reeling = free and reelStep(root, dt, held and not jumpWasHeld)
+		Movement.reeling = free and reelStep(root, humanoid, dt, held and not jumpWasHeld)
 		jumpWasHeld = held
 		if Movement.reeling then
-			humanoid.WalkSpeed = 0
+			humanoid.WalkSpeed = if rope then humanoid.WalkSpeed else 0
 			return
 		end
 	end
@@ -325,7 +379,9 @@ RunService.PreSimulation:Connect(function(dt)
 				then M.HubSpeed
 				elseif Movement.aiming and grounded then M.AimSpeed
 				else M.RunSpeed
-		) * Movement.speedMult
+		)
+			* Movement.speedMult
+			* Movement.perkMult
 		local x, z = MoveMath.steer(
 			flat.X,
 			flat.Z,
@@ -420,6 +476,9 @@ RunService.PreSimulation:Connect(function(dt)
 		y = 0
 	elseif pressingWall and free then
 		y = math.max(y, -M.WallFallSpeed)
+	end
+	if not grounded and not rise then
+		y = math.max(y, -Movement.fallLimit)
 	end
 	lastSetY = y
 	lastSpeed = flat.Magnitude
