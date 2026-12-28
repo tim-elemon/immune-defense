@@ -8,7 +8,6 @@ export type TargetState = {
 	kind: TargetKind,
 	slowed: boolean?,
 	tagged: boolean?,
-	killed: boolean?,
 	weakpoint: boolean?,
 	shotNumber: number?,
 }
@@ -22,20 +21,15 @@ export type HitResult = {
 	rootDuration: number,
 	splashRadius: number,
 	puddleDuration: number,
-	triageHeal: number,
+	triageDamage: number,
 	detonatedMark: boolean,
 	appliedTag: boolean,
 	pierce: boolean,
 	burnStacks: number,
 	selfHealSip: number,
-	weakpointKillHeal: number,
 	pullCdTrim: number,
 	echoRipple: boolean,
 	echoDamage: number,
-	cascadeBlast: boolean,
-	chainCount: number,
-	oxidativeBurst: boolean,
-	ammoRefund: number,
 }
 
 local CombatMath = {}
@@ -52,7 +46,6 @@ CombatMath.TRAP_LIFETIME = 14
 CombatMath.TRAP_MAX_ACTIVE = 2
 CombatMath.TRAP_OVERCHARGE_DAMAGE = 26
 CombatMath.TRAP_SLOW_DURATION = 3.5
-CombatMath.TRAP_STICKY_BONUS = 3.0
 CombatMath.NET_HP_COST = 18
 CombatMath.NET_DEBOUNCE = 0.35
 CombatMath.RALLY_RADIUS = 42
@@ -68,10 +61,18 @@ CombatMath.PULL_VORTEX_DAMAGE = 22
 CombatMath.PULL_VORTEX_REFUND = 4
 CombatMath.PUDDLE_DURATION = 6.0
 CombatMath.MUCUS_NET_RADIUS = 11
-CombatMath.TRIAGE_HEAL = 10
+CombatMath.TRIAGE_DAMAGE = 16
+CombatMath.TRIAGE_RADIUS = 15
 CombatMath.MARK_BONUS_DAMAGE = 22
 CombatMath.ECHO_RIPPLE_DAMAGE = 18
-CombatMath.WEAKPOINT_KILL_HEAL = 14
+-- What Antigen Reclaim's pickup gives, how close you must be, and how long it lies there.
+CombatMath.ANTIGEN_HEAL = 25
+CombatMath.ANTIGEN_CD_TRIM = 4
+CombatMath.ANTIGEN_REACH = 9
+CombatMath.ANTIGEN_LIFETIME = 12
+CombatMath.PIN_TIME = 3 -- how long a pinned enemy still answers to the next one
+CombatMath.PIN_REACH = 60
+CombatMath.PIN_DRAG_SPEED = 90
 CombatMath.OXIDATIVE_DAMAGE = 28
 CombatMath.OXIDATIVE_RADIUS = 13
 CombatMath.CASCADE_DAMAGE = 26
@@ -80,10 +81,17 @@ CombatMath.CASCADE_MAX_DEPTH = 3
 CombatMath.CHAIN_COUNT = 2
 CombatMath.CHAIN_SLOW_DURATION = 3.0
 CombatMath.CHAIN_SLOW_FACTOR = 0.55
-CombatMath.AMMO_REFUND = 6
+CombatMath.LAST_ROUNDS = 10
+CombatMath.LAST_ROUNDS_REFUND = 12
+CombatMath.WEB_SPREAD_RADIUS = 16
+CombatMath.WEB_SPREAD_STUN = 1.6
 CombatMath.BURN_DPS_PER_STACK = 4
 CombatMath.BURN_DURATION = 3.5
-CombatMath.ADRENAL_SIP_HP = 2
+CombatMath.BURN_MAX = 5
+CombatMath.BURN_BLAST_DAMAGE = 45
+CombatMath.BURN_BLAST_RADIUS = 13
+CombatMath.ADRENAL_SIP_HP = 4
+CombatMath.ADRENAL_MISS_HP = 1
 CombatMath.PULL_CD_TRIM = 3.0
 CombatMath.BLOODLUST_WINDOW = 4.0
 CombatMath.BLOODLUST_DURATION = 2.5
@@ -101,17 +109,13 @@ CombatMath.BCELL_AFFINITY_PER_STACK = 0.18
 CombatMath.BCELL_AFFINITY_MAX_STACKS = 3
 CombatMath.BCELL_UNTOUCHED_FOCUS_TIME = 6.0
 CombatMath.BCELL_UNTOUCHED_FOCUS_MULT = 1.40
-CombatMath.BCELL_EVASIVE_RELOAD_TIME = 5.0
-CombatMath.BCELL_EVASIVE_RELOAD_DIV = 1.40
-CombatMath.BCELL_PURE_LINE_TIME = 8.0
-CombatMath.BCELL_PURE_LINE_RADIUS_BONUS = 24
+CombatMath.BCELL_PURE_LINE_DISTANCE = 120
 CombatMath.BCELL_RESONANCE_COUNT = 2
 CombatMath.BCELL_RESONANCE_DAMAGE_FRAC = 0.95
 CombatMath.BCELL_CLONAL_SLOW_DURATION = 3.0
 CombatMath.BCELL_CLONAL_SLOW_FACTOR = 0.50
 CombatMath.BCELL_CROSSLINK_BONUS = 42
 CombatMath.BCELL_GERMINAL_CD_TRIM = 2.5
-CombatMath.BCELL_MEMORY_REFUND = 1
 
 function CombatMath.getBCellAbilityFrac(kills: number): number
 	local steps = math.floor(math.max(0, kills) / CombatMath.BCELL_KILLS_PER_STEP)
@@ -123,7 +127,7 @@ end
 
 function CombatMath.getBCellChainParams(
 	owned: { [string]: boolean },
-	undamagedSec: number
+	distance: number -- from the shooter to the kill
 ): (number, number, number)
 	local count = if owned.chain_resonance
 		then CombatMath.BCELL_RESONANCE_COUNT
@@ -132,38 +136,34 @@ function CombatMath.getBCellChainParams(
 		then CombatMath.BCELL_RESONANCE_DAMAGE_FRAC
 		else CombatMath.BCELL_CHAIN_DAMAGE_FRAC
 	local radius = CombatMath.BCELL_CHAIN_RADIUS
-		+ (
-			if owned.pure_line and undamagedSec >= CombatMath.BCELL_PURE_LINE_TIME
-				then CombatMath.BCELL_PURE_LINE_RADIUS_BONUS
-				else 0
-		)
+		* (if owned.pure_line and distance >= CombatMath.BCELL_PURE_LINE_DISTANCE then 2 else 1)
 	return count, radius, dmgFrac
 end
 
 -- Natural Killer T-Cell (shotgun + grappling hook) constants & helpers.
 CombatMath.NKT_HOOK_RANGE = 240
-CombatMath.NKT_RAZOR_HOOK_RANGE = 360
 CombatMath.NKT_HOOK_ASSIST = 4 -- studs an enemy may be off the crosshair and still get hooked
 CombatMath.NKT_HOOK_REFUND_WINDOW = 1.0
 CombatMath.NKT_HOOK_PULL_SPEED = 150
 CombatMath.NKT_HOOK_FACE_GAP = 3 -- studs between your face and a pulled enemy
 CombatMath.NKT_HOOK_HOLD = 0.8 -- seconds it stays stunned there
-CombatMath.NKT_BARB_HOLD = 1.6 -- the same with Serrated Barb
+CombatMath.NKT_TETHER_HOLD = 1 -- extra seconds with Blood Tether
+CombatMath.NKT_TETHER_HEAL = 14 -- HP per second while it is held
+CombatMath.NKT_BARB_PER_STUD = 0.5
+CombatMath.NKT_BARB_MAX = 60
+CombatMath.NKT_REEL_CUT = 45
+CombatMath.NKT_REEL_WIDTH = 13
 CombatMath.NKT_LASH_RADIUS = 18
-CombatMath.NKT_BLOOD_TETHER_HEAL = 16
 CombatMath.NKT_POINT_BLANK_DIST = 24
-CombatMath.NKT_POINT_BLANK_MULT = 1.35
 CombatMath.NKT_HOOK_RELOAD_SHELLS = 2
 CombatMath.NKT_SLAM_RADIUS = 18
 CombatMath.NKT_SLAM_DAMAGE = 38
-CombatMath.NKT_SHRAPNEL_RADIUS = 14
-CombatMath.NKT_SHRAPNEL_DAMAGE = 26
+CombatMath.NKT_SHRAPNEL_RADIUS = 18
+CombatMath.NKT_SHRAPNEL_DAMAGE = 40
+CombatMath.NKT_SHRAPNEL_COST = 4
+CombatMath.NKT_SAVAGE_WINDOW = 2 -- seconds after a slide, wall jump or hook
 CombatMath.NKT_SAVAGE_HEAL = 12
 CombatMath.NKT_SAVAGE_DURATION = 2.5
-
-function CombatMath.getHookRange(owned: { [string]: boolean }): number
-	return if owned.razor_reel then CombatMath.NKT_RAZOR_HOOK_RANGE else CombatMath.NKT_HOOK_RANGE
-end
 
 function CombatMath.shouldRefundHook(hookedAt: number?, now: number): boolean
 	if not hookedAt then
@@ -186,20 +186,15 @@ function CombatMath.resolveHit(
 		rootDuration = 0,
 		splashRadius = mode.splashRadius,
 		puddleDuration = 0,
-		triageHeal = 0,
+		triageDamage = 0,
 		detonatedMark = false,
 		appliedTag = false,
 		pierce = false,
 		burnStacks = 0,
 		selfHealSip = 0,
-		weakpointKillHeal = 0,
 		pullCdTrim = 0,
 		echoRipple = false,
 		echoDamage = 0,
-		cascadeBlast = false,
-		chainCount = 0,
-		oxidativeBurst = false,
-		ammoRefund = 0,
 	}
 
 	if target.kind == "enemy" then
@@ -242,29 +237,12 @@ function CombatMath.resolveHit(
 				result.damage += CombatMath.MARK_BONUS_DAMAGE
 				result.detonatedMark = true
 			end
-			if owned.phagocytic_chain and target.killed then
-				result.chainCount = CombatMath.CHAIN_COUNT
-			end
-		end
-		if target.killed then
-			if target.weakpoint and owned.antigen_tag then
-				result.weakpointKillHeal = CombatMath.WEAKPOINT_KILL_HEAL
-			end
-			if owned.rapid_phagocytosis then
-				result.ammoRefund = CombatMath.AMMO_REFUND
-			end
-			if target.weakpoint and owned.oxidative_burst then
-				result.oxidativeBurst = true
-			end
-			if (target.slowed or target.tagged) and owned.complement_cascade then
-				result.cascadeBlast = true
-			end
 		end
 	elseif target.kind == "ally" then
 		if mode.id == "Repair" then
 			result.heal = mode.heal
 			if owned.triage_splash then
-				result.triageHeal = CombatMath.TRIAGE_HEAL
+				result.triageDamage = CombatMath.TRIAGE_DAMAGE
 			end
 			if owned.repair_conduit then
 				result.pullCdTrim = CombatMath.PULL_CD_TRIM
@@ -279,8 +257,7 @@ function CombatMath.getReloadDuration(
 	baseReload: number,
 	owned: { [string]: boolean },
 	hpRatio: number,
-	rallyActive: boolean?,
-	undamagedSec: number?
+	rallyActive: boolean?
 ): (number, boolean)
 	local dur = baseReload
 	local catalytic = false
@@ -290,13 +267,6 @@ function CombatMath.getReloadDuration(
 			dur /= (1 + missing * CombatMath.CATALYTIC_MAX_RELOAD_BONUS)
 			catalytic = true
 		end
-	end
-	if
-		owned.evasive_reload
-		and undamagedSec
-		and undamagedSec >= CombatMath.BCELL_EVASIVE_RELOAD_TIME
-	then
-		dur /= CombatMath.BCELL_EVASIVE_RELOAD_DIV
 	end
 	if rallyActive then
 		dur /= CombatMath.RALLY_RELOAD_MULT
@@ -398,7 +368,9 @@ function CombatMath.steerAroundObstacles3D(
 		local dz = posZ - obs.z
 		local dist = math.sqrt(dx * dx + dz * dz)
 		local detectR = obs.radius + 9.5
-		if dist < detectR then
+		-- Someone standing on or between the cover is no safer there: go straight for them.
+		local gx, gz = posX + dirX - obs.x, posZ + dirZ - obs.z
+		if dist < detectR and gx * gx + gz * gz > obs.radius * obs.radius then
 			local topY = obs.topY or 14
 			-- If already swimming cleanly over a low mound, keep cruising over it.
 			if posY < topY + 6 then

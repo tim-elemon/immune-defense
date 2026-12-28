@@ -55,7 +55,7 @@ Studio & Git notes:
 | Path | Role |
 |---|---|
 | `src/shared/Classes.luau` | 4 unlocked classes (`Macrophage`, `Neutrophil`, `BCell`, `NKT`), weapon modes, ADS FOV, shotgun pellets/spread, active abilities |
-| `src/shared/Adaptations.luau` | **38** active behavioral adaptations (`Macrophage`: 11, `Neutrophil`: 9, `BCell`: 9, `NKT`: 9) — zero flat stat filler, zero death-contingent cards |
+| `src/shared/Adaptations.luau` | **38** active behavioral adaptations (`Macrophage`: 11, `Neutrophil`: 9, `BCell`: 9, `NKT`: 9), each **common**, **uncommon** or **rare** (`Adaptations.WEIGHT` sets how often each is drawn; `team` cards never show up solo). No flat stat filler, no cards that trigger on your death |
 | `src/shared/CombatMath.luau` | Pure math helpers (no `Vector3` global so Lune runs cleanly): hit resolution, weakpoint mult, reload/fire-rate scaling, B-Cell kill scaling & chain params, NKT hook range & 1s refund check, fire-rate check (`acceptShot`), 3D swim pose & obstacle steering |
 | `src/shared/Stages.luau` | 3 stages (`heart`, `lungs`, `liver`), 4 pathogen species per stage, organ max HP, `tough` multipliers |
 | `src/shared/Difficulty.luau` | Easy, Medium and Hard, multiplied by each organ's `tough` numbers in `Stages`: health, harm, speed, how much the organ regains between waves, DNA |
@@ -73,7 +73,7 @@ Studio & Git notes:
 | `src/server/Travel.luau`, `src/client/Travel.client.luau` | Trips between servers: teleports with retries, what an arriving player carries, the black screen |
 | `src/server/LobbyBuilder.luau`, `src/client/Lobby.client.luau` | The lobby: the server places the room and props, each client makes it live (heart traces and beeps, breathing patients, turning cells, ventilators, room hum, chime) |
 | `src/shared/Boarding.luau`, `src/shared/Patients.luau` | Who boards a bed and when; random patients with illnesses that match the enemies of their organ (both tested in Lune) |
-| `src/shared/Remotes.luau` | `ImmuneDefenseRemotes` folder (`FireShot`, `SwitchAmmo`, `Reload`, `UseAbility`, `PickAdaptation`, `OfferAdaptations`, `ShotFeedback`, `SelectClass`, `LabSetClass`, `LabToggleAdaptation`, `LabSpawnDummy`, `ReturnToHub`, `OpenHubMenu`, `Travel`, `Fx`, `OrganHit`) |
+| `src/shared/Remotes.luau` | `ImmuneDefenseRemotes` folder (`FireShot`, `SwitchAmmo`, `Reload`, `UseAbility`, `PickAdaptation`, `OfferAdaptations`, `ShotFeedback`, `SelectClass`, `LabSetClass`, `LabToggleAdaptation`, `LabSpawnDummy`, `ReturnToHub`, `OpenHubMenu`, `Travel`, `Fx`, `OrganHit`, `Moved`: the client reports its dashes, slides and wall jumps, which some cards react to) |
 | `src/server/ArenaBuilder.luau` | `buildWorld(kind, stageId, …)` builds only what this server is for: lobby (through `LobbyBuilder`), Testing Lab chamber, or one organ arena (roof and floor slabs, continuous overlapping flesh, bulging walls, spawn tunnels, bubbles) |
 | `src/server/GameServer.server.luau` | Authoritative combat, multi-pellet shotgun path, `fx(kind, …)` events for the clients to draw, trap and projectile parts in `Workspace.ImmuneActiveFx`, 3D swimming enemy AI, anti-stuck failsafe, `NETosisTrap`, `Rallying Ligands`, `Clonal Strike`, `Grappling Hook`, 10s post-adaptation shift wait, `OrganHit` broadcasts |
 | `src/client/InputAndHud.client.luau` | FPS viewmodels + ADS/scope + peristaltic reload, input actions, hand-drawn HUD (`Cell Integrity:`, `156×156` ability sphincter, edge-docked 11-bullet belt, inked hotbar, `[V]` owned-adaptations inspector), Hub NPC menus (`Dr. Ryan` 4-card class picker, `Dr. Bernstein` stage/diagnostic picker), Lab menu (`[G / B]`) |
@@ -208,7 +208,9 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Decided:** the cut Macrophage `Overclocked Golgi` slot stays empty for now.
 - **Decided:** B-Cell kill scaling is additive (`+5%` per `10` kills, capped at `100%`), resets every run, and ignores Testing Lab kills.
 - **Decided:** phones are a target platform. Touch controls were checked in Studio's iPhone 17 Pro simulator, not yet on a real phone.
-- **First guesses to test:** everything in `Tuning.Waves`, `Tuning.Sound.Guns`, level costs, `TEAM_SHARE`, `SMALL` and `LARGE` (`Progression.luau`), the three difficulties (`Difficulty.luau`) and each organ's `tough` (`Stages.luau`).
+- **After the current plan (asked by the user):** movement based on velocity. The player keeps inertia and built-up speed, and a dash flows into what follows instead of dropping back to the old speed. Today `Movement.luau` leaves a dash with `dashExitSpeed` (run speed or the speed before it), and `GroundDrag` bleeds extra speed while running.
+- **Not checked:** the reworked adaptation cards in a real wave. Tests play each one against lab dummies.
+- **First guesses to test:** the card numbers in `CombatMath`, `Adaptations.WEIGHT`, everything in `Tuning.Climb` (wall pairs, gap, heights, shelves), `Tuning.Waves`, `Tuning.Sound.Guns`, level costs, `TEAM_SHARE`, `SMALL` and `LARGE` (`Progression.luau`), the three difficulties (`Difficulty.luau`) and each organ's `tough` (`Stages.luau`).
 - **Open options for the user** (all in `Tuning.luau`): auto-fire on by default, aim or slide as hold instead of tap, button size, everything in `Tuning.Movement`, `Tuning.Feel` (set parts to 0 for motion sickness) and `Tuning.Arena`, and the strength of each visual layer (`Tuning.Visuals`: grade, bloom, vein glow and pulse, light shafts, amount of detail).
 - **Not checked:** frame rate of the new visuals on a real phone. The arena gained about 1,000 small parts; lower `Tuning.Visuals.Detail` first if phones struggle.
 - **Balance to watch:** players are much faster than before, so enemies hit them less often. Enemy numbers have not been changed for this.
@@ -290,6 +292,11 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **The Character Controller Library is still a Studio beta** (December 2026) that the owner must switch on, so the game does not depend on it. Look again when it leaves beta.
 
 - **An optional argument can hide a reset.** `startNextWave(…, stageId)` called `setStage`, which refilled the organ at every wave, while the test passed because it left the argument out. The argument is gone.
+- **Every kill goes through `applyKillRewards`.** Use `hurtEnemy` for damage that is not a shot, and `heal` for health given or taken as a price (it never kills). Blasts and burns once had their own copies, and burns forgot the credit.
+- **Shotgun pellets are cast first and do damage after.** Otherwise the pellet that kills makes the rest fly through, and "every pellet hits" can never happen on a kill.
+- **The last round starts the reload before its hit counts.** Anything that puts rounds back uses `putBack`, which also calls that reload off.
+- **An obstacle circle must not protect a player inside it.** Enemies steer around cover, but ignore a circle their target stands in, or the space between two walls would be perfectly safe.
+- **Test a wall jump with the camera square to the wall and W and S in turn**, about 0.25 s apart. Pressing jump alone never reaches a wall.
 - **Do not leave a test player on a pad.** Studio really teleports after 15 s, into the version last saved to Roblox, and then you are looking at old code.
 - **A scrolling picture is the cheapest live trace.** Each heart monitor is one tiled image that slides sideways, one property per frame. The beep fires when the drawn spike reaches the edge of the screen.
 - **Streaming delivers a model before its children.** Anything a client changes inside a tagged model must run again on `DescendantAdded`.
@@ -315,6 +322,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **The arena is a living body, not a room with moving props.** Floor, walls and ceiling are one continuous surface, and everything growing on it moves with it.
 - **Each organ moves by its own rhythm:** the heart thumps, the lungs breathe, the liver crawls. Glow and motion share the same beat.
 - **Comfort is part of the ward:** the switches sit at the bed, in the lobby's medical style, and never cost DNA or difficulty.
+- **A good card should feel like luck.** Commons are plainly weaker or have a price, rares change the fight. The badge names the strength (rose, cyan, gold), not a category.
+- **Height is grown, not built:** shelves wind up the pillars like bracket fungus, and walls stand in pairs like folds of tissue.
 - **Movement is momentum:** the player keeps speed by chaining slide, jump and wall. No slam, no stamina bar.
 - **Guns crack, flesh bursts, the ward stays soft.** Combat sounds are close to real guns: instant, bright noise over a low thump, one voice per class. Lobby sounds stay below 1.8 kHz. Nothing squeaky, squelchy or with a high pitch, ever; the generator enforces it.
 - **Guns are grown, not built:** muscle, bone ribs and tendon around a glowing chamber. No metal, no straight edges.

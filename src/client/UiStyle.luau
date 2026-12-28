@@ -155,51 +155,13 @@ function UiStyle.tween(inst: Instance, info: TweenInfo, props: { [string]: any }
 	TweenService:Create(inst, info, props):Play()
 end
 
--- Maps an adaptation ID to a category tag and accent color echoing the inked biological palette.
-function UiStyle.adaptBadge(id: string): (string, Color3)
-	if
-		string.find(id, "repair")
-		or string.find(id, "triage")
-		or string.find(id, "siphoning")
-		or string.find(id, "fever")
-	then
-		return "SURVIVAL", UiStyle.COLORS.Health
-	elseif
-		string.find(id, "trap")
-		or string.find(id, "webbing")
-		or string.find(id, "snare")
-		or string.find(id, "anchor")
-		or string.find(id, "vortex")
-		or string.find(id, "engulf")
-		or string.find(id, "stride")
-		or string.find(id, "ligand")
-	then
-		return "ABILITY", UiStyle.COLORS.BioPurple
-	elseif
-		string.find(id, "mucus")
-		or string.find(id, "sticky")
-		or string.find(id, "cascade")
-		or string.find(id, "echo")
-	then
-		return "CONTROL", UiStyle.COLORS.Accent
-	elseif
-		string.find(id, "burst")
-		or string.find(id, "lance")
-		or string.find(id, "burn")
-		or string.find(id, "chain")
-		or string.find(id, "myelo")
-		or string.find(id, "blood")
-	then
-		return "OFFENSE", UiStyle.COLORS.Danger
-	elseif
-		string.find(id, "reload")
-		or string.find(id, "degran")
-		or string.find(id, "golgi")
-		or string.find(id, "catalytic")
-	then
-		return "RELOAD", UiStyle.COLORS.Gold
-	end
-	return "SYNERGY", UiStyle.COLORS.Gold
+-- What a card's strength is called and its colour.
+function UiStyle.strengthBadge(strength: string): (string, Color3)
+	local color = if strength == "rare"
+		then UiStyle.COLORS.Gold
+		elseif strength == "uncommon" then UiStyle.COLORS.Accent
+		else UiStyle.COLORS.Muted
+	return string.upper(strength), color
 end
 
 -- A drawing that is alive: it leans and squeezes a little, wide when it is short. `width` and `height` are its size at

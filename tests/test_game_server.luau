@@ -507,30 +507,223 @@ assert(player:GetAttribute("ClassId") == "BCell", "the class chosen in the lobby
 clearWave()
 assert(player:GetAttribute("BCellKills") > 0, "run kills must feed B-Cell scaling")
 
--- Melee hits must break the "avoid damage" adaptations.
+-- A melee hit costs health and restarts the "not been hit" clock.
 step(3)
 clearWave()
 assert(phase() == "Adaptation")
 send("PickAdaptation", "evasive_reload")
 step(11)
 assert(phase() == "Wave")
-local function reloadDuration()
-	shoot(nil)
-	send("Reload")
-	local dur = player:GetAttribute("ReloadDuration")
-	step(3)
-	return dur
-end
-local baseReload = Classes.getMode("BCell", "Antibody").reloadTime
-assert(reloadDuration() < baseReload, "evasive reload should be active while undamaged")
+send("Reload")
+step(3)
+shoot(nil)
+send("Moved", "dash")
+step(0.01)
+assert(player:GetAttribute("Ammo") == 5, "a dash without a reload must not fill the magazine")
+send("Reload")
+send("Moved", "dash")
+step(0.01)
+assert(player:GetAttribute("Ammo") == 6 and not player:GetAttribute("Reloading"))
 spawnPos = char:FindFirstChild("HumanoidRootPart").Position + Vector3.new(4, 0, 0)
 local hpBefore = hum.Health
 for _ = 1, 10 do
 	step(0.1)
 end
 assert(hum.Health < hpBefore, "expected a melee hit")
+
+-- Reworked cards, each in a clean lab. Dummies stand where the test puts them.
+local function lab(class, card, ...)
+	spawnPos = Vector3.new(300, 0, 300)
+	boot({ kind = "lab", stageId = "heart", squad = 1 })
+	send("LabSetClass", class)
+	send("LabToggleAdaptation", card)
+	local list = liveEnemies()
+	for _, name in { ... } do
+		send("LabSpawnDummy", name)
+		table.insert(list, liveEnemies()[#liveEnemies()])
+	end
+	return list
+end
+local function body(enemy)
+	return enemy:FindFirstChild("Body")
+end
+local function weak(enemy)
+	return enemy:FindFirstChild("Weakpoint")
+end
+local function hpBar(enemy)
+	return weak(enemy)
+		:FindFirstChild("EnemyStatusGui")
+		:FindFirstChild("Frame")
+		:FindFirstChild("Frame").Size.X.Scale
+end
+local function apart(a, b)
+	return (body(a).Position - body(b).Position).Magnitude
+end
+local function killWith(part)
+	local enemy = part.Parent
+	for _ = 1, 60 do
+		if not enemy.Parent then
+			return
+		end
+		step(1)
+		shoot(part)
+	end
+	error("could not kill the dummy")
+end
+
+local list = lab("Macrophage", "sticky_pseudopods")
+send("SwitchAmmo", "Cytokine")
+local before = apart(list[1], list[2])
+shoot(body(list[1]))
+step(0.4)
+shoot(body(list[2]))
+for _ = 1, 10 do
+	step(0.05)
+end
+assert(before > 15 and apart(list[1], list[2]) < 12, "two pinned enemies must meet")
+
+list = lab("Macrophage", "antigen_tag")
+hum.Health = 50
+char:FindFirstChild("HumanoidRootPart").Position = body(list[1]).Position + Vector3.new(0, 0, 40)
+local corpse = body(list[1]).Position
+killWith(weak(list[1]))
+step(0.1)
+assert(hum.Health == 50, "the antigen must be fetched")
+char:FindFirstChild("HumanoidRootPart").Position = corpse
+step(0.1)
+assert(hum.Health == 50 + CombatMath.ANTIGEN_HEAL)
+step(0.1)
+assert(hum.Health == 50 + CombatMath.ANTIGEN_HEAL, "an antigen counts once")
+
+list = lab("Neutrophil", "adrenal_siphon")
+hum.Health = 50
+shoot(weak(list[1]))
+assert(hum.Health == 54)
 step(1)
-assert(reloadDuration() == baseReload, "a melee hit must cancel Evasive Reload")
+shoot(nil)
+assert(hum.Health == 53, "a miss costs health")
+hum.Health = 1
+step(1)
+shoot(nil)
+assert(hum.Health == 1, "a price must never kill")
+
+-- The very last round kills: it has started a reload, and the refund must call that off.
+list = lab("Neutrophil", "rapid_phagocytosis")
+local hitsToKill = math.ceil(
+	WaveState.ENEMIES.Staphylococcus.hp * 2 / (Classes.getMode("Neutrophil", "Burst").damage * 2)
+)
+while player:GetAttribute("Ammo") > hitsToKill do
+	step(0.1)
+	shoot(nil)
+end
+for _ = 1, hitsToKill do
+	step(0.1)
+	shoot(weak(list[2]))
+end
+assert(not list[2].Parent)
+assert(player:GetAttribute("Ammo") == CombatMath.LAST_ROUNDS_REFUND)
+assert(not player:GetAttribute("Reloading"))
+
+list = lab("Neutrophil", "myeloperoxidase", "EColi", "EColi")
+for _ = 1, 5 do
+	step(0.1)
+	shoot(body(list[4]))
+end
+local neighbour = hpBar(list[5])
+step(0.1)
+shoot(weak(list[4]))
+assert(neighbour == 1 and hpBar(list[5]) < 1, "five stacks must go off and hurt the neighbour")
+
+list = lab("Neutrophil", "sticky_webbing", "EColi", "EColi")
+local trapAt = body(list[4]).Position
+char:FindFirstChild("HumanoidRootPart").Position = trapAt + Vector3.new(0, 0, 10)
+killWith(body(list[4]))
+assert(not list[5]:GetAttribute("IsRooted"), "no web, nothing to spread")
+send("LabSpawnDummy", "EColi")
+send("UseAbility", Vector3.zero, -Vector3.zAxis)
+step(0.1)
+step(0.1)
+assert(list[5]:GetAttribute("IsRooted"))
+
+local function shootWeakUntil(enemy)
+	local shots = 0
+	while enemy.Parent do
+		step(1)
+		shoot(weak(enemy))
+		shots += 1
+	end
+	return shots
+end
+list = lab("BCell", "memory_recall", "Streptococcus")
+local strep = Classes.getMode("BCell", "Antibody")
+assert(WaveState.ENEMIES.Streptococcus.hp * 2 <= strep.damage * 2, "this test needs one-shot kills")
+assert(shootWeakUntil(list[4]) == 1)
+send("LabSpawnDummy", "Streptococcus")
+assert(shootWeakUntil(liveEnemies()[1]) == 1)
+assert(player:GetAttribute("Ammo") == 6, "two weak point kills in a row refill the magazine")
+
+list = lab("NKT", "point_blank_fury")
+shoot(body(list[2]))
+assert(player:GetAttribute("Ammo") == 6, "all pellets hit: the shell is free")
+step(1)
+shoot(nil)
+assert(player:GetAttribute("Ammo") == 5)
+
+local function hookFrom(enemy, distance)
+	local root = char:FindFirstChild("HumanoidRootPart")
+	root.Position = body(enemy).Position + Vector3.new(0, 0, distance)
+	rayTarget = body(enemy)
+	send("UseAbility", root.Position, -Vector3.zAxis)
+	rayTarget = nil
+	for _ = 1, 12 do
+		step(0.1)
+	end
+end
+list = lab("NKT", "serrated_barb", "Klebsiella")
+hookFrom(list[4], 40)
+local short = 1 - hpBar(list[4])
+list = lab("NKT", "serrated_barb", "Klebsiella")
+hookFrom(list[4], 110)
+local long = 1 - hpBar(list[4])
+assert(short > 0 and long > short * 1.8, `a longer pull must hurt more: {short} / {long}`)
+
+list = lab("NKT", "blood_tether", "Klebsiella")
+hum.Health = 40
+hookFrom(list[4], 40)
+assert(hum.Health > 45, "a held enemy feeds its holder")
+step(2)
+step(0.1)
+local fed = hum.Health
+step(1)
+assert(hum.Health == fed, "an enemy let go feeds nobody")
+
+list = lab("NKT", "savage_momentum")
+hum.Health = 50
+killWith(body(list[1]))
+assert(hum.Health == 50, "a kill without a move is only a kill")
+while list[2].Parent do
+	step(1)
+	send("Moved", "slide")
+	shoot(body(list[2]))
+end
+assert(hum.Health == 50 + CombatMath.NKT_SAVAGE_HEAL)
+
+list = lab("NKT", "razor_reel")
+local flyer = char:FindFirstChild("HumanoidRootPart")
+local lane = body(list[1]).Position + Vector3.new(-9, 0, 0) -- beside it, or the hook would take the enemy
+flyer.Position = lane + Vector3.new(0, 0, 60)
+local far = newInst("Part", "Wall")
+far.Position = lane - Vector3.new(0, 0, 60)
+rayTarget = far
+send("UseAbility", flyer.Position, -Vector3.zAxis)
+rayTarget = nil
+step(0.1)
+assert(hpBar(list[1]) == 1)
+flyer.Position = lane
+step(0.1)
+local once = hpBar(list[1])
+step(0.1)
+assert(once < 1 and hpBar(list[1]) == once, "a flight cuts each enemy once")
 
 print("test_game_server ok")
 

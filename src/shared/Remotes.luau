@@ -23,6 +23,7 @@ local NAMES = {
 	"SetComfort",
 	"ChoosePerk",
 	"RerollAdaptations",
+	"Moved",
 	"Fx",
 	"OrganHit",
 }

@@ -48,4 +48,24 @@ for _, a in nPicks do
 	assert(a.classId == "Neutrophil")
 end
 
+-- Nothing that needs a teammate for a solo player, and stronger cards turn up less often.
+local drawn = { common = 0, uncommon = 0, rare = 0 }
+local kinds = { common = 0, uncommon = 0, rare = 0 }
+for _, a in mList do
+	kinds[a.strength] += if a.team then 0 else 1
+end
+for _ = 1, 4000 do
+	for _, a in Adaptations.pickThree({}, nil, "Macrophage", true) do
+		assert(not a.team, `{a.id} was offered to a solo player`)
+		drawn[a.strength] += 1
+	end
+end
+local function each(strength)
+	return drawn[strength] / kinds[strength]
+end
+assert(
+	each("common") > each("uncommon") * 1.15 and each("uncommon") > each("rare") * 1.5,
+	`{each("common")} / {each("uncommon")} / {each("rare")}`
+)
+
 print("test_adaptations ok")

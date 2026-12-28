@@ -1063,7 +1063,7 @@ local function rebuildLabList()
 	labScroll.CanvasSize = UDim2.new(0, 0, 0, #list * 48 + 10)
 	for i, item in list do
 		local has = owned[item.id] == true
-		local tag, tagColor = UiStyle.adaptBadge(item.id)
+		local tag, tagColor = UiStyle.strengthBadge(item.strength)
 		local b = Instance.new("TextButton")
 		b.Size = UDim2.new(1, -18, 0, 42)
 		b.Position = UDim2.fromOffset(8, (i - 1) * 48 + 6)
@@ -1725,7 +1725,7 @@ local function rebuildOwnedModal()
 	for _, id in list do
 		local aDef = Adaptations.getById(id)
 		if aDef then
-			local tag, col = UiStyle.adaptBadge(aDef.id)
+			local tag, col = UiStyle.strengthBadge(aDef.strength)
 			local row = UiStyle.glassPanel(omScroll, UDim2.new(1, -6, 0, 62), UDim2.new(), 12, col)
 			row.ZIndex = 11
 			local title = Instance.new("TextLabel")
@@ -1982,7 +1982,7 @@ local function refreshHud()
 		for idx = 1, maxRows do
 			local aDef = Adaptations.getById(ownedList[idx])
 			if aDef then
-				local _, dotColor = UiStyle.adaptBadge(aDef.id)
+				local _, dotColor = UiStyle.strengthBadge(aDef.strength)
 				local row = Instance.new("Frame")
 				row.Size = UDim2.new(1, 0, 0, 18)
 				row.BackgroundTransparency = 1
@@ -2122,6 +2122,9 @@ Movement.jumpHeld = function()
 end
 Movement.onEvent = function(kind, strength)
 	GunFeel.onMove(kind, strength)
+	if kind == "dash" or kind == "slide" or kind == "walljump" then
+		Remotes.waitFor("Moved"):FireServer(kind)
+	end
 	if kind == "slide" or kind == "walljump" then
 		Sfx.play("whoosh", 0.3, 0.8)
 	elseif kind == "dash" then
@@ -2193,7 +2196,7 @@ offerRemote.OnClientEvent:Connect(function(picks)
 		local item = picks[i]
 		if item then
 			cardIds[i] = item.id
-			local tag, acc = UiStyle.adaptBadge(item.id)
+			local tag, acc = UiStyle.strengthBadge(item.strength)
 			cardAccents[i] = acc
 			btn.Visible = true
 			cardBadges[i].Text = tag
@@ -2453,6 +2456,10 @@ RunService.RenderStepped:Connect(function(dt)
 	local bonus = Progression.bonus(classId, (player:GetAttribute("Level") or 1) :: number)
 	Movement.speedMult = bonus.move * (if rallyActive then CombatMath.RALLY_SPEED_MULT else 1)
 	local sliding = Movement.sliding
+	if not sliding and slideAlpha > 0.99 then
+		slideAlpha = 0.98 -- once per slide: it counts from its end as well
+		Remotes.waitFor("Moved"):FireServer("slide")
+	end
 	local moving = Movement.grounded and Movement.velocity.Magnitude > 4
 
 	adsAlpha += ((if aiming then 1 else 0) - adsAlpha) * math.min(1, dt * 16)
