@@ -101,6 +101,16 @@ Tuning.Arena = {
 	LayoutTime = 7, -- seconds the floor takes to change shape between waves
 }
 
+-- Things to climb and jump off in every organ. A plain jump is about 10 studs high.
+Tuning.Climb = {
+	WallPairs = 6, -- pairs of parallel walls to wall-jump up between
+	WallGap = 17, -- studs between the two
+	WallLow = 28, -- height of the lower wall
+	WallHigh = 42,
+	ShelfStep = 8, -- each shelf around a pillar is this much higher than the last
+	Shelves = 6, -- per pillar
+}
+
 -- 1 is the intended look for each of these and 0 turns that layer off.
 Tuning.Visuals = {
 	Grade = 1, -- organ colour grade: saturation, contrast and tint

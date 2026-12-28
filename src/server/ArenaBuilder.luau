@@ -498,6 +498,58 @@ local function buildSpawnTunnel(
 	end
 end
 
+local function buildWallPair(
+	arena: Folder,
+	number: number,
+	middle: CFrame, -- on the floor between the two, which run along its Z
+	color: Color3,
+	variant: string,
+	foldColor: Color3,
+	foldVariant: string,
+	obstacles: { CoverObstacle }
+)
+	local C = Tuning.Climb
+	local thick, length, root = 9, 38, 34 -- `root` reaches below the moving floor
+	for side, height in { C.WallLow, C.WallHigh } do
+		local x = (if side == 1 then -1 else 1) * (C.WallGap + thick) / 2
+		local tall = height + root
+		local cf = middle * CFrame.new(x, (height - root) / 2, 0)
+		local wall = Instance.new("Part")
+		wall.Name = `ClimbWall_{number}_{side}`
+		wall.Size = Vector3.new(thick, tall, length)
+		wall.CFrame = cf
+		wall.Anchored = true
+		wall.Color = color
+		applyBioMaterial(wall, variant, Enum.Material.Leather)
+		wall.Parent = arena
+		for _, z in { -length / 2, length / 2 } do
+			local tip = cf * CFrame.new(0, -0.05, z)
+			makeCylinder(arena, "ClimbTip", tall, thick, tip, color, variant, nil, true)
+		end
+		-- Folds that only soften the flat sides. The surface you jump off stays flat.
+		for f = -1, 1 do
+			local fold = makeBlob(
+				arena,
+				"ClimbFold",
+				Vector3.new(thick + 2.4, tall * (0.8 - 0.1 * math.abs(f)), 15),
+				cf * CFrame.new(0, -2 - 3 * f, f * 12.5) * CFrame.Angles(0.12 * f, 0, 0),
+				foldColor,
+				foldVariant,
+				nil,
+				false
+			)
+			fold.CanQuery = false
+		end
+	end
+	for _, z in { -15, 0, 15 } do
+		table.insert(obstacles, {
+			pos = (middle * CFrame.new(0, 0, z)).Position,
+			radius = C.WallGap / 2 + thick + 2,
+			topY = middle.Y + C.WallHigh,
+		})
+	end
+end
+
 local function buildOrganicChamber(
 	arena: Folder,
 	stageId: string,
@@ -864,8 +916,40 @@ local function buildOrganicChamber(
 			)
 			table.insert(
 				obstacles,
-				{ pos = Vector3.new(px, fy, pz), radius = d * 0.65 + 4.0, topY = wallHeight }
+				{ pos = Vector3.new(px, fy, pz), radius = d * 0.5 + 16, topY = wallHeight }
 			)
+			-- Shelves winding up the pillar like bracket fungus, one plain jump apart.
+			for step = 1, Tuning.Climb.Shelves do
+				local a = i + step * 1.75
+				local out = d * 0.5 + 5
+				local shelf = makeCylinder(
+					arena,
+					`PillarShelf_{i}_{step}`,
+					4,
+					23 + (step % 2) * 3,
+					CFrame.new(
+						px + math.cos(a) * out,
+						fy - 2 + step * Tuning.Climb.ShelfStep,
+						pz + math.sin(a) * out
+					),
+					if step % 2 == 0 then wallColorA else ribColor,
+					if step % 2 == 0 then wallMat else ribMat,
+					Enum.Material.Leather,
+					true
+				)
+				shelf.CastShadow = false
+				local belly = makeBlob(
+					arena,
+					"ShelfBelly",
+					Vector3.new(shelf.Size.Y * 1.08, 9, shelf.Size.Z * 1.08),
+					CFrame.new(shelf.Position - Vector3.yAxis * 2.9),
+					shelf.Color,
+					shelf.MaterialVariant,
+					Enum.Material.Leather,
+					false
+				)
+				belly.CanQuery = false
+			end
 		else
 			local cover = makeBlob(
 				floorFlesh,
@@ -883,6 +967,39 @@ local function buildOrganicChamber(
 				radius = rad + 2.5,
 				topY = fy + rad * 0.62,
 			})
+		end
+	end
+
+	-- Pairs of parallel walls, one lower than the other, to wall-jump up between. They stand clear of the cover,
+	-- the holes enemies come out of, and the space around the organ.
+	local placed = 0
+	for _ = 1, 400 do
+		if placed >= Tuning.Climb.WallPairs then
+			break
+		end
+		local theta = rng:NextNumber(0, math.pi * 2)
+		local r = rng:NextNumber(80, stagePerimeterRadius(stageId, theta) - 62)
+		local spot = Vector3.new(math.cos(theta) * r, 0, math.sin(theta) * r)
+		local clear = true
+		for _, obs in obstacles do
+			clear = clear and (obs.pos * Vector3.new(1, 0, 1) - spot).Magnitude > obs.radius + 33
+		end
+		for _, sp in spawnPoints do
+			clear = clear and (sp.pos * Vector3.new(1, 0, 1) - spot).Magnitude > 48
+		end
+		if clear then
+			placed += 1
+			buildWallPair(
+				arena,
+				placed,
+				CFrame.new(spot + Vector3.yAxis * ArenaBuilder.getFloorY(stageId, spot.X, spot.Z))
+					* CFrame.Angles(0, rng:NextNumber(0, math.pi), 0),
+				wallColorA,
+				wallMat,
+				ribColor,
+				ribMat,
+				obstacles
+			)
 		end
 	end
 
