@@ -155,4 +155,30 @@ assert(math.abs(rBob) <= 0.15)
 -- Jump & wall-jump constants sanity check.
 assert(CombatMath.JUMP_POWER > 50 and CombatMath.WALL_JUMP_UP > 50 and CombatMath.SLIDE_SPEED >= 40)
 
+-- B-Cell sniper class, Clonal Strike kill scaling (+5% per 10 kills), chain & evasive reload.
+local antibody = Classes.getMode("BCell", "Antibody")
+assert(Classes.isUnlocked("BCell") and antibody ~= nil)
+assert(Classes.BCELL.ability and Classes.BCELL.ability.id == "clonal_strike")
+assert(antibody.damage > phagocyte.damage and antibody.adsFov < phagocyte.adsFov)
+assert(
+	antibody.fireCooldown > phagocyte.fireCooldown and antibody.reloadTime > phagocyte.reloadTime
+)
+assert(math.abs(CombatMath.getBCellAbilityFrac(0) - 0.10) < 0.001)
+assert(math.abs(CombatMath.getBCellAbilityFrac(9) - 0.10) < 0.001)
+assert(math.abs(CombatMath.getBCellAbilityFrac(10) - 0.15) < 0.001)
+assert(math.abs(CombatMath.getBCellAbilityFrac(30) - 0.25) < 0.001)
+assert(CombatMath.getBCellAbilityFrac(500) == 1.0)
+local bCnt, bRad, bFrac = CombatMath.getBCellChainParams({}, 0)
+assert(
+	bCnt == 1
+		and bRad == CombatMath.BCELL_CHAIN_RADIUS
+		and bFrac == CombatMath.BCELL_CHAIN_DAMAGE_FRAC
+)
+local bCnt2, bRad2 =
+	CombatMath.getBCellChainParams({ chain_resonance = true, pure_line = true }, 10)
+assert(bCnt2 == 2 and bRad2 > bRad)
+local slowRel = CombatMath.getReloadDuration(2.2, { evasive_reload = true }, 1.0, false, 1.0)
+local evRel = CombatMath.getReloadDuration(2.2, { evasive_reload = true }, 1.0, false, 6.0)
+assert(evRel < slowRel)
+
 print("test_combat_math ok")

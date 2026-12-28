@@ -159,21 +159,51 @@ Classes.NEUTROPHIL = {
 	},
 } :: ClassDef
 
+-- B-Cell: scaling precision antibody sniper. Slow ROF/reload, high damage & zoom,
+-- 1 on-kill chain bullet, and [F] Clonal Strike hitting all enemies of a targeted species.
+Classes.BCELL = {
+	id = "BCell",
+	displayName = "B-CELL",
+	summary = "Precision sniper. High zoom, 1 chain shot on-kill. [F] Clonal Strike (species-wide).",
+	unlocked = true,
+	apoptosisDrain = 0,
+	killHeal = 0,
+	aggroBonus = 0,
+	ability = {
+		id = "clonal_strike",
+		name = "CLONAL STRIKE",
+		cooldown = 16.0,
+		duration = 0,
+		hpCost = 0,
+		description = "Target a species to hit all of them on the map (10% HP + 5% per 10 kills).",
+	},
+	modeOrder = { "Antibody" },
+	modes = {
+		Antibody = {
+			id = "Antibody",
+			label = "ANTIBODY SNIPER",
+			role = "Precision",
+			color = { 0.36, 0.72, 1.0 },
+			fireCooldown = 0.95,
+			magSize = 6,
+			reloadTime = 2.2,
+			range = 360,
+			damage = 72,
+			heal = 0,
+			slowDuration = 0,
+			slowFactor = 1,
+			splashRadius = 0,
+			recoilPitch = 0.036,
+			recoilKick = 0.28,
+			adsFov = 30,
+		},
+	},
+} :: ClassDef
+
 Classes.ROSTER = {
 	Classes.MACROPHAGE,
 	Classes.NEUTROPHIL,
-	{
-		id = "BCell",
-		displayName = "B-CELL",
-		summary = "Coming soon — precision antibody marksman.",
-		unlocked = false,
-		apoptosisDrain = 0,
-		killHeal = 0,
-		aggroBonus = 0,
-		ability = nil,
-		modeOrder = {},
-		modes = {},
-	},
+	Classes.BCELL,
 } :: { ClassDef }
 
 local BY_ID: { [string]: ClassDef } = {}

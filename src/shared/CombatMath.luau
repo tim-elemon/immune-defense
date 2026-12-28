@@ -90,6 +90,56 @@ CombatMath.BLOODLUST_DURATION = 2.5
 CombatMath.CATALYTIC_MAX_FIRE_BONUS = 0.75
 CombatMath.CATALYTIC_MAX_RELOAD_BONUS = 0.85
 
+-- B-Cell scaling & precision constants.
+CombatMath.BCELL_ABILITY_BASE_FRAC = 0.10
+CombatMath.BCELL_ABILITY_STEP_FRAC = 0.05
+CombatMath.BCELL_KILLS_PER_STEP = 10
+CombatMath.BCELL_CHAIN_COUNT = 1
+CombatMath.BCELL_CHAIN_RADIUS = 38
+CombatMath.BCELL_CHAIN_DAMAGE_FRAC = 0.75
+CombatMath.BCELL_AFFINITY_PER_STACK = 0.18
+CombatMath.BCELL_AFFINITY_MAX_STACKS = 3
+CombatMath.BCELL_UNTOUCHED_FOCUS_TIME = 6.0
+CombatMath.BCELL_UNTOUCHED_FOCUS_MULT = 1.40
+CombatMath.BCELL_EVASIVE_RELOAD_TIME = 5.0
+CombatMath.BCELL_EVASIVE_RELOAD_DIV = 1.40
+CombatMath.BCELL_PURE_LINE_TIME = 8.0
+CombatMath.BCELL_PURE_LINE_RADIUS_BONUS = 24
+CombatMath.BCELL_RESONANCE_COUNT = 2
+CombatMath.BCELL_RESONANCE_DAMAGE_FRAC = 0.95
+CombatMath.BCELL_CLONAL_SLOW_DURATION = 3.0
+CombatMath.BCELL_CLONAL_SLOW_FACTOR = 0.50
+CombatMath.BCELL_CROSSLINK_BONUS = 42
+CombatMath.BCELL_GERMINAL_CD_TRIM = 2.5
+CombatMath.BCELL_MEMORY_REFUND = 1
+
+function CombatMath.getBCellAbilityFrac(kills: number): number
+	local steps = math.floor(math.max(0, kills) / CombatMath.BCELL_KILLS_PER_STEP)
+	return math.min(
+		1.0,
+		CombatMath.BCELL_ABILITY_BASE_FRAC + steps * CombatMath.BCELL_ABILITY_STEP_FRAC
+	)
+end
+
+function CombatMath.getBCellChainParams(
+	owned: { [string]: boolean },
+	undamagedSec: number
+): (number, number, number)
+	local count = if owned.chain_resonance
+		then CombatMath.BCELL_RESONANCE_COUNT
+		else CombatMath.BCELL_CHAIN_COUNT
+	local dmgFrac = if owned.chain_resonance
+		then CombatMath.BCELL_RESONANCE_DAMAGE_FRAC
+		else CombatMath.BCELL_CHAIN_DAMAGE_FRAC
+	local radius = CombatMath.BCELL_CHAIN_RADIUS
+		+ (
+			if owned.pure_line and undamagedSec >= CombatMath.BCELL_PURE_LINE_TIME
+				then CombatMath.BCELL_PURE_LINE_RADIUS_BONUS
+				else 0
+		)
+	return count, radius, dmgFrac
+end
+
 function CombatMath.resolveHit(
 	mode: Classes.AmmoMode,
 	owned: { [string]: boolean },
@@ -197,7 +247,8 @@ function CombatMath.getReloadDuration(
 	baseReload: number,
 	owned: { [string]: boolean },
 	hpRatio: number,
-	rallyActive: boolean?
+	rallyActive: boolean?,
+	undamagedSec: number?
 ): (number, boolean)
 	local dur = baseReload
 	local catalytic = false
@@ -207,6 +258,13 @@ function CombatMath.getReloadDuration(
 			dur /= (1 + missing * CombatMath.CATALYTIC_MAX_RELOAD_BONUS)
 			catalytic = true
 		end
+	end
+	if
+		owned.evasive_reload
+		and undamagedSec
+		and undamagedSec >= CombatMath.BCELL_EVASIVE_RELOAD_TIME
+	then
+		dur /= CombatMath.BCELL_EVASIVE_RELOAD_DIV
 	end
 	if rallyActive then
 		dur /= CombatMath.RALLY_RELOAD_MULT

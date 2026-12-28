@@ -134,6 +134,62 @@ Adaptations.POOL = {
 		name = "Adrenal Siphon",
 		description = "Weakpoint hits restore +2 HP directly without waiting for a kill.",
 	},
+
+	-- B-Cell (9 — focused on rewarding precision & avoiding damage)
+	{
+		id = "affinity_maturation",
+		classId = "BCell",
+		name = "Affinity Maturation",
+		description = "Consecutive weakpoint hits amplify weakpoint damage (up to 3 stacks).",
+	},
+	{
+		id = "memory_recall",
+		classId = "BCell",
+		name = "Memory Recall",
+		description = "Weakpoint kills refund 1 round straight back into your magazine.",
+	},
+	{
+		id = "untouched_focus",
+		classId = "BCell",
+		name = "Untouched Focus",
+		description = "Avoid damage for 6s to empower your next shot with +40% bonus damage.",
+	},
+	{
+		id = "evasive_reload",
+		classId = "BCell",
+		name = "Evasive Reload",
+		description = "Avoid damage for 5s and your reload completes 40% faster.",
+	},
+	{
+		id = "chain_resonance",
+		classId = "BCell",
+		name = "Chain Resonance",
+		description = "On-kill chain bullet jumps to 2 foes and deals stronger damage.",
+	},
+	{
+		id = "clonal_echo",
+		classId = "BCell",
+		name = "Clonal Echo",
+		description = "Clonal Strike also slows every struck pathogen of that species.",
+	},
+	{
+		id = "germinal_poise",
+		classId = "BCell",
+		name = "Germinal Poise",
+		description = "While at full HP, weakpoint kills trim 2.5s off Clonal Strike cooldown.",
+	},
+	{
+		id = "crosslink_shot",
+		classId = "BCell",
+		name = "Crosslink Shot",
+		description = "Clonal Strike marks targets so your next sniper hit deals bonus damage.",
+	},
+	{
+		id = "pure_line",
+		classId = "BCell",
+		name = "Pure Line",
+		description = "Stay undamaged for 8s to extend on-kill chain bullet jump range.",
+	},
 } :: { Adaptation }
 
 local BY_ID: { [string]: Adaptation } = {}

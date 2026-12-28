@@ -51,6 +51,7 @@ type EnemyEntity = {
 	taggedUntil: number,
 	burnStacks: number,
 	burnUntil: number,
+	crosslinkUntil: number,
 	trapStunnedBy: Player?,
 	trapShockDamage: boolean,
 	stickyTrailUntil: number,
@@ -119,6 +120,9 @@ type PlayerData = {
 	shotCounter: number,
 	killTimes: { number },
 	bloodlustUntil: number,
+	kills: number,
+	lastDamagedAt: number,
+	wpStreak: number,
 	offered: { [string]: boolean },
 	offeredList: { string },
 	isDead: boolean,
@@ -303,6 +307,11 @@ local function syncPlayerAmmo(player: Player, data: PlayerData)
 	player:SetAttribute("Reloading", now < data.reloadingUntil)
 	player:SetAttribute("AbilityReadyAt", data.abilityReadyAt)
 	player:SetAttribute("RallyUntil", data.rallyUntil)
+	player:SetAttribute("BCellKills", data.kills)
+	player:SetAttribute(
+		"BCellAbilityPct",
+		math.floor(CombatMath.getBCellAbilityFrac(data.kills) * 100 + 0.5)
+	)
 end
 
 local function getConnectedPlayers(): { Player }
@@ -909,6 +918,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		taggedUntil = 0,
 		burnStacks = 0,
 		burnUntil = 0,
+		crosslinkUntil = 0,
 		trapStunnedBy = nil,
 		trapShockDamage = false,
 		stickyTrailUntil = 0,
@@ -960,6 +970,7 @@ local function applyKillRewards(owner: Player, mode: Classes.AmmoMode, now: numb
 	if not data then
 		return
 	end
+	data.kills += 1
 	local cDef = Classes.getClass(data.classId)
 	if cDef and cDef.killHeal > 0 and owner.Character then
 		local hum = owner.Character:FindFirstChildOfClass("Humanoid")
@@ -970,13 +981,12 @@ local function applyKillRewards(owner: Player, mode: Classes.AmmoMode, now: numb
 	-- Chemotactic Stride: kills while Rallying Ligands is active extend the buff by +1.0s.
 	if data.owned.engulfment_dash and now < data.rallyUntil then
 		data.rallyUntil += CombatMath.RALLY_KILL_EXTEND
-		syncPlayerAmmo(owner, data)
 	end
 	if data.owned.rapid_phagocytosis then
 		data.magAmmo[data.ammoMode] =
 			math.min(mode.magSize, (data.magAmmo[data.ammoMode] or 0) + CombatMath.AMMO_REFUND)
-		syncPlayerAmmo(owner, data)
 	end
+	syncPlayerAmmo(owner, data)
 	if data.owned.bloodlust_momentum then
 		table.insert(data.killTimes, now)
 		for i = #data.killTimes, 1, -1 do
@@ -1084,7 +1094,54 @@ local function applyEnemyDamage(
 						math.min(hum.MaxHealth, hum.Health + CombatMath.WEAKPOINT_KILL_HEAL)
 				end
 			end
+			-- B-Cell Memory Recall: weakpoint kills refund 1 sniper round directly.
+			if hit.weakpoint and data.owned.memory_recall then
+				data.magAmmo[data.ammoMode] = math.min(
+					mode.magSize,
+					(data.magAmmo[data.ammoMode] or 0) + CombatMath.BCELL_MEMORY_REFUND
+				)
+				syncPlayerAmmo(owner, data)
+			end
+			-- B-Cell Germinal Poise: while at full HP, weakpoint kills trim Clonal Strike cooldown.
+			if hit.weakpoint and data.owned.germinal_poise and owner.Character then
+				local hum = owner.Character:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health >= hum.MaxHealth - 0.5 then
+					data.abilityReadyAt =
+						math.max(now, data.abilityReadyAt - CombatMath.BCELL_GERMINAL_CD_TRIM)
+					syncPlayerAmmo(owner, data)
+				end
+			end
 			if not isChain then
+				if data.classId == "BCell" then
+					local undmg = now - data.lastDamagedAt
+					local maxChain, cRadius, dmgFrac =
+						CombatMath.getBCellChainParams(data.owned, undmg)
+					local spawned = 0
+					for ci = #enemies, 1, -1 do
+						local other = enemies[ci]
+						if (other.primary.Position - pos).Magnitude <= cRadius then
+							spawnTracer(
+								pos,
+								other.primary.Position,
+								Color3.fromRGB(92, 184, 255),
+								0.14,
+								0.24
+							)
+							spawnBlastFx(other.primary.Position, 3.2, Color3.fromRGB(92, 184, 255))
+							local cHit = CombatMath.resolveHit(mode, data.owned, {
+								kind = "enemy",
+								slowed = other.slowUntil > now,
+								weakpoint = data.owned.chain_resonance and hit.weakpoint,
+							})
+							cHit.damage = math.floor(cHit.damage * dmgFrac)
+							applyEnemyDamage(ci, cHit, owner, mode, true, now)
+							spawned += 1
+							if spawned >= maxChain then
+								break
+							end
+						end
+					end
+				end
 				if hit.weakpoint and data.owned.oxidative_burst then
 					applyAreaBlast(
 						pos,
@@ -1158,8 +1215,13 @@ local function beginReload(player: Player, data: PlayerData)
 	if hum and hum.MaxHealth > 0 then
 		hpRatio = hum.Health / hum.MaxHealth
 	end
-	local dur =
-		CombatMath.getReloadDuration(mode.reloadTime, data.owned, hpRatio, now < data.rallyUntil)
+	local dur = CombatMath.getReloadDuration(
+		mode.reloadTime,
+		data.owned,
+		hpRatio,
+		now < data.rallyUntil,
+		now - data.lastDamagedAt
+	)
 	data.reloadingUntil = now + dur
 	player:SetAttribute("ReloadDuration", dur)
 	syncPlayerAmmo(player, data)
@@ -1258,6 +1320,9 @@ local function onPlayerReady(player: Player)
 		shotCounter = 0,
 		killTimes = {},
 		bloodlustUntil = 0,
+		kills = 0,
+		lastDamagedAt = 0,
+		wpStreak = 0,
 		offered = {},
 		offeredList = {},
 		isDead = false,
@@ -1443,6 +1508,69 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, _origin, dir)
 			traveled = 0,
 			maxRange = CombatMath.TRAP_MAX_RANGE,
 		})
+	elseif cDef.ability.id == "clonal_strike" then
+		-- Targets the species under your crosshair (or nearest to aim ray) and hits every enemy of that species!
+		if now < data.abilityReadyAt or #enemies == 0 then
+			return
+		end
+		local aimDir = if typeof(dir) == "Vector3" and dir.Magnitude > 0.01
+			then dir.Unit
+			else root.CFrame.LookVector.Unit
+		local eye = root.Position + Vector3.new(0, 1.8, 0)
+		local bestIdx: number? = nil
+		local bestScore = -2
+		for i, enemy in enemies do
+			local toE = enemy.primary.Position - eye
+			if toE.Magnitude > 0.1 then
+				local score = toE.Unit:Dot(aimDir)
+				if score > bestScore then
+					bestScore = score
+					bestIdx = i
+				end
+			end
+		end
+		if not bestIdx or bestScore < 0.72 then
+			return
+		end
+		local targetSpecies = enemies[bestIdx].enemyId
+		local frac = CombatMath.getBCellAbilityFrac(data.kills)
+		data.abilityReadyAt = now + cDef.ability.cooldown
+		local hitCount = 0
+		for i = #enemies, 1, -1 do
+			local enemy = enemies[i]
+			if enemy.enemyId == targetSpecies then
+				local ePos = enemy.primary.Position
+				spawnTracer(
+					ePos + Vector3.new(0, 52, 0),
+					ePos,
+					Color3.fromRGB(92, 184, 255),
+					0.36,
+					0.32
+				)
+				spawnBlastFx(ePos, 7.5, Color3.fromRGB(92, 184, 255))
+				local dmg = math.max(1, math.floor(enemy.maxHp * frac + 0.5))
+				if data.owned.clonal_echo then
+					enemy.slowUntil =
+						math.max(enemy.slowUntil, now + CombatMath.BCELL_CLONAL_SLOW_DURATION)
+					enemy.slowFactor =
+						math.min(enemy.slowFactor, CombatMath.BCELL_CLONAL_SLOW_FACTOR)
+				end
+				if data.owned.crosslink_shot then
+					enemy.crosslinkUntil = now + 8.0
+				end
+				enemy.hp = math.max(0, enemy.hp - dmg)
+				updateHealthBar(enemy, now)
+				hitCount += 1
+				if enemy.hp <= 0 then
+					destroyEnemyAt(i)
+					applyKillRewards(player, mode, now)
+				end
+			end
+		end
+		if hitCount > 0 then
+			remotes.ShotFeedback:FireClient(player, "weakpoint")
+		end
+		syncPlayerAmmo(player, data)
 	end
 end)
 
@@ -1718,6 +1846,32 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 				weakpoint = isWeak,
 				shotNumber = data.shotCounter,
 			})
+			-- B-Cell precision & avoid-damage modifiers.
+			if data.classId == "BCell" then
+				if isWeak then
+					if data.owned.affinity_maturation and data.wpStreak > 0 then
+						hit.damage = math.floor(
+							hit.damage * (1 + data.wpStreak * CombatMath.BCELL_AFFINITY_PER_STACK)
+								+ 0.5
+						)
+					end
+					data.wpStreak =
+						math.min(CombatMath.BCELL_AFFINITY_MAX_STACKS, data.wpStreak + 1)
+				else
+					data.wpStreak = 0
+				end
+				if
+					data.owned.untouched_focus
+					and (now - data.lastDamagedAt) >= CombatMath.BCELL_UNTOUCHED_FOCUS_TIME
+				then
+					hit.damage =
+						math.floor(hit.damage * CombatMath.BCELL_UNTOUCHED_FOCUS_MULT + 0.5)
+				end
+				if enemy.crosslinkUntil > now then
+					hit.damage += CombatMath.BCELL_CROSSLINK_BONUS
+					enemy.crosslinkUntil = 0
+				end
+			end
 			local killed = false
 			if hit.pierce then
 				for pi = #enemies, 1, -1 do
@@ -1954,6 +2108,10 @@ RunService.Heartbeat:Connect(function(dt)
 				local rt = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
 				local h = ch and ch:FindFirstChildOfClass("Humanoid")
 				if rt and h and h.Health > 0 and (nextPos - rt.Position).Magnitude <= 3.6 then
+					local pd = playerData[p]
+					if pd then
+						pd.lastDamagedAt = now
+					end
 					h:TakeDamage(ep.damage)
 					spawnBlastFx(nextPos, 3.0, ep.part.Color)
 					hit = true
@@ -2306,6 +2464,10 @@ RunService.Heartbeat:Connect(function(dt)
 					enemy.lastAttackTime = now
 					enemy.model:SetAttribute("AttackKind", "melee")
 					enemy.model:SetAttribute("AttackPulseAt", serverNow)
+					local pd = playerData[nearestPlayer]
+					if pd then
+						pd.lastDamagedAt = now
+					end
 					hum:TakeDamage(enemy.playerDamage)
 				end
 			end

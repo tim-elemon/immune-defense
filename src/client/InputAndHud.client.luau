@@ -154,6 +154,7 @@ end
 
 loadViewModel("Macrophage", "MacrophageGunModel")
 loadViewModel("Neutrophil", "NeutrophilSmgModel")
+loadViewModel("BCell", "BCellSniperModel")
 
 local fallbackVm = Instance.new("Model")
 fallbackVm.Name = "ImmuneViewModelFallback"
@@ -509,7 +510,7 @@ local AMMO_TOP_FRACS =
 local ammoCard = Instance.new("Frame")
 ammoCard.Name = "AmmoBeltHud"
 ammoCard.Size = UDim2.fromOffset(AMMO_W, AMMO_H)
-ammoCard.Position = UDim2.new(1, -138, 1, -264)
+ammoCard.Position = UDim2.new(1, -100, 1, -248)
 ammoCard.BackgroundTransparency = 1
 ammoCard.Visible = false
 ammoCard.Parent = screenGui
@@ -560,6 +561,32 @@ crosshairDot.Position = UDim2.fromScale(0.5, 0.5)
 crosshairDot.BackgroundColor3 = C.Text
 crosshairDot.BorderSizePixel = 0
 crosshairDot.Parent = screenGui
+
+-- Minimalist B-Cell optical sniper reticle overlay shown while zoomed in ADS.
+local sniperScope = Instance.new("Frame")
+sniperScope.Name = "BCellScope"
+sniperScope.Size = UDim2.fromOffset(300, 300)
+sniperScope.AnchorPoint = Vector2.new(0.5, 0.5)
+sniperScope.Position = UDim2.fromScale(0.5, 0.5)
+sniperScope.BackgroundTransparency = 1
+sniperScope.Visible = false
+sniperScope.Parent = screenGui
+UiStyle.corner(sniperScope, 150)
+UiStyle.stroke(sniperScope, C.Accent, 2.5, 0.18)
+local scopeH = Instance.new("Frame")
+scopeH.Size = UDim2.new(1, 0, 0, 1)
+scopeH.Position = UDim2.fromScale(0, 0.5)
+scopeH.BackgroundColor3 = C.Accent
+scopeH.BackgroundTransparency = 0.35
+scopeH.BorderSizePixel = 0
+scopeH.Parent = sniperScope
+local scopeV = Instance.new("Frame")
+scopeV.Size = UDim2.new(0, 1, 1, 0)
+scopeV.Position = UDim2.fromScale(0.5, 0)
+scopeV.BackgroundColor3 = C.Accent
+scopeV.BackgroundTransparency = 0.35
+scopeV.BorderSizePixel = 0
+scopeV.Parent = sniperScope
 UiStyle.corner(crosshairDot, 2)
 UiStyle.stroke(crosshairDot, C.Ink, 1, 0.35)
 
@@ -791,12 +818,12 @@ labKeyHint.Parent = labFrame
 UiStyle.corner(labKeyHint, 8)
 
 local labClassBtnM = Instance.new("TextButton")
-labClassBtnM.Size = UDim2.fromOffset(168, 34)
+labClassBtnM.Size = UDim2.fromOffset(118, 34)
 labClassBtnM.Position = UDim2.fromOffset(20, 52)
 labClassBtnM.BackgroundColor3 = Color3.fromRGB(48, 128, 158)
 labClassBtnM.TextColor3 = C.Text
 labClassBtnM.Font = UiStyle.FONT_TITLE
-labClassBtnM.TextSize = 13
+labClassBtnM.TextSize = 12
 labClassBtnM.Text = "MACROPHAGE"
 labClassBtnM.Modal = true
 labClassBtnM.ZIndex = 5
@@ -807,18 +834,33 @@ labClassBtnM.Activated:Connect(function()
 end)
 
 local labClassBtnN = Instance.new("TextButton")
-labClassBtnN.Size = UDim2.fromOffset(168, 34)
-labClassBtnN.Position = UDim2.fromOffset(198, 52)
+labClassBtnN.Size = UDim2.fromOffset(118, 34)
+labClassBtnN.Position = UDim2.fromOffset(144, 52)
 labClassBtnN.BackgroundColor3 = Color3.fromRGB(168, 106, 36)
 labClassBtnN.TextColor3 = C.Text
 labClassBtnN.Font = UiStyle.FONT_TITLE
-labClassBtnN.TextSize = 13
+labClassBtnN.TextSize = 12
 labClassBtnN.Text = "NEUTROPHIL"
 labClassBtnN.ZIndex = 5
 labClassBtnN.Parent = labFrame
 UiStyle.corner(labClassBtnN, 10)
 labClassBtnN.Activated:Connect(function()
 	labClassRemote:FireServer("Neutrophil")
+end)
+
+local labClassBtnB = Instance.new("TextButton")
+labClassBtnB.Size = UDim2.fromOffset(98, 34)
+labClassBtnB.Position = UDim2.fromOffset(268, 52)
+labClassBtnB.BackgroundColor3 = Color3.fromRGB(58, 108, 188)
+labClassBtnB.TextColor3 = C.Text
+labClassBtnB.Font = UiStyle.FONT_TITLE
+labClassBtnB.TextSize = 12
+labClassBtnB.Text = "B-CELL"
+labClassBtnB.ZIndex = 5
+labClassBtnB.Parent = labFrame
+UiStyle.corner(labClassBtnB, 10)
+labClassBtnB.Activated:Connect(function()
+	labClassRemote:FireServer("BCell")
 end)
 
 local labCountBadge = Instance.new("TextLabel")
@@ -1178,6 +1220,7 @@ UiStyle.corner(cmClose, 12)
 local classModelNames = {
 	Macrophage = "MacrophageGunModel",
 	Neutrophil = "NeutrophilSmgModel",
+	BCell = "BCellSniperModel",
 }
 for idx, cDef in Classes.ROSTER do
 	local card = UiStyle.glassPanel(
@@ -2185,8 +2228,14 @@ RunService.RenderStepped:Connect(function(dt)
 				else UiStyle.ABILITY_DOWN_IMAGE
 			local pulse = if isReady then 1 + math.sin(now * 4.5) * 0.05 else 1
 			abilityImg.Size = UDim2.fromScale(pulse, pulse)
-			abilityCdText.Text = if isReady then "" else string.format("%.0f", math.ceil(rem))
-			abilityCdText.TextColor3 = C.Text
+			if isReady and classId == "BCell" then
+				local pct = (player:GetAttribute("BCellAbilityPct") or 10) :: number
+				abilityCdText.Text = `{pct}%`
+				abilityCdText.TextColor3 = C.Accent
+			else
+				abilityCdText.Text = if isReady then "" else string.format("%.0f", math.ceil(rem))
+				abilityCdText.TextColor3 = C.Text
+			end
 		end
 	end
 
@@ -2333,6 +2382,22 @@ RunService.RenderStepped:Connect(function(dt)
 		- crouchAlpha * 3
 		+ (if rallyActive then 4 else 0)
 	camera.FieldOfView = if mode then (baseFov + (mode.adsFov - baseFov) * adsAlpha) else baseFov
+	local scopedIn = inCombat and not modalOpen and classId == "BCell" and adsAlpha > 0.65
+	sniperScope.Visible = scopedIn
+	if vmModels.BCell then
+		for _, d in vmModels.BCell:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Transparency = if scopedIn
+						or classId ~= "BCell"
+						or not inCombat
+						or modalOpen
+					then 1
+					else (if string.find(string.lower(d.Name), "lens", 1, true)
+						then 0.25
+						else 0)
+			end
+		end
+	end
 
 	recoilOffset = math.max(0, recoilOffset - dt * 1.6)
 	if now >= hitmarkerUntil then

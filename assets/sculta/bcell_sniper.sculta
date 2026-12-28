@@ -1,0 +1,52 @@
+# Organic sculpted B-Cell Antibody Precision Sniper (Z-up, +Y forward, untextured).
+# Evokes an immunoglobulin Y-shaped heavy/light-chain bio-railgun with dorsal optical scope.
+
+def clamp_ring(y, r) = torus(r, 0.018, segs=22, rings=10) | rot(90, 0, 0) | move(0, y, 0.34)
+
+# Sleek elongated organic spine receiver + tapered cheek-rest stock.
+_receiver = revolve([
+  (0.055, -0.58), (0.12, -0.50), (0.14, -0.26), (0.125, 0.04),
+  (0.095, 0.26), (0.075, 0.44), (0.068, 0.78), (0.062, 1.06), (0.088, 1.12), (0.048, 1.08)
+], segs=26) | rot(-90, 0, 0) | move(0, 0, 0.34)
+
+# Tapered bone-ivory shoulder stock lobe & curved butt pad.
+_stock = sphere(0.115, segs=18, rings=12) | scale(0.75, 2.2, 1.05) | move(0, -0.44, 0.30)
+_butt = sphere(0.105, segs=16, rings=10) | scale(0.85, 0.65, 1.45) | move(0, -0.68, 0.28)
+_cheek = sphere(0.08, segs=14, rings=10) | scale(0.80, 1.8, 0.55) | move(0, -0.40, 0.41)
+
+# Twin Y-shaped immunoglobulin tuning prongs flanking the long barrel.
+_prongL = tube([(-0.07, 0.26, 0.34), (-0.15, 0.56, 0.35), (-0.12, 0.96, 0.34)], r=0.026, segs=12)
+_prongR = tube([(0.07, 0.26, 0.34), (0.15, 0.56, 0.35), (0.12, 0.96, 0.34)], r=0.026, segs=12)
+_rib1 = clamp_ring(-0.08, 0.125)
+_rib2 = clamp_ring(0.18, 0.105)
+_rib3 = clamp_ring(0.54, 0.082)
+_rib4 = clamp_ring(0.86, 0.076)
+
+# Scope mount bridge & raised optical lens tube.
+_mountRear = cyl(0.026, 0.14, segs=12, z0=0.40) | move(0, -0.06, 0)
+_mountFront = cyl(0.026, 0.14, segs=12, z0=0.40) | move(0, 0.22, 0)
+_scopeBody = revolve([
+  (0.042, -0.18), (0.062, -0.14), (0.048, -0.04), (0.048, 0.18),
+  (0.068, 0.28), (0.072, 0.36), (0.056, 0.36), (0.046, 0.30)
+], segs=24) | rot(-90, 0, 0) | move(0, 0.08, 0.54)
+
+receiver = _receiver
+  | add(_stock) | add(_butt) | add(_cheek)
+  | add(_prongL) | add(_prongR)
+  | add(_rib1) | add(_rib2) | add(_rib3) | add(_rib4)
+  | add(_mountRear) | add(_mountFront) | add(_scopeBody)
+  | mat("bcell_ivory", color=(0.88, 0.91, 0.96), metallic=0.08, roughness=0.38)
+
+# Deep indigo-violet tendon grip & sleek under-rail brace.
+grip = tube([
+  (0, -0.18, 0.24),
+  (0, -0.25, 0.08),
+  (0, -0.32, -0.06)
+], r=0.055, segs=14)
+  | add(tube([(0, -0.16, 0.26), (0, 0.10, 0.25), (0, 0.38, 0.28)], r=0.030, segs=10))
+  | mat("bcell_tendon", color=(0.24, 0.28, 0.54), metallic=0.05, roughness=0.58)
+
+# Glowing sapphire antibody core chamber + forward scope lens.
+chamber = sphere(0.092, segs=20, rings=12) | scale(0.95, 1.85, 0.78) | move(0, 0.10, 0.36)
+  | add(sphere(0.054, segs=16, rings=10) | scale(1.0, 0.35, 1.0) | move(0, 0.43, 0.54))
+  | mat("ammo_chamber", color=(0.36, 0.72, 1.0), metallic=0.15, roughness=0.14)
