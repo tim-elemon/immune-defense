@@ -300,62 +300,37 @@ hubHint.Parent = hubStrip
 local SharedStages = require(Shared:WaitForChild("Stages"))
 local SharedWaves = require(Shared:WaitForChild("WaveState"))
 
--- BOTTOM LEFT: Hand-drawn "Cell Integrity:" sprite replacing the flat player health bar + [F] Ability.
+-- BOTTOM LEFT: Borderless, numberless, barless floating "Cell Integrity:" sprite + [F] Ability.
 local combatLeft = Instance.new("Frame")
-combatLeft.Size = UDim2.fromOffset(252, 134)
-combatLeft.Position = UDim2.new(0, 20, 1, -154)
+combatLeft.Size = UDim2.fromOffset(230, 122)
+combatLeft.Position = UDim2.new(0, 22, 1, -142)
 combatLeft.BackgroundTransparency = 1
 combatLeft.Visible = false
 combatLeft.Parent = screenGui
 
-local hpCard, hpStroke =
-	UiStyle.glassPanel(combatLeft, UDim2.fromOffset(146, 130), UDim2.fromOffset(0, 0), 16, C.Health)
-UiStyle.addDroplets(hpCard, 2)
-
 local integrityTitle = Instance.new("TextLabel")
-integrityTitle.Size = UDim2.new(1, -12, 0, 18)
-integrityTitle.Position = UDim2.fromOffset(6, 6)
+integrityTitle.Size = UDim2.fromOffset(118, 20)
+integrityTitle.Position = UDim2.fromOffset(0, 0)
 integrityTitle.BackgroundTransparency = 1
 integrityTitle.TextColor3 = C.Text
+integrityTitle.TextStrokeColor3 = C.Ink
+integrityTitle.TextStrokeTransparency = 0.25
 integrityTitle.Font = UiStyle.FONT_TITLE
-integrityTitle.TextSize = 13
+integrityTitle.TextSize = 14
 integrityTitle.Text = "Cell Integrity:"
-integrityTitle.Parent = hpCard
+integrityTitle.Parent = combatLeft
 
 local cellIcon = Instance.new("ImageLabel")
-cellIcon.Size = UDim2.fromOffset(78, 78)
-cellIcon.AnchorPoint = Vector2.new(0.5, 0)
-cellIcon.Position = UDim2.new(0.5, 0, 0, 25)
+cellIcon.Size = UDim2.fromOffset(88, 88)
+cellIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+cellIcon.Position = UDim2.fromOffset(59, 68)
 cellIcon.BackgroundTransparency = 1
 cellIcon.ScaleType = Enum.ScaleType.Fit
 cellIcon.Image = UiStyle.CELL_HEALTHY_IMAGE
-cellIcon.Parent = hpCard
-
-local classChip = Instance.new("TextLabel")
-classChip.Size = UDim2.new(1, -46, 0, 16)
-classChip.Position = UDim2.new(0, 10, 1, -21)
-classChip.BackgroundTransparency = 1
-classChip.TextColor3 = C.Muted
-classChip.Font = UiStyle.FONT_BODY
-classChip.TextSize = 10
-classChip.TextXAlignment = Enum.TextXAlignment.Left
-classChip.TextTruncate = Enum.TextTruncate.AtEnd
-classChip.Text = "MACROPHAGE"
-classChip.Parent = hpCard
-
-local playerHpValue = Instance.new("TextLabel")
-playerHpValue.Size = UDim2.fromOffset(42, 20)
-playerHpValue.Position = UDim2.new(1, -50, 1, -24)
-playerHpValue.BackgroundTransparency = 1
-playerHpValue.TextColor3 = C.Text
-playerHpValue.Font = UiStyle.FONT_TITLE
-playerHpValue.TextSize = 16
-playerHpValue.TextXAlignment = Enum.TextXAlignment.Right
-playerHpValue.Text = "100"
-playerHpValue.Parent = hpCard
+cellIcon.Parent = combatLeft
 
 local abilityCard, abilityStroke =
-	UiStyle.glassPanel(combatLeft, UDim2.fromOffset(96, 72), UDim2.fromOffset(156, 58), 14, C.Gold)
+	UiStyle.glassPanel(combatLeft, UDim2.fromOffset(90, 68), UDim2.fromOffset(124, 38), 14, C.Gold)
 abilityCard.ClipsDescendants = true
 
 local abilityWipe = Instance.new("Frame")
@@ -521,9 +496,9 @@ local function rebuildHotbar(classId: string, activeModeId: string)
 		UiStyle.corner(keyPill, 6)
 
 		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(0.72, 0, 0, 22)
+		lbl.Size = UDim2.new(0.72, 0, 0, 24)
 		lbl.AnchorPoint = Vector2.new(0.5, 0.5)
-		lbl.Position = UDim2.fromScale(0.5, 0.54)
+		lbl.Position = UDim2.fromScale(0.5, 0.58)
 		lbl.BackgroundTransparency = 1
 		lbl.TextColor3 = if isActive then C.Text else C.Muted
 		lbl.Font = UiStyle.FONT_TITLE
@@ -532,18 +507,6 @@ local function rebuildHotbar(classId: string, activeModeId: string)
 		lbl.Text = string.upper(mode.label)
 		lbl.ZIndex = 3
 		lbl.Parent = slot
-
-		local sub = Instance.new("TextLabel")
-		sub.Size = UDim2.new(0.70, 0, 0, 14)
-		sub.AnchorPoint = Vector2.new(0.5, 0.5)
-		sub.Position = UDim2.fromScale(0.5, 0.72)
-		sub.BackgroundTransparency = 1
-		sub.TextColor3 = if isActive then accent else C.Muted
-		sub.Font = UiStyle.FONT_TITLE
-		sub.TextSize = 9
-		sub.Text = if isActive then "ACTIVE" else mode.role
-		sub.ZIndex = 3
-		sub.Parent = slot
 
 		table.insert(hotbarSlots, slot)
 	end
@@ -992,11 +955,11 @@ local function rebuildLabList()
 	end
 end
 
--- VICTORY / DEFEAT CARD.
+-- VICTORY / FATALITY REPORT CARD (biological medical framing).
 local endCard, endStroke = UiStyle.glassPanel(
 	screenGui,
-	UDim2.fromOffset(400, 190),
-	UDim2.new(0.5, -200, 0.5, -95),
+	UDim2.fromOffset(490, 214),
+	UDim2.new(0.5, -245, 0.5, -107),
 	18,
 	C.Gold
 )
@@ -1005,23 +968,25 @@ endCard.Visible = false
 endCard.ZIndex = 4
 
 local endTitle = Instance.new("TextLabel")
-endTitle.Size = UDim2.new(1, -24, 0, 48)
-endTitle.Position = UDim2.fromOffset(12, 24)
+endTitle.Size = UDim2.new(1, -36, 0, 60)
+endTitle.Position = UDim2.fromOffset(18, 22)
 endTitle.BackgroundTransparency = 1
 endTitle.TextColor3 = C.Text
 endTitle.Font = UiStyle.FONT_TITLE
-endTitle.TextSize = 32
-endTitle.Text = "VICTORY"
+endTitle.TextSize = 25
+endTitle.TextWrapped = true
+endTitle.Text = "INFECTION CLEARED"
 endTitle.ZIndex = 5
 endTitle.Parent = endCard
 
 local endSub = Instance.new("TextLabel")
-endSub.Size = UDim2.new(1, -24, 0, 24)
-endSub.Position = UDim2.fromOffset(12, 74)
+endSub.Size = UDim2.new(1, -40, 0, 46)
+endSub.Position = UDim2.fromOffset(20, 86)
 endSub.BackgroundTransparency = 1
 endSub.TextColor3 = C.Muted
-endSub.Font = UiStyle.FONT_TITLE
-endSub.TextSize = 14
+endSub.Font = UiStyle.FONT_BODY
+endSub.TextSize = 15
+endSub.TextWrapped = true
 endSub.Text = ""
 endSub.ZIndex = 5
 endSub.Parent = endCard
@@ -1062,7 +1027,7 @@ deathTitle.BackgroundTransparency = 1
 deathTitle.TextColor3 = C.Danger
 deathTitle.Font = UiStyle.FONT_TITLE
 deathTitle.TextSize = 26
-deathTitle.Text = "CELL DESTROYED"
+deathTitle.Text = "LEUKOCYTE LYSED"
 deathTitle.ZIndex = 7
 deathTitle.Parent = deathCard
 
@@ -1323,7 +1288,7 @@ smTitle.TextColor3 = C.Text
 smTitle.Font = UiStyle.FONT_TITLE
 smTitle.TextSize = 24
 smTitle.TextXAlignment = Enum.TextXAlignment.Left
-smTitle.Text = "DR. PARK  ·  SELECT TARGET ORGAN"
+smTitle.Text = "DR. PARK  ·  DIAGNOSTIC SCAN"
 smTitle.ZIndex = 6
 smTitle.Parent = stageMenu
 
@@ -1531,23 +1496,17 @@ end
 refreshStageSelectionUi()
 Workspace:GetAttributeChangedSignal("StageId"):Connect(refreshStageSelectionUi)
 
-local deployBtn = Instance.new("TextButton")
-deployBtn.Size = UDim2.fromOffset(260, 44)
-deployBtn.AnchorPoint = Vector2.new(0.5, 1)
-deployBtn.Position = UDim2.new(0.5, 0, 1, -22)
-deployBtn.BackgroundColor3 = C.Health
-deployBtn.TextColor3 = C.Ink
-deployBtn.Font = UiStyle.FONT_TITLE
-deployBtn.TextSize = 18
-deployBtn.Text = "DEPLOY TO SELECTED ORGAN"
-deployBtn.ZIndex = 6
-deployBtn.Parent = stageMenu
-UiStyle.corner(deployBtn, 20)
-deployBtn.Activated:Connect(function()
-	stageMenu.Visible = false
-	deployRemote:FireServer()
-	syncCameraLock()
-end)
+local deployHint = Instance.new("TextLabel")
+deployHint.Size = UDim2.new(1, -48, 0, 34)
+deployHint.AnchorPoint = Vector2.new(0.5, 1)
+deployHint.Position = UDim2.new(0.5, 0, 1, -26)
+deployHint.BackgroundTransparency = 1
+deployHint.TextColor3 = C.Gold
+deployHint.Font = UiStyle.FONT_TITLE
+deployHint.TextSize = 15
+deployHint.Text = "Visit Patient #07 in the lab bay to begin the procedure."
+deployHint.ZIndex = 6
+deployHint.Parent = stageMenu
 
 cmClose.Activated:Connect(function()
 	classMenu.Visible = false
@@ -1577,20 +1536,61 @@ syncCameraLock = function()
 	deathCard.Visible = dead and not isEnd
 	endCard.Visible = isEnd
 	if isEnd then
-		endTitle.Text = if phase == "Victory" then "ORGAN PROTECTED" else "ORGAN FAILED"
-		endTitle.TextColor3 = if phase == "Victory" then C.Health else C.Danger
-		endStroke.Color = endTitle.TextColor3
-		endSub.Text = tostring(Workspace:GetAttribute("OrganName") or "")
+		local organName = tostring(Workspace:GetAttribute("OrganName") or "ORGAN")
+		if phase == "Victory" then
+			endTitle.Text = "Infection Cleared"
+			endTitle.TextColor3 = C.Health
+			endStroke.Color = C.Health
+			endSub.Text = `Patient #07 stabilized — {organName} preserved.`
+		else
+			local killer = tostring(Workspace:GetAttribute("LastOrganKiller") or "")
+			local headline, detail = SharedWaves.getFatalityReport(
+				tostring(Workspace:GetAttribute("StageId") or ""),
+				killer
+			)
+			endTitle.Text = headline
+			endTitle.TextColor3 = C.Danger
+			endStroke.Color = C.Danger
+			endSub.Text = detail
+		end
+	end
+
+	-- Dedicated clean clinical Hub lighting vs warm moody organ ambient.
+	if inHub then
+		Lighting.Ambient = Color3.fromRGB(168, 180, 192)
+		Lighting.OutdoorAmbient = Color3.fromRGB(144, 158, 170)
+		Lighting.FogEnd = 900
+		Lighting.ExposureCompensation = 0.08
+	elseif phase == "Testing" then
+		Lighting.Ambient = Color3.fromRGB(132, 150, 162)
+		Lighting.OutdoorAmbient = Color3.fromRGB(108, 126, 140)
+		Lighting.FogEnd = 700
+		Lighting.ExposureCompensation = -0.05
+	else
+		local sid = tostring(Workspace:GetAttribute("StageId") or "heart")
+		if sid == "lungs" then
+			Lighting.Ambient = Color3.fromRGB(82, 74, 86)
+			Lighting.OutdoorAmbient = Color3.fromRGB(58, 52, 62)
+		elseif sid == "liver" then
+			Lighting.Ambient = Color3.fromRGB(88, 66, 56)
+			Lighting.OutdoorAmbient = Color3.fromRGB(64, 48, 40)
+		else
+			Lighting.Ambient = Color3.fromRGB(88, 60, 68)
+			Lighting.OutdoorAmbient = Color3.fromRGB(64, 42, 48)
+		end
+		Lighting.FogEnd = 485
+		Lighting.ExposureCompensation = -0.18
 	end
 
 	modalUnlock.Visible = modalOpen
 	UiStyle.tween(modalBlur, UiStyle.FAST_TWEEN, { Size = if modalOpen then 12 else 0 })
 
-	hubStrip.Visible = inHub and not dead and not modalOpen
-	topPill.Visible = not modalOpen
+	-- Zero top/bottom HUD chrome in Hub, and minimal text during combat.
+	hubStrip.Visible = false
+	topPill.Visible = not inHub and not modalOpen
 	combatLeft.Visible = not inHub and not modalOpen and not dead
 	hotbarFrame.Visible = not inHub and not modalOpen and not dead
-	keyStrip.Visible = not inHub and not modalOpen and not dead
+	keyStrip.Visible = false
 	ammoCard.Visible = not inHub and not modalOpen and not dead
 	crosshairDot.Visible = (not inHub and not modalOpen and not dead)
 	if modalOpen or dead or inHub then
@@ -1618,21 +1618,35 @@ syncCameraLock = function()
 		vmMuzzleFlash.Transparency = 1
 	end
 
-	if inHub or modalOpen or dead then
-		player.CameraMode = Enum.CameraMode.Classic
-		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-		UserInputService.MouseIconEnabled = true
-	else
+	-- Always escape Scriptable organ-orbit spectate camera once alive / back in Hub!
+	if not dead then
+		spectateOrbitAngle = 0
 		camera.CameraType = Enum.CameraType.Custom
 		local ownHum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 		if ownHum then
 			camera.CameraSubject = ownHum
 		end
+	end
+	if inHub or modalOpen or dead then
+		player.CameraMode = Enum.CameraMode.Classic
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		UserInputService.MouseIconEnabled = true
+	else
 		player.CameraMode = Enum.CameraMode.LockFirstPerson
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 		UserInputService.MouseIconEnabled = false
 	end
 end
+
+player.CharacterAdded:Connect(function(char)
+	local hum = char:WaitForChild("Humanoid", 5) :: Humanoid?
+	if hum and not isDeadState() then
+		spectateOrbitAngle = 0
+		camera.CameraType = Enum.CameraType.Custom
+		camera.CameraSubject = hum
+	end
+	syncCameraLock()
+end)
 
 confirmBtn.Activated:Connect(function()
 	if selectedAdaptId and adaptGroup.Visible then
@@ -1655,41 +1669,39 @@ local function refreshHud()
 	local timer = (Workspace:GetAttribute("AdaptationTimer") or 0) :: number
 	local classId = tostring(player:GetAttribute("ClassId") or "Macrophage")
 	local classDef = Classes.getClass(classId)
-	local classLabel = if classDef then classDef.displayName else string.upper(classId)
 
 	local hpRatio = math.clamp(hp / maxHp, 0, 1)
 	UiStyle.tween(organBarFill, UiStyle.FAST_TWEEN, { Size = UDim2.fromScale(hpRatio, 1) })
 	organHpText.Text = `{hp} / {maxHp}`
 
 	if phase == "Hub" then
-		topTitle.Text = `HOSPITAL LAB HUB  ·  {organName}`
 		enemyBadge.Visible = false
 		organBarBg.Visible = false
-		topPill.Size = UDim2.fromOffset(520, 38)
-		hubHint.Text =
-			`{classLabel}  ·  [E] Dr. Hale (Class)  ·  [E] Dr. Park (Organ/Deploy)  ·  Test Tube (Lab)`
 	elseif phase == "Testing" then
-		topTitle.Text = `TESTING LAB  ·  [TAB / B] MENU`
+		topTitle.Text = "TESTING LAB · [TAB]"
 		enemyBadge.Visible = false
 		organBarBg.Visible = false
-		topPill.Size = UDim2.fromOffset(520, 38)
+		topPill.Size = UDim2.fromOffset(260, 36)
+		topPill.Position = UDim2.new(0.5, -130, 0, 18)
 	elseif phase == "Adaptation" then
-		topTitle.Text = `ADAPTATION  ·  WAVE {wave}/{total}`
+		topTitle.Text = `ADAPTATION · {wave}/{total}`
 		enemyBadge.Visible = true
 		enemyBadge.Text = `{timer}s`
 		enemyBadge.BackgroundColor3 = C.Gold
 		enemyBadge.TextColor3 = C.Ink
 		organBarBg.Visible = true
-		topPill.Size = UDim2.fromOffset(520, 58)
-		adaptSub.Text = `{timer}s remaining  ·  Select 1 of 3`
+		topPill.Size = UDim2.fromOffset(440, 56)
+		topPill.Position = UDim2.new(0.5, -220, 0, 18)
+		adaptSub.Text = `{timer}s · Select 1`
 	else
-		topTitle.Text = `{organName}  ·  WAVE {wave}/{total}`
+		topTitle.Text = `{organName} · {wave}/{total}`
 		enemyBadge.Visible = true
-		enemyBadge.Text = `{activeE + remSpawns} LEFT`
+		enemyBadge.Text = `{activeE + remSpawns}`
 		enemyBadge.BackgroundColor3 = C.Danger
 		enemyBadge.TextColor3 = C.Text
 		organBarBg.Visible = true
-		topPill.Size = UDim2.fromOffset(520, 58)
+		topPill.Size = UDim2.fromOffset(440, 56)
+		topPill.Position = UDim2.new(0.5, -220, 0, 18)
 	end
 
 	local modeId = tostring(player:GetAttribute("AmmoMode") or "Phagocyte")
@@ -1705,10 +1717,6 @@ local function refreshHud()
 		ammoStroke.Color = mc
 		ammoStroke.Transparency = 0.25
 	end
-	classChip.Text = if classDef and classDef.apoptosisDrain > 0
-		then `{classLabel}  ·  DRAINING`
-		else classLabel
-	classChip.TextColor3 = if classDef and classDef.apoptosisDrain > 0 then C.Gold else C.Muted
 	if classDef and classDef.ability then
 		abilityName.Text = string.upper(classDef.ability.name)
 	end
@@ -2028,6 +2036,7 @@ for _, attr in
 		"OrganName",
 		"ActiveEnemies",
 		"RemainingSpawns",
+		"LastOrganKiller",
 	}
 do
 	Workspace:GetAttributeChangedSignal(attr):Connect(function()
@@ -2054,15 +2063,15 @@ RunService.RenderStepped:Connect(function(dt)
 	local classDef = Classes.getClass(classId)
 	local mode = Classes.getMode(classId, tostring(player:GetAttribute("AmmoMode") or "Phagocyte"))
 
-	-- Spectate-only camera & live countdown while dead.
-	if dead then
+	-- Spectate-only camera & live countdown while dead during active match (never sticks in Hub/End).
+	if dead and phase ~= "Hub" and phase ~= "Victory" and phase ~= "Defeat" then
 		isSliding = false
 		isCrouching = false
 		local rem = math.max(
 			0,
 			((player:GetAttribute("RespawnAt") or 0) :: number) - Workspace:GetServerTimeNow()
 		)
-		deathTimerLbl.Text = `RESPAWNING IN {math.ceil(rem)}s`
+		deathTimerLbl.Text = `RECOVERY IN {math.ceil(rem)}s`
 		local targets = getSpectateTargets()
 		if #targets > 0 then
 			spectateIdx = ((spectateIdx - 1) % #targets) + 1
@@ -2089,6 +2098,13 @@ RunService.RenderStepped:Connect(function(dt)
 			spectateTargetLbl.Text = "SPECTATING: ORGAN VIEW"
 		end
 		return
+	elseif camera.CameraType == Enum.CameraType.Scriptable then
+		spectateOrbitAngle = 0
+		camera.CameraType = Enum.CameraType.Custom
+		local ownHum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if ownHum then
+			camera.CameraSubject = ownHum
+		end
 	end
 
 	local rallyRem = math.max(0, ((player:GetAttribute("RallyUntil") or 0) :: number) - now)
@@ -2112,12 +2128,8 @@ RunService.RenderStepped:Connect(function(dt)
 	if hum and combatLeft.Visible then
 		local r = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
 		cellIcon.Image = UiStyle.cellImageForRatio(r)
-		local pulse = if r <= 0.25 then 1 + math.sin(now * 10) * 0.06 else 1
-		cellIcon.Size = UDim2.fromOffset(78 * pulse, 78 * pulse)
-		playerHpValue.Text = tostring(math.ceil(hum.Health))
-		local hpCol = if r > 0.50 then C.Health elseif r > 0.25 then C.Gold else C.Danger
-		hpStroke.Color = hpCol
-		hpStroke.Transparency = if r < 0.3 then 0.05 else 0.28
+		local pulse = if r <= 0.25 then 1 + math.sin(now * 10) * 0.08 else 1
+		cellIcon.Size = UDim2.fromOffset(88 * pulse, 88 * pulse)
 	end
 
 	-- Update [F] Ability card: HP-cost display (Neutrophil) vs cooldown wipe (Macrophage).

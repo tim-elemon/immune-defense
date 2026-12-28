@@ -39,6 +39,7 @@ export type State = {
 	activeEnemies: number,
 	pendingPicks: { [number]: boolean },
 	adaptationTimer: number,
+	lastOrganAttackerId: string?,
 }
 
 local WaveState = {}
@@ -269,6 +270,7 @@ function WaveState.new(squadSize: number): State
 		activeEnemies = 0,
 		pendingPicks = {},
 		adaptationTimer = 0,
+		lastOrganAttackerId = nil,
 	}
 end
 
@@ -277,6 +279,7 @@ function WaveState.setStage(state: State, stageId: string)
 	state.stageId = def.id
 	state.organMaxHp = def.organMaxHp
 	state.organHp = def.organMaxHp
+	state.lastOrganAttackerId = nil
 end
 
 function WaveState.resetToHub(state: State, squadSize: number)
@@ -290,6 +293,7 @@ function WaveState.resetToHub(state: State, squadSize: number)
 	state.activeEnemies = 0
 	state.pendingPicks = {}
 	state.adaptationTimer = 0
+	state.lastOrganAttackerId = nil
 end
 
 function WaveState.enterTesting(state: State)
@@ -353,15 +357,54 @@ function WaveState.popSpawn(state: State): string?
 	return enemyId
 end
 
-function WaveState.damageOrgan(state: State, amount: number)
+function WaveState.damageOrgan(state: State, amount: number, attackerEnemyId: string?)
 	if state.phase == "Defeat" or state.phase == "Victory" or state.phase == "Testing" then
 		return
+	end
+	if amount > 0 and attackerEnemyId and attackerEnemyId ~= "" then
+		state.lastOrganAttackerId = attackerEnemyId
 	end
 	state.organHp = math.max(0, state.organHp - math.max(0, amount))
 	if state.organHp == 0 then
 		state.phase = "Defeat"
 		state.remainingSpawns = {}
 	end
+end
+
+local FATALITY_REPORTS: { [string]: { headline: string, detail: string } } = {
+	Tuberculosis = {
+		headline = "The patient has died of tuberculosis",
+		detail = "Mycobacterium tuberculosis caused irreversible tissue cavitation and hypoxia.",
+	},
+	EColi = {
+		headline = "The patient has died of E. coli sepsis",
+		detail = "Escherichia coli triggered acute bacteremia and systemic organ failure.",
+	},
+	Staphylococcus = {
+		headline = "The patient has died of staphylococcal shock",
+		detail = "Staphylococcus aureus breached the tissue barrier, leading to acute necrosis.",
+	},
+	Streptococcus = {
+		headline = "The patient has died of streptococcal infection",
+		detail = "Streptococcus pneumoniae induced fatal inflammatory consolidation.",
+	},
+	Salmonella = {
+		headline = "The patient has died of systemic salmonellosis",
+		detail = "Salmonella enterica overwhelmed host defenses with invasive septic shock.",
+	},
+	Klebsiella = {
+		headline = "The patient has died of Klebsiella infection",
+		detail = "Klebsiella pneumoniae caused rapid necrotizing tissue collapse.",
+	},
+}
+
+function WaveState.getFatalityReport(_stageId: string, enemyId: string?): (string, string)
+	local report = if enemyId then FATALITY_REPORTS[enemyId] else nil
+	if report then
+		return report.headline, report.detail
+	end
+	return "The patient has succumbed to infection",
+		"Pathogen load exceeded host immune containment capacity."
 end
 
 function WaveState.healOrgan(state: State, amount: number)

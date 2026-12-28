@@ -83,6 +83,7 @@ type TrapEntity = {
 
 type EnemyProjEntity = {
 	part: BasePart,
+	enemyId: string,
 	pos: Vector3,
 	vel: Vector3,
 	damage: number,
@@ -269,6 +270,7 @@ local function syncAttributes()
 	Workspace:SetAttribute("ActiveEnemies", state.activeEnemies)
 	Workspace:SetAttribute("RemainingSpawns", #state.remainingSpawns)
 	Workspace:SetAttribute("AdaptationTimer", math.ceil(state.adaptationTimer))
+	Workspace:SetAttribute("LastOrganKiller", state.lastOrganAttackerId or "")
 end
 
 local function syncPlayerAmmo(player: Player, data: PlayerData)
@@ -379,18 +381,13 @@ local function offerAdaptationsToAll()
 end
 
 local function applyArenaVariation(waveIndex: number)
-	if not world or not world.shiftingObstacles then
+	if not world or not world.shiftingTerrain then
 		return
 	end
 	local varIdx = ArenaBuilder.getVariationIndex(waveIndex)
-	for _, so in world.shiftingObstacles do
-		local v = so.variants[varIdx]
-		if v then
-			so.targetPos = v.pos
-			if so.obstacleIndex and world.obstacles[so.obstacleIndex] then
-				world.obstacles[so.obstacleIndex].topY = v.topY
-			end
-		end
+	for _, st in world.shiftingTerrain do
+		local offY = st.variantOffsetsY[varIdx] or 0
+		st.targetY = st.baseY + offY
 	end
 end
 
@@ -1779,26 +1776,38 @@ RunService.Heartbeat:Connect(function(dt)
 		organRegenAcc = 0
 	end
 
-	-- Smoothly shift interior cover/pillars between the 4 wave arena variations.
-	for _, so in world.shiftingObstacles do
-		if (so.targetPos - so.currentPos).Magnitude > 0.05 then
-			so.currentPos = so.currentPos:Lerp(so.targetPos, math.min(1, dt * 1.45))
-			for _, item in so.parts do
-				if item.part.Parent then
-					item.part.Position = so.currentPos + item.offset
+	-- Smoothly shift floor hills and ceiling domes vertically across the 4 wave variations.
+	for idx, st in world.shiftingTerrain do
+		if st.part.Parent then
+			local prevY = st.part.Position.Y
+			local nextY = prevY + (st.targetY - prevY) * math.min(1, dt * 1.15)
+			if st.isFloor and idx % 2 == 0 then
+				nextY += math.sin(now * 0.78 + idx * 0.9) * 0.03
+			end
+			local deltaY = nextY - prevY
+			if math.abs(deltaY) > 0.001 then
+				st.part.Position = Vector3.new(st.part.Position.X, nextY, st.part.Position.Z)
+				-- Gently lift standing players if a floor dome rises beneath them.
+				if st.isFloor and deltaY > 0 then
+					for _, p in getConnectedPlayers() do
+						local ch = p.Character
+						local rt = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
+						if rt then
+							local dx = rt.Position.X - st.part.Position.X
+							local dz = rt.Position.Z - st.part.Position.Z
+							local horiz = math.sqrt(dx * dx + dz * dz)
+							local topY = nextY + st.radius
+							if
+								horiz < st.radius * 0.65
+								and rt.Position.Y >= topY - 4
+								and rt.Position.Y <= topY + 6
+							then
+								rt.CFrame += Vector3.new(0, deltaY, 0)
+							end
+						end
+					end
 				end
 			end
-			if so.obstacleIndex and world.obstacles[so.obstacleIndex] then
-				world.obstacles[so.obstacleIndex].pos = so.currentPos
-			end
-		end
-	end
-
-	-- Periodic organic terrain breathing heave on soft floor hills/cushions.
-	for _, bp in world.breathingParts do
-		if bp.part.Parent then
-			local dy = math.sin(now * bp.freq + bp.phase) * bp.amp
-			bp.part.Position = bp.basePos + Vector3.new(0, dy, 0)
 		end
 	end
 
@@ -1864,7 +1873,7 @@ RunService.Heartbeat:Connect(function(dt)
 				end
 			end
 			if not hit and (nextPos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
-				WaveState.damageOrgan(state, ep.organDamage)
+				WaveState.damageOrgan(state, ep.organDamage, ep.enemyId)
 				spawnBlastFx(nextPos, 3.5, ep.part.Color)
 				hit = true
 			end
@@ -2187,6 +2196,7 @@ RunService.Heartbeat:Connect(function(dt)
 				bolt.Parent = Workspace
 				table.insert(enemyProjectiles, {
 					part = bolt,
+					enemyId = enemy.enemyId,
 					pos = boltOrigin,
 					vel = boltDir * 52,
 					damage = enemy.rangedDamage,
@@ -2206,7 +2216,7 @@ RunService.Heartbeat:Connect(function(dt)
 				end
 			end
 		elseif (enemy.basePos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
-			WaveState.damageOrgan(state, enemy.organDamage)
+			WaveState.damageOrgan(state, enemy.organDamage, enemy.enemyId)
 			destroyEnemyAt(i)
 			syncAttributes()
 		end

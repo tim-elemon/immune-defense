@@ -16,12 +16,13 @@ export type CoverObstacle = {
 	topY: number,
 }
 
-export type ShiftingObstacle = {
-	parts: { { part: BasePart, offset: Vector3 } },
-	obstacleIndex: number?,
-	variants: { { pos: Vector3, topY: number } },
-	currentPos: Vector3,
-	targetPos: Vector3,
+export type ShiftingTerrain = {
+	part: BasePart,
+	baseY: number,
+	variantOffsetsY: { number },
+	targetY: number,
+	isFloor: boolean,
+	radius: number,
 }
 
 export type BreathingPart = {
@@ -51,7 +52,7 @@ export type BuildCallbacks = {
 export type BuiltWorld = {
 	organPart: BasePart,
 	obstacles: { CoverObstacle },
-	shiftingObstacles: { ShiftingObstacle },
+	shiftingTerrain: { ShiftingTerrain },
 	breathingParts: { BreathingPart },
 	spawnPoints: { SpawnPoint },
 	wallHeight: number,
@@ -75,25 +76,32 @@ local HUB_SPAWN_POS = Vector3.new(0, 4, 444)
 local LAB_CENTER = Vector3.new(460, 0, 420)
 local LAB_SPAWN_POS = Vector3.new(460, 4, 456)
 
--- Asymmetric organic perimeter radii (zero squares, zero symmetry, zero sharp corners).
+-- Organ-accurate chamber silhouettes (dual-lobe Lungs, wedge dual-lobe Liver, ventricular Heart).
 local function stagePerimeterRadius(stageId: string, theta: number): number
 	if stageId == "lungs" then
-		return 178
-			+ 34 * math.sin(theta + 0.4)
-			+ 48 * math.cos(3 * theta - 0.9)
-			+ 24 * math.sin(2 * theta + 1.3)
-			+ 16 * math.cos(5 * theta + 0.5)
+		-- Two main lung-shaped alveolar chambers (left & right along X) joined by a bronchial bridge.
+		local lobeX = math.abs(math.cos(theta))
+		local bridgePinch = math.abs(math.sin(theta))
+		return 104
+			+ 132 * (lobeX ^ 0.65)
+			- 18 * (bridgePinch ^ 1.8)
+			+ 18 * math.sin(2 * theta + 0.6)
+			+ 10 * math.cos(5 * theta - 0.4)
 	elseif stageId == "liver" then
-		return 175
-			+ 52 * math.cos(theta - 0.6)
-			+ 44 * math.cos(2 * theta + 0.8)
-			+ 26 * math.sin(3 * theta - 0.4)
-			+ 18 * math.sin(4 * theta + 1.1)
+		-- Asymmetric hepatic wedge: broad right lobe (+X) tapering into smaller left lobe (-X).
+		local rightBias = math.max(0, math.cos(theta))
+		local leftBias = math.max(0, -math.cos(theta))
+		return 146
+			+ 86 * (rightBias ^ 0.85)
+			- 18 * (leftBias ^ 1.4)
+			+ 24 * math.sin(2 * theta + 0.7)
+			+ 16 * math.cos(3 * theta - 0.5)
 	end
-	return 192
-		+ 36 * math.sin(theta - 0.5)
-		+ 42 * math.cos(2 * theta + 0.7)
-		+ 22 * math.sin(3 * theta + 1.6)
+	-- Ventricular Heart silhouette: wider base, asymmetric left/right chambers tapering at apex.
+	return 178
+		+ 42 * math.cos(theta - 0.4)
+		+ 36 * math.cos(2 * theta + 0.7)
+		+ 24 * math.sin(3 * theta + 1.5)
 		+ 14 * math.cos(4 * theta - 1.1)
 end
 
@@ -450,14 +458,27 @@ local function populateProceduralDetail(
 	end
 end
 
--- Smooth analytical undulating terrain height so floor hills, slopes, and bumps have no flat planes.
+-- Smooth analytical undulating terrain height mirroring organ anatomy.
 function ArenaBuilder.getFloorY(stageId: string, x: number, z: number): number
 	local phase = if stageId == "lungs" then 1.4 elseif stageId == "liver" then 2.6 else 0.3
 	local dist = math.sqrt(x * x + z * z)
-	local bowl = math.clamp((dist - 22) / 170, 0, 1) * 11.0
+	local bowl = math.clamp((dist - 24) / 175, 0, 1) * 11.5
 	local swell = math.sin(x * 0.032 + phase) * math.cos(z * 0.030 - phase) * 5.2
 		+ math.sin((x + z) * 0.022 + phase * 0.7) * 3.4
 	local crest = math.max(0, 1 - dist / 28) * 3.5
+	if stageId == "lungs" then
+		-- Slight twin alveolar basin dips left/right separated by the central bronchial saddle.
+		local leftDip = math.exp(-(((x + 115) ^ 2 + z ^ 2) / 9800)) * -4.2
+		local rightDip = math.exp(-(((x - 115) ^ 2 + z ^ 2) / 9800)) * -4.2
+		local ridge = math.exp(-(x * x / 1800)) * math.clamp((math.abs(z) - 24) / 60, 0, 1) * 7.5
+		return bowl + swell + crest + leftDip + rightDip + ridge
+	elseif stageId == "liver" then
+		-- Subtle falciform ridge gently separating right and left hepatic lobes.
+		local falciform = math.exp(-(((x + 28) ^ 2) / 1400))
+			* math.clamp((math.abs(z) - 26) / 55, 0, 1)
+			* 6.5
+		return bowl + swell + crest + falciform
+	end
 	return bowl + swell + crest
 end
 
@@ -560,7 +581,7 @@ local function buildOrganicChamber(
 	veinColor: Color3,
 	wallHeight: number,
 	obstacles: { CoverObstacle },
-	shiftingObstacles: { ShiftingObstacle },
+	shiftingTerrain: { ShiftingTerrain },
 	breathingParts: { BreathingPart },
 	spawnPoints: { SpawnPoint }
 )
@@ -613,19 +634,34 @@ local function buildOrganicChamber(
 				floorMat,
 				Enum.Material.Slate
 			)
+			-- Register floor domes for smooth vertical terrain shifting across 4 wave variations.
+			local offsets = {
+				0,
+				math.sin(i * 1.3 + ring) * 9.5 + 2.0,
+				math.cos(i * 1.7 + ring * 0.8) * 10.5 - 2.0,
+				math.sin(i * 2.1 - ring * 1.2) * 8.5 + 1.0,
+			}
+			table.insert(shiftingTerrain, {
+				part = hill,
+				baseY = hill.Position.Y,
+				variantOffsetsY = offsets,
+				targetY = hill.Position.Y,
+				isFloor = true,
+				radius = rad,
+			})
 			-- Give outer ring hills a very gentle slow breathing heave (organic terrain movement).
 			if ring == 2 and i % 3 == 0 then
 				table.insert(breathingParts, {
 					part = hill,
 					basePos = hill.Position,
 					phase = rngFloor:NextNumber(0, math.pi * 2),
-					amp = 1.65,
+					amp = 1.4,
 					freq = 0.72,
 				})
 			end
 		end
 	end
-	-- Gentle low breathing floor cushions (shallow slope so players glide straight over without jumping).
+	-- Gentle low breathing floor cushions that shift vertically between rounds.
 	for i = 1, 14 do
 		local a = rngFloor:NextNumber(0, math.pi * 2)
 		local r = stagePerimeterRadius(stageId, a) * rngFloor:NextNumber(0.24, 0.80)
@@ -643,12 +679,25 @@ local function buildOrganicChamber(
 			ribMat,
 			Enum.Material.Leather
 		)
+		table.insert(shiftingTerrain, {
+			part = bump,
+			baseY = bump.Position.Y,
+			variantOffsetsY = {
+				0,
+				math.cos(i * 1.9) * 8.0 + 3.5,
+				math.sin(i * 1.5) * 7.5 - 3.0,
+				math.cos(i * 2.4 + 0.7) * 9.0,
+			},
+			targetY = bump.Position.Y,
+			isFloor = true,
+			radius = rad,
+		})
 		if i % 2 == 0 then
 			table.insert(breathingParts, {
 				part = bump,
 				basePos = bump.Position,
 				phase = rngFloor:NextNumber(0, math.pi * 2),
-				amp = 1.35,
+				amp = 1.15,
 				freq = 0.95,
 			})
 		end
@@ -862,6 +911,19 @@ local function buildOrganicChamber(
 			lobe:SetAttribute("BioPulse", "swell")
 			lobe:SetAttribute("BioPhase", i * 0.55)
 		end
+		table.insert(shiftingTerrain, {
+			part = lobe,
+			baseY = lobe.Position.Y,
+			variantOffsetsY = {
+				0,
+				math.sin(i * 1.4) * -12.0 - 4.0,
+				math.cos(i * 1.8) * 10.0 - 2.0,
+				math.sin(i * 2.2 + 0.5) * -14.0,
+			},
+			targetY = lobe.Position.Y,
+			isFloor = false,
+			radius = sx * 0.5,
+		})
 	end
 	for i = 1, 14 do
 		local a = rngCeil:NextNumber(0, math.pi * 2)
@@ -883,32 +945,35 @@ local function buildOrganicChamber(
 		)
 		st:SetAttribute("BioPulse", "sway")
 		st:SetAttribute("BioPhase", rngCeil:NextNumber(0, math.pi * 2))
+		table.insert(shiftingTerrain, {
+			part = st,
+			baseY = st.Position.Y,
+			variantOffsetsY = {
+				0,
+				math.cos(i * 1.6) * -10.0 - 5.0,
+				math.sin(i * 1.9) * 8.0,
+				math.cos(i * 2.5) * -12.0 - 3.0,
+			},
+			targetY = st.Position.Y,
+			isFloor = false,
+			radius = w * 0.6,
+		})
 	end
 
-	-- Asymmetric organic interior cover mounds and curved stalks (shift across 4 wave variations!).
+	-- Stationary organic interior cover arches/mounds aligned to the organ chambers.
 	local coverCount = if stageId == "liver" then 9 elseif stageId == "lungs" then 8 else 8
 	for i = 1, coverCount do
-		local baseTheta = (i * 2.39996)
+		local theta = (i * 2.39996)
 			+ (if stageId == "lungs" then 0.8 elseif stageId == "liver" then 1.9 else 0.1)
-		local baseFrac = 0.30 + ((i * 37) % 100) / 100 * 0.22
-		local variants: { { pos: Vector3, topY: number } } = {}
+		local frac = 0.34 + ((i * 37) % 100) / 100 * 0.24
+		local r = stagePerimeterRadius(stageId, theta) * frac
+		local px, pz = math.cos(theta) * r, math.sin(theta) * r
+		local fy = ArenaBuilder.getFloorY(stageId, px, pz)
 		local isPillar = (i % 3 == 0)
 		local d = 14 + (i % 4) * 3.5
 		local rad = 11 + (i % 4) * 2.2
-		for v = 1, 4 do
-			local vt = baseTheta + (v - 1) * 0.72 + (if i % 2 == 0 then 0.15 else -0.15) * (v - 1)
-			local vf = math.clamp(baseFrac + (if v % 2 == 0 then 0.08 else -0.04), 0.24, 0.56)
-			local vr = stagePerimeterRadius(stageId, vt) * vf
-			local vx, vz = math.cos(vt) * vr, math.sin(vt) * vr
-			local vfy = ArenaBuilder.getFloorY(stageId, vx, vz)
-			table.insert(variants, {
-				pos = Vector3.new(vx, vfy, vz),
-				topY = if isPillar then wallHeight else vfy + rad * 0.62,
-			})
-		end
-		local px, pz, fy = variants[1].pos.X, variants[1].pos.Z, variants[1].pos.Y
 		if isPillar then
-			local pil = makeCylinder(
+			makeCylinder(
 				arena,
 				`OrganPillar_{i}`,
 				wallHeight + 28,
@@ -920,7 +985,7 @@ local function buildOrganicChamber(
 				Enum.Material.Leather,
 				true
 			)
-			local node = makeBlob(
+			makeBlob(
 				arena,
 				`PillarNode_{i}`,
 				Vector3.new(d * 1.45, d * 1.1, d * 1.4),
@@ -934,18 +999,8 @@ local function buildOrganicChamber(
 				obstacles,
 				{ pos = Vector3.new(px, fy, pz), radius = d * 0.65 + 4.0, topY = wallHeight }
 			)
-			table.insert(shiftingObstacles, {
-				parts = {
-					{ part = pil, offset = Vector3.new(0, wallHeight * 0.48 - fy, 0) },
-					{ part = node, offset = Vector3.new(0, 14 + (i % 3) * 6, 0) },
-				},
-				obstacleIndex = #obstacles,
-				variants = variants,
-				currentPos = variants[1].pos,
-				targetPos = variants[1].pos,
-			})
 		else
-			local mound = makeBlob(
+			makeBlob(
 				arena,
 				`TissueMound_{i}`,
 				Vector3.new(rad * 2, rad * 2, rad * 2),
@@ -959,15 +1014,6 @@ local function buildOrganicChamber(
 				pos = Vector3.new(px, fy, pz),
 				radius = rad + 2.5,
 				topY = fy + rad * 0.62,
-			})
-			table.insert(shiftingObstacles, {
-				parts = {
-					{ part = mound, offset = Vector3.new(0, -rad * 0.38, 0) },
-				},
-				obstacleIndex = #obstacles,
-				variants = variants,
-				currentPos = variants[1].pos,
-				targetPos = variants[1].pos,
 			})
 		end
 	end
@@ -1222,9 +1268,9 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 			panel.Transparency = 0
 			panel.Parent = arena
 			local pl = Instance.new("PointLight")
-			pl.Color = Color3.fromRGB(228, 244, 255)
-			pl.Brightness = 1.05
-			pl.Range = 68
+			pl.Color = Color3.fromRGB(236, 248, 255)
+			pl.Brightness = 1.15
+			pl.Range = 76
 			pl.Parent = panel
 		end
 	end
@@ -1240,7 +1286,7 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 	hubSpawn.Transparency = 0.55
 	hubSpawn.Parent = arena
 
-	-- HOSPITAL PATIENT BED (representing the patient whose organs you are defending!).
+	-- HIGH-FIDELITY PATIENT #07 & HOSPITAL BED (Deploy trigger lives here!).
 	local bedPos = HUB_CENTER + Vector3.new(0, 0, -24)
 	local function bedPart(
 		n: string,
@@ -1259,102 +1305,531 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 		p.Parent = arena
 		return p
 	end
+	-- Bed frame, recessed headboard/footboard, side rails, caster legs.
 	bedPart(
 		"BedFrame",
-		Vector3.new(8, 1.2, 15),
+		Vector3.new(8.2, 1.0, 15.4),
 		Vector3.new(0, 2.2, 0),
 		Color3.fromRGB(96, 114, 128),
 		Enum.Material.Metal
 	)
+	for _, cx in { -3.5, 3.5 } do
+		for _, cz in { -6.5, 6.5 } do
+			bedPart(
+				"BedLeg",
+				Vector3.new(0.45, 2.0, 0.45),
+				Vector3.new(cx, 1.1, cz),
+				Color3.fromRGB(132, 146, 158),
+				Enum.Material.Metal
+			)
+			local wheel = bedPart(
+				"BedWheel",
+				Vector3.new(0.65, 0.65, 0.65),
+				Vector3.new(cx, 0.32, cz),
+				Color3.fromRGB(36, 42, 48),
+				Enum.Material.Rubber
+			)
+			wheel.Shape = Enum.PartType.Ball
+		end
+	end
+	for _, sx in { -4.0, 4.0 } do
+		bedPart(
+			"BedRailTop",
+			Vector3.new(0.22, 0.25, 8.8),
+			Vector3.new(sx, 4.5, -1.6),
+			Color3.fromRGB(186, 198, 210),
+			Enum.Material.Metal
+		)
+		for _, sz in { -5.2, -1.6, 2.0 } do
+			bedPart(
+				"BedRailPost",
+				Vector3.new(0.2, 1.8, 0.2),
+				Vector3.new(sx, 3.6, sz),
+				Color3.fromRGB(168, 182, 196),
+				Enum.Material.Metal
+			)
+		end
+	end
 	bedPart(
 		"BedHeadboard",
-		Vector3.new(8.2, 5.2, 0.8),
-		Vector3.new(0, 3.6, -7.4),
+		Vector3.new(8.4, 5.4, 0.8),
+		Vector3.new(0, 3.8, -7.5),
 		Color3.fromRGB(148, 166, 180)
 	)
 	bedPart(
+		"BedHeadPanel",
+		Vector3.new(7.2, 3.2, 0.2),
+		Vector3.new(0, 4.2, -7.05),
+		Color3.fromRGB(108, 178, 194)
+	)
+	bedPart(
 		"BedFootboard",
-		Vector3.new(8.2, 3.4, 0.8),
-		Vector3.new(0, 2.8, 7.4),
+		Vector3.new(8.4, 3.4, 0.8),
+		Vector3.new(0, 2.8, 7.5),
 		Color3.fromRGB(148, 166, 180)
 	)
 	bedPart(
 		"BedMattress",
-		Vector3.new(7.4, 1.1, 13.8),
+		Vector3.new(7.5, 1.1, 14.0),
 		Vector3.new(0, 3.2, 0),
-		Color3.fromRGB(224, 232, 238)
+		Color3.fromRGB(232, 238, 242)
 	)
 	bedPart(
 		"BedPillow",
-		Vector3.new(5.4, 0.9, 2.6),
-		Vector3.new(0, 4.0, -5.0),
-		Color3.fromRGB(246, 248, 252)
+		Vector3.new(5.2, 0.95, 2.8),
+		Vector3.new(0, 4.05, -5.0),
+		Color3.fromRGB(248, 250, 252)
 	)
-	-- Resting patient silhouette under teal clinical blanket.
+	-- Articulated resting patient silhouette (gown, layered blanket, knees, arms, IV patch, O2 mask).
+	local pTorso = bedPart(
+		"PatientTorso",
+		Vector3.new(3.1, 1.35, 3.6),
+		Vector3.new(0, 4.15, -2.0),
+		Color3.fromRGB(178, 212, 224),
+		Enum.Material.Fabric
+	)
+	bedPart(
+		"PatientBlanketFold",
+		Vector3.new(6.9, 1.5, 1.2),
+		Vector3.new(0, 4.22, -0.8),
+		Color3.fromRGB(224, 236, 242),
+		Enum.Material.Fabric
+	)
 	bedPart(
 		"PatientBlanket",
-		Vector3.new(6.8, 1.6, 8.8),
-		Vector3.new(0, 4.1, 1.8),
-		Color3.fromRGB(62, 146, 162),
+		Vector3.new(6.9, 1.65, 7.6),
+		Vector3.new(0, 4.15, 2.8),
+		Color3.fromRGB(58, 144, 162),
 		Enum.Material.Fabric
+	)
+	local pKnees = bedPart(
+		"PatientKneeMound",
+		Vector3.new(5.2, 1.2, 2.6),
+		Vector3.new(0, 4.65, 2.4),
+		Color3.fromRGB(52, 134, 152),
+		Enum.Material.Fabric
+	)
+	pKnees.Shape = Enum.PartType.Ball
+	for _, ax in { -2.1, 2.1 } do
+		bedPart(
+			"PatientArm",
+			Vector3.new(0.85, 0.85, 3.6),
+			Vector3.new(ax, 4.2, -1.6),
+			Color3.fromRGB(218, 182, 154)
+		)
+	end
+	bedPart(
+		"PatientIvPatch",
+		Vector3.new(0.95, 0.25, 0.8),
+		Vector3.new(-2.1, 4.66, -0.4),
+		Color3.fromRGB(246, 248, 250)
 	)
 	local pHead = bedPart(
 		"PatientHead",
-		Vector3.new(2.0, 2.0, 2.0),
-		Vector3.new(0, 4.65, -4.6),
+		Vector3.new(2.05, 2.05, 2.05),
+		Vector3.new(0, 4.82, -4.8),
 		Color3.fromRGB(218, 182, 154)
 	)
 	pHead.Shape = Enum.PartType.Ball
-	-- IV drip pole & glowing saline bag.
+	local pHair = bedPart(
+		"PatientHair",
+		Vector3.new(2.15, 1.1, 2.05),
+		Vector3.new(0, 5.18, -5.05),
+		Color3.fromRGB(56, 46, 42)
+	)
+	pHair.Shape = Enum.PartType.Ball
+	local o2Mask = bedPart(
+		"OxygenMask",
+		Vector3.new(0.95, 0.65, 0.68),
+		Vector3.new(0, 4.72, -3.86),
+		Color3.fromRGB(190, 236, 248),
+		Enum.Material.Glass
+	)
+	o2Mask.Transparency = 0.35
+	o2Mask.Shape = Enum.PartType.Ball
+
+	-- Rolling IV drip stand, glowing saline bag, and tubing down to patient's left arm.
+	bedPart(
+		"IvBase",
+		Vector3.new(2.6, 0.25, 2.6),
+		Vector3.new(-6.0, 0.12, -3.6),
+		Color3.fromRGB(152, 166, 178),
+		Enum.Material.Metal
+	)
 	bedPart(
 		"IvPole",
 		Vector3.new(0.3, 10.5, 0.3),
-		Vector3.new(-6.0, 5.25, -4.5),
+		Vector3.new(-6.0, 5.25, -3.6),
+		Color3.fromRGB(198, 208, 216),
+		Enum.Material.Metal
+	)
+	bedPart(
+		"IvCrossbar",
+		Vector3.new(1.8, 0.2, 0.2),
+		Vector3.new(-5.4, 10.2, -3.6),
 		Color3.fromRGB(198, 208, 216),
 		Enum.Material.Metal
 	)
 	bedPart(
 		"IvBag",
-		Vector3.new(1.1, 1.8, 0.5),
-		Vector3.new(-5.4, 9.2, -4.5),
+		Vector3.new(1.1, 1.9, 0.52),
+		Vector3.new(-5.0, 9.1, -3.6),
 		Color3.fromRGB(128, 236, 248),
 		Enum.Material.Neon
 	).Transparency =
-		0.25
+		0.22
 	bedPart(
-		"IvTube",
-		Vector3.new(0.12, 4.5, 0.12),
-		Vector3.new(-4.8, 6.2, -4.5),
+		"IvTubeTop",
+		Vector3.new(0.12, 4.4, 0.12),
+		Vector3.new(-4.8, 6.2, -3.4),
 		Color3.fromRGB(200, 238, 248),
 		Enum.Material.Glass
 	)
-	-- Bedside ECG heart-rate monitor with live readout.
+	local ivLine = bedPart(
+		"IvTubeArm",
+		Vector3.new(0.12, 0.12, 3.8),
+		Vector3.new(-3.45, 4.48, -1.9),
+		Color3.fromRGB(200, 238, 248),
+		Enum.Material.Glass
+	)
+	ivLine.CFrame = CFrame.lookAt(
+		bedPos + Vector3.new(-3.45, 4.48, -1.9),
+		bedPos + Vector3.new(-2.1, 4.62, -0.4)
+	)
+
+	-- Bedside ECG heart-rate monitor + chest lead cable.
 	local mon = bedPart(
 		"VitalsMonitor",
-		Vector3.new(4.2, 3.2, 1.2),
-		Vector3.new(7.4, 6.2, -5.0),
+		Vector3.new(4.6, 3.4, 1.2),
+		Vector3.new(7.4, 6.4, -4.6),
 		Color3.fromRGB(32, 42, 52),
 		Enum.Material.Metal
 	)
 	bedPart(
 		"MonitorStand",
-		Vector3.new(0.45, 4.8, 0.45),
-		Vector3.new(7.4, 2.4, -5.0),
+		Vector3.new(0.45, 5.0, 0.45),
+		Vector3.new(7.4, 2.5, -4.6),
 		Color3.fromRGB(178, 188, 198),
 		Enum.Material.Metal
 	)
+	bedPart(
+		"MonitorBase",
+		Vector3.new(2.8, 0.3, 2.8),
+		Vector3.new(7.4, 0.15, -4.6),
+		Color3.fromRGB(132, 146, 158),
+		Enum.Material.Metal
+	)
+	local ecgLead = bedPart(
+		"EcgCable",
+		Vector3.new(0.1, 0.1, 7.6),
+		Vector3.new(3.7, 4.6, -3.3),
+		Color3.fromRGB(82, 224, 152)
+	)
+	ecgLead.CFrame =
+		CFrame.lookAt(bedPos + Vector3.new(3.7, 4.6, -3.3), bedPos + Vector3.new(0.4, 4.5, -2.0))
 	local sg = Instance.new("SurfaceGui")
 	sg.Face = Enum.NormalId.Back
 	sg.Parent = mon
 	local vitals = Instance.new("TextLabel")
 	vitals.Size = UDim2.fromScale(1, 1)
-	vitals.BackgroundColor3 = Color3.fromRGB(14, 26, 30)
+	vitals.BackgroundColor3 = Color3.fromRGB(12, 24, 28)
 	vitals.TextColor3 = Color3.fromRGB(92, 238, 162)
 	vitals.Font = Enum.Font.FredokaOne
 	vitals.TextScaled = true
-	vitals.Text = `PATIENT #07\nTARGET: {stage.shortLabel}\n--/\\/\\--/\\/\\--`
+	vitals.Text = `PATIENT #07\nORGAN: {stage.shortLabel}\nHR 118  --/\\/\\--/\\/\\--`
 	vitals.Parent = sg
-	ArenaBuilder.makeLabel(pHead, "PATIENT #07 (DEFEND)", 3.0, 230, 56, false)
+
+	-- Deploy ProximityPrompt directly on Patient #07!
+	local deployPrompt = Instance.new("ProximityPrompt")
+	deployPrompt.ActionText = "Enter Patient"
+	deployPrompt.ObjectText = `Patient #07 · {stage.shortLabel}`
+	deployPrompt.MaxActivationDistance = 16
+	deployPrompt.HoldDuration = 0
+	deployPrompt.RequiresLineOfSight = false
+	deployPrompt.Parent = pTorso
+	deployPrompt.Triggered:Connect(function(plr)
+		callbacks.onDeploy(plr)
+	end)
+	ArenaBuilder.makeLabel(pHead, "PATIENT #07", 3.1, 180, 56, false)
+
+	-- ENEMY SPECIMEN GLASS TEST TUBES (6 real pathogen models floating inside backlit fluid!).
+	local specimens = {
+		{
+			asset = "EColiModel",
+			name = "E. COLI",
+			tint = Color3.fromRGB(186, 132, 238),
+			x = -36,
+			z = -34,
+		},
+		{
+			asset = "StaphModel",
+			name = "STAPH",
+			tint = Color3.fromRGB(246, 206, 98),
+			x = -24,
+			z = -34,
+		},
+		{
+			asset = "StrepModel",
+			name = "STREP",
+			tint = Color3.fromRGB(112, 198, 246),
+			x = -12,
+			z = -34,
+		},
+		{
+			asset = "TuberculosisModel",
+			name = "TB",
+			tint = Color3.fromRGB(172, 224, 188),
+			x = 12,
+			z = -34,
+		},
+		{
+			asset = "SalmonellaModel",
+			name = "SALMONELLA",
+			tint = Color3.fromRGB(238, 146, 108),
+			x = 24,
+			z = -34,
+		},
+		{
+			asset = "KlebsiellaModel",
+			name = "KLEBSIELLA",
+			tint = Color3.fromRGB(168, 228, 118),
+			x = 36,
+			z = -34,
+		},
+	}
+	local hubAssets = ReplicatedStorage:FindFirstChild("Assets")
+	for _, spec in specimens do
+		local sp = HUB_CENTER + Vector3.new(spec.x, 0, spec.z)
+		makeCylinder(
+			arena,
+			`SpecBase_{spec.name}`,
+			1.8,
+			5.4,
+			CFrame.new(sp + Vector3.new(0, 0.9, 0)),
+			Color3.fromRGB(112, 128, 142),
+			"__none__",
+			Enum.Material.Metal,
+			true
+		)
+		local glass = makeCylinder(
+			arena,
+			`SpecTube_{spec.name}`,
+			11.5,
+			4.6,
+			CFrame.new(sp + Vector3.new(0, 7.5, 0)),
+			spec.tint,
+			"__none__",
+			Enum.Material.Glass,
+			false
+		)
+		glass.Transparency = 0.68
+		glass.CanQuery = false
+		local fluid = makeCylinder(
+			arena,
+			`SpecFluid_{spec.name}`,
+			9.4,
+			4.0,
+			CFrame.new(sp + Vector3.new(0, 6.6, 0)),
+			spec.tint,
+			"__none__",
+			Enum.Material.Neon,
+			false
+		)
+		fluid.Transparency = 0.80
+		fluid.CanQuery = false
+		makeCylinder(
+			arena,
+			`SpecCap_{spec.name}`,
+			1.2,
+			5.2,
+			CFrame.new(sp + Vector3.new(0, 13.7, 0)),
+			Color3.fromRGB(98, 114, 128),
+			"__none__",
+			Enum.Material.Metal,
+			false
+		).CanQuery =
+			false
+		local tpl = hubAssets and hubAssets:FindFirstChild(spec.asset)
+		if tpl and tpl:IsA("Model") then
+			local clone = tpl:Clone()
+			clone.Name = `Specimen_{spec.name}`
+			clone:ScaleTo(clone:GetScale() * 1.15)
+			clone:PivotTo(
+				CFrame.new(sp + Vector3.new(0, 6.8, 0)) * CFrame.Angles(0, math.rad(15), 0)
+			)
+			for _, d in clone:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.Anchored = true
+					d.CanCollide = false
+					d.CanQuery = false
+				end
+			end
+			clone:SetAttribute("BioPulse", "sway")
+			clone:SetAttribute("BioPhase", spec.x * 0.1)
+			clone.Parent = arena
+		end
+		ArenaBuilder.makeLabel(glass, spec.name, 8.8, 124, 34, false)
+	end
+
+	-- Lively Hospital Lab Props: side bench w/ microscope, rolling medical cart, bio-cabinet, potted plant, chairs.
+	local function labProp(
+		n: string,
+		sz: Vector3,
+		off: Vector3,
+		col: Color3,
+		mat: Enum.Material?
+	): Part
+		local p = Instance.new("Part")
+		p.Name = n
+		p.Size = sz
+		p.Position = HUB_CENTER + off
+		p.Anchored = true
+		p.Color = col
+		p.Material = mat or Enum.Material.SmoothPlastic
+		p.Parent = arena
+		return p
+	end
+	-- East wall bench + microscope + glowing vial rack.
+	labProp(
+		"LabBench",
+		Vector3.new(4.8, 3.4, 18),
+		Vector3.new(43, 1.7, -8),
+		Color3.fromRGB(168, 186, 198)
+	)
+	labProp(
+		"LabBenchTop",
+		Vector3.new(5.2, 0.35, 18.4),
+		Vector3.new(43, 3.55, -8),
+		Color3.fromRGB(224, 234, 240)
+	)
+	labProp(
+		"MicroscopeBase",
+		Vector3.new(1.6, 0.35, 2.0),
+		Vector3.new(43, 3.9, -12),
+		Color3.fromRGB(64, 78, 92),
+		Enum.Material.Metal
+	)
+	labProp(
+		"MicroscopeArm",
+		Vector3.new(0.45, 2.4, 0.45),
+		Vector3.new(43.5, 5.1, -12.6),
+		Color3.fromRGB(218, 226, 232),
+		Enum.Material.Metal
+	)
+	labProp(
+		"MicroscopeTube",
+		Vector3.new(0.4, 1.6, 0.4),
+		Vector3.new(42.8, 5.8, -11.9),
+		Color3.fromRGB(48, 58, 68),
+		Enum.Material.Metal
+	)
+	for v = -2, 2 do
+		labProp(
+			`BenchVial_{v}`,
+			Vector3.new(0.45, 1.2, 0.45),
+			Vector3.new(42.8, 4.3, -4 + v * 0.9),
+			Color3.fromRGB(92, 212, 232),
+			Enum.Material.Neon
+		).Transparency =
+			0.25
+	end
+	-- Rolling medical cart near patient bed.
+	labProp(
+		"MedCartTop",
+		Vector3.new(3.2, 0.25, 4.4),
+		Vector3.new(12, 3.4, -18),
+		Color3.fromRGB(204, 216, 226),
+		Enum.Material.Metal
+	)
+	labProp(
+		"MedCartBot",
+		Vector3.new(3.2, 0.25, 4.4),
+		Vector3.new(12, 1.3, -18),
+		Color3.fromRGB(168, 182, 194),
+		Enum.Material.Metal
+	)
+	labProp(
+		"MedCartBox",
+		Vector3.new(1.6, 0.9, 1.6),
+		Vector3.new(12, 3.95, -17.2),
+		Color3.fromRGB(238, 118, 134)
+	)
+	-- Bio-containment storage cabinet on west wall.
+	labProp(
+		"BioCabinet",
+		Vector3.new(4.0, 11.0, 14.0),
+		Vector3.new(-44, 5.5, -14),
+		Color3.fromRGB(118, 142, 158),
+		Enum.Material.Metal
+	)
+	labProp(
+		"BioCabinetDoor",
+		Vector3.new(0.25, 9.2, 11.8),
+		Vector3.new(-41.9, 5.5, -14),
+		Color3.fromRGB(162, 218, 228),
+		Enum.Material.Glass
+	).Transparency =
+		0.42
+	-- Wall diagnostic screen echoing target organ.
+	local wallMon = labProp(
+		"WallDiagScreen",
+		Vector3.new(1.0, 6.0, 11.0),
+		Vector3.new(46.5, 11.5, 10),
+		Color3.fromRGB(26, 36, 46),
+		Enum.Material.Metal
+	)
+	local wsg = Instance.new("SurfaceGui")
+	wsg.Face = Enum.NormalId.Left
+	wsg.Parent = wallMon
+	local wlbl = Instance.new("TextLabel")
+	wlbl.Size = UDim2.fromScale(1, 1)
+	wlbl.BackgroundColor3 = Color3.fromRGB(14, 26, 34)
+	wlbl.TextColor3 = Color3.fromRGB(128, 232, 246)
+	wlbl.Font = Enum.Font.FredokaOne
+	wlbl.TextScaled = true
+	wlbl.Text = `DIAGNOSTICS\n{stage.organName}\nCONTAINMENT READY`
+	wlbl.Parent = wsg
+	-- Waiting chairs & potted biotech fern for warmth.
+	for _, cz in { 18, 26 } do
+		labProp(
+			`ChairSeat_{cz}`,
+			Vector3.new(2.8, 0.45, 2.8),
+			Vector3.new(38, 1.8, cz),
+			Color3.fromRGB(68, 136, 156)
+		)
+		labProp(
+			`ChairBack_{cz}`,
+			Vector3.new(0.45, 2.6, 2.8),
+			Vector3.new(39.2, 3.1, cz),
+			Color3.fromRGB(58, 118, 136)
+		)
+		labProp(
+			`ChairLeg_{cz}`,
+			Vector3.new(0.4, 1.6, 0.4),
+			Vector3.new(38, 0.8, cz),
+			Color3.fromRGB(124, 138, 152),
+			Enum.Material.Metal
+		)
+	end
+	makeCylinder(
+		arena,
+		"PlanterPot",
+		2.8,
+		3.8,
+		CFrame.new(HUB_CENTER + Vector3.new(36, 1.4, 32)),
+		Color3.fromRGB(218, 224, 230),
+		"__none__",
+		Enum.Material.SmoothPlastic,
+		true
+	)
+	local foliage = labProp(
+		"PlanterFern",
+		Vector3.new(4.4, 4.2, 4.4),
+		Vector3.new(36, 4.2, 32),
+		Color3.fromRGB(78, 168, 112),
+		Enum.Material.Grass
+	)
+	foliage.Shape = Enum.PartType.Ball
 
 	-- Class Selection NPC (left) & Level/Organ Selection NPC (right).
 	buildDoctorNpc(
@@ -1383,7 +1858,7 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 		HUB_CENTER + Vector3.new(20, 0, -2),
 		HUB_SPAWN_POS,
 		Color3.fromRGB(238, 118, 134),
-		"Select Organ / Deploy",
+		"Diagnostic Scan",
 		function(plr)
 			callbacks.onOpenMenu(plr, "stage")
 		end
@@ -1570,7 +2045,7 @@ end
 
 function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): BuiltWorld
 	local obstacles: { CoverObstacle } = {}
-	local shiftingObstacles: { ShiftingObstacle } = {}
+	local shiftingTerrain: { ShiftingTerrain } = {}
 	local breathingParts: { BreathingPart } = {}
 	local spawnPoints: { SpawnPoint } = {}
 	local stagePads: { [string]: BasePart } = {}
@@ -1624,7 +2099,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 			Color3.fromRGB(178, 134, 172),
 			wallHeight,
 			obstacles,
-			shiftingObstacles,
+			shiftingTerrain,
 			breathingParts,
 			spawnPoints
 		)
@@ -1662,7 +2137,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 			Color3.fromRGB(208, 144, 102),
 			wallHeight,
 			obstacles,
-			shiftingObstacles,
+			shiftingTerrain,
 			breathingParts,
 			spawnPoints
 		)
@@ -1700,7 +2175,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 			Color3.fromRGB(204, 114, 134),
 			wallHeight,
 			obstacles,
-			shiftingObstacles,
+			shiftingTerrain,
 			breathingParts,
 			spawnPoints
 		)
@@ -1743,7 +2218,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 	return {
 		organPart = organPart,
 		obstacles = obstacles,
-		shiftingObstacles = shiftingObstacles,
+		shiftingTerrain = shiftingTerrain,
 		breathingParts = breathingParts,
 		spawnPoints = spawnPoints,
 		wallHeight = wallHeight,

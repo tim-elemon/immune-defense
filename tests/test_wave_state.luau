@@ -60,4 +60,26 @@ for w = 1, 10 do
 end
 assert(adaptCount == 4, "expected 4 adaptation picks across 10 waves, got " .. adaptCount)
 
+-- Killing-blow pathogen tracking and medical fatality reports.
+local stFail = WaveState.new(1)
+assert(WaveState.startNextWave(stFail, 1, "lungs"))
+WaveState.damageOrgan(stFail, 20, "Streptococcus")
+assert(stFail.lastOrganAttackerId == "Streptococcus")
+WaveState.damageOrgan(stFail, 999, "Tuberculosis")
+assert(stFail.phase == "Defeat" and stFail.lastOrganAttackerId == "Tuberculosis")
+WaveState.damageOrgan(stFail, 50, "EColi")
+assert(stFail.lastOrganAttackerId == "Tuberculosis", "must ignore hits after Defeat")
+local head, det = WaveState.getFatalityReport("lungs", stFail.lastOrganAttackerId)
+assert(head:lower():find("tuberculosis") ~= nil, "expected tuberculosis headline: " .. head)
+assert(det:lower():find("mycobacterium") ~= nil, "expected scientific detail: " .. det)
+for eid in WaveState.ENEMIES do
+	local h, d = WaveState.getFatalityReport("heart", eid)
+	assert(#h > 10 and #d > 10)
+	assert(h:lower():find("level") == nil and h:lower():find("game") == nil)
+end
+local fh, fd = WaveState.getFatalityReport("heart", nil)
+assert(fh:lower():find("succumbed") ~= nil and #fd > 10)
+WaveState.resetToHub(stFail, 1)
+assert(stFail.lastOrganAttackerId == nil)
+
 print("test_wave_state ok")
