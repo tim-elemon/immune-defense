@@ -15,8 +15,6 @@ local NAMES = {
 	"ShotFeedback",
 	"SelectClass",
 	"SelectStage",
-	"DeployToLevel",
-	"EnterTestingLab",
 	"LabSetClass",
 	"LabToggleAdaptation",
 	"LabSpawnDummy",

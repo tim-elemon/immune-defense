@@ -306,7 +306,7 @@ local function syncPlayerAmmo(player: Player, data: PlayerData)
 	if not mode then
 		return
 	end
-	local now = time()
+	local now = Workspace:GetServerTimeNow()
 	player:SetAttribute("AmmoMode", data.ammoMode)
 	player:SetAttribute("Ammo", data.magAmmo[data.ammoMode] or mode.magSize)
 	player:SetAttribute("MaxAmmo", mode.magSize)
@@ -513,7 +513,7 @@ local function spawnTracer(a: Vector3, b: Vector3, color: Color3, thick: number?
 	halo.Size = Vector3.new(w * 1.75, w * 1.75, dist)
 	halo.CFrame = cf
 	halo.Parent = getActiveFxFolder()
-	table.insert(fxParts, { part = halo, expiresAt = time() + life })
+	table.insert(fxParts, { part = halo, expiresAt = Workspace:GetServerTimeNow() + life })
 	-- Bright white-hot inner core beam.
 	local core = Instance.new("Part")
 	core.Name = "Tracer"
@@ -526,7 +526,7 @@ local function spawnTracer(a: Vector3, b: Vector3, color: Color3, thick: number?
 	core.Size = Vector3.new(w, w, dist)
 	core.CFrame = cf
 	core.Parent = getActiveFxFolder()
-	table.insert(fxParts, { part = core, expiresAt = time() + life * 0.85 })
+	table.insert(fxParts, { part = core, expiresAt = Workspace:GetServerTimeNow() + life * 0.85 })
 end
 
 local function spawnImpactBurst(pos: Vector3, color: Color3, isWeak: boolean)
@@ -563,7 +563,7 @@ local function spawnImpactBurst(pos: Vector3, color: Color3, isWeak: boolean)
 	em.Parent = holder
 	em:Emit(if isWeak then 16 else 9)
 
-	table.insert(fxParts, { part = holder, expiresAt = time() + 0.42 })
+	table.insert(fxParts, { part = holder, expiresAt = Workspace:GetServerTimeNow() + 0.42 })
 end
 
 local function spawnBlastFx(center: Vector3, radius: number, color: Color3)
@@ -579,7 +579,7 @@ local function spawnBlastFx(center: Vector3, radius: number, color: Color3)
 	part.Color = color
 	part.Transparency = 0.58
 	part.Parent = getActiveFxFolder()
-	table.insert(fxParts, { part = part, expiresAt = time() + 0.22 })
+	table.insert(fxParts, { part = part, expiresAt = Workspace:GetServerTimeNow() + 0.22 })
 end
 
 -- High-visibility bio-burst cytoplasm death VFX (shockwave flash + droplet splatter).
@@ -617,7 +617,7 @@ local function spawnDeathBurst(center: Vector3, color: Color3, scale: number)
 	em.Parent = holder
 	em:Emit(38)
 
-	table.insert(fxParts, { part = holder, expiresAt = time() + 0.76 })
+	table.insert(fxParts, { part = holder, expiresAt = Workspace:GetServerTimeNow() + 0.76 })
 end
 
 -- Walk up ancestors so hits on ANY part inside Visual (body, tail_l, flagellum) register cleanly.
@@ -731,7 +731,7 @@ local function deployTrapAt(owner: Player, dropPos: Vector3)
 	if not data then
 		return
 	end
-	local now = time()
+	local now = Workspace:GetServerTimeNow()
 	local ownedTraps: { number } = {}
 	for idx, t in traps do
 		if t.owner == owner then
@@ -902,7 +902,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 
 	-- Adorn to visible weakpoint so BillboardGui is never culled when Body hitbox is invisible.
 	local hpFill = makeHealthBar(weakpoint, 1.85 * scale + 1.6, def.label)
-	local now = time()
+	local now = Workspace:GetServerTimeNow()
 	table.insert(enemies, {
 		model = model,
 		primary = body,
@@ -971,7 +971,7 @@ local function spawnPuddle(center: Vector3, radius: number, slowFactor: number, 
 		center = center,
 		radius = netR,
 		slowFactor = slowFactor,
-		expiresAt = time() + duration,
+		expiresAt = Workspace:GetServerTimeNow() + duration,
 	})
 end
 
@@ -989,7 +989,9 @@ local function applyKillRewards(owner: Player, mode: Classes.AmmoMode, now: numb
 	if not data then
 		return
 	end
-	data.kills += 1
+	if state.phase ~= "Testing" then
+		data.kills += 1
+	end
 	local cDef = Classes.getClass(data.classId)
 	if cDef and cDef.killHeal > 0 and owner.Character then
 		local hum = owner.Character:FindFirstChildOfClass("Humanoid")
@@ -1029,7 +1031,7 @@ local function applyAreaBlast(
 	mode: Classes.AmmoMode,
 	chainDepth: number?
 )
-	local now = time()
+	local now = Workspace:GetServerTimeNow()
 	local depth = chainDepth or 0
 	spawnBlastFx(center, radius, color)
 	local data = playerData[owner]
@@ -1266,7 +1268,7 @@ local function beginReload(player: Player, data: PlayerData)
 	if not mode then
 		return
 	end
-	local now = time()
+	local now = Workspace:GetServerTimeNow()
 	if now < data.reloadingUntil or (data.magAmmo[data.ammoMode] or 0) >= mode.magSize then
 		return
 	end
@@ -1308,14 +1310,15 @@ local function rebuildWorldAndHub(stageId: string)
 			remotes.OpenHubMenu:FireClient(plr, kind)
 		end,
 		onDeploy = function()
-			if (time() - deployDebounce) < 1.2 then
+			if (Workspace:GetServerTimeNow() - deployDebounce) < 1.2 then
 				return
 			end
-			deployDebounce = time()
+			deployDebounce = Workspace:GetServerTimeNow()
 			clearEntities()
 			for _, p in getConnectedPlayers() do
 				local d = playerData[p]
 				d.owned = {}
+				d.kills = 0
 				d.offered = {}
 				d.offeredList = {}
 				d.magAmmo = initMagazines(d.classId)
@@ -1333,10 +1336,10 @@ local function rebuildWorldAndHub(stageId: string)
 			startWaveIfReady()
 		end,
 		onEnterLab = function()
-			if (time() - deployDebounce) < 1.0 then
+			if (Workspace:GetServerTimeNow() - deployDebounce) < 1.0 then
 				return
 			end
-			deployDebounce = time()
+			deployDebounce = Workspace:GetServerTimeNow()
 			clearEntities()
 			WaveState.enterTesting(state)
 			teleportSquad(world.labSpawnPos)
@@ -1486,7 +1489,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, _origin, dir)
 	if not cDef or not cDef.ability then
 		return
 	end
-	local now = time()
+	local now = Workspace:GetServerTimeNow()
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -1731,39 +1734,6 @@ remotes.SelectStage.OnServerEvent:Connect(function(_, stageId)
 	end
 end)
 
-remotes.DeployToLevel.OnServerEvent:Connect(function()
-	if state.phase ~= "Hub" then
-		return
-	end
-	clearEntities()
-	for _, p in getConnectedPlayers() do
-		local d = playerData[p]
-		d.owned = {}
-		d.magAmmo = initMagazines(d.classId)
-		d.reloadingUntil = 0
-		d.abilityReadyAt = 0
-		d.rallyUntil = 0
-		d.deathCount = 0
-		d.isDead = false
-		d.respawnAt = 0
-		updateOwnedAttribute(p, d)
-		syncPlayerAmmo(p, d)
-		syncPlayerLife(p, d)
-	end
-	teleportSquad(world.arenaSpawnPos)
-	startWaveIfReady()
-end)
-
-remotes.EnterTestingLab.OnServerEvent:Connect(function()
-	clearEntities()
-	WaveState.enterTesting(state)
-	teleportSquad(world.labSpawnPos)
-	spawnEnemy("EColi", world.labCenter + Vector3.new(-22, 6.2, -20), true)
-	spawnEnemy("Staphylococcus", world.labCenter + Vector3.new(0, 6.8, -22), true)
-	spawnEnemy("Streptococcus", world.labCenter + Vector3.new(24, 6.2, -20), true)
-	syncAttributes()
-end)
-
 remotes.LabSetClass.OnServerEvent:Connect(function(player, classId)
 	if state.phase == "Testing" and typeof(classId) == "string" then
 		setPlayerClass(player, classId)
@@ -1856,7 +1826,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	if not mode then
 		return
 	end
-	local now = time()
+	local now = Workspace:GetServerTimeNow()
 	local char = player.Character
 	local humForRate = char and char:FindFirstChildOfClass("Humanoid")
 	local hpRatio = if humForRate and humForRate.MaxHealth > 0
@@ -2094,20 +2064,21 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 				if hit.echoRipple then
 					spawnBlastFx(hitPos, rad, Color3.fromRGB(92, 238, 255))
 				end
-				for si = #enemies, 1, -1 do
-					local other = enemies[si]
-					if (other.primary.Position - hitPos).Magnitude <= rad then
+				-- Snapshot: a cascade kill inside the loop removes other enemies and shifts indices.
+				for _, other in table.clone(enemies) do
+					local si = table.find(enemies, other)
+					if si and (other.primary.Position - hitPos).Magnitude <= rad then
 						local sHit = CombatMath.resolveHit(mode, data.owned, {
 							kind = "enemy",
 							slowed = other.slowUntil > now,
 							tagged = other.taggedUntil > now,
-							weakpoint = (si == ei) and isWeak,
+							weakpoint = (other == enemy) and isWeak,
 							shotNumber = data.shotCounter,
 						})
 						if hit.echoRipple and hit.echoDamage > 0 then
 							sHit.damage += hit.echoDamage
 						end
-						if si ~= ei then
+						if other ~= enemy then
 							sHit.rootDuration = 0
 						end
 						if applyEnemyDamage(si, sHit, player, mode, false, now) then
@@ -2152,7 +2123,7 @@ remotes.PickAdaptation.OnServerEvent:Connect(function(player, adaptationId)
 end)
 
 RunService.Heartbeat:Connect(function(dt)
-	local now = time()
+	local now = Workspace:GetServerTimeNow()
 	if
 		(state.phase == "Defeat" or state.phase == "Victory")
 		and lastClearedPhase ~= state.phase
@@ -2163,9 +2134,8 @@ RunService.Heartbeat:Connect(function(dt)
 		lastClearedPhase = state.phase
 	end
 
-	local serverNow = Workspace:GetServerTimeNow()
 	for player, data in playerData do
-		if data.isDead and serverNow >= data.respawnAt then
+		if data.isDead and now >= data.respawnAt then
 			local targetPos = if state.phase == "Wave"
 					or state.phase == "Waiting"
 					or state.phase == "Adaptation"
@@ -2645,7 +2615,7 @@ RunService.Heartbeat:Connect(function(dt)
 			if (now - enemy.lastAttackTime) >= enemy.attackCooldown then
 				enemy.lastAttackTime = now
 				enemy.model:SetAttribute("AttackKind", "ranged")
-				enemy.model:SetAttribute("AttackPulseAt", serverNow)
+				enemy.model:SetAttribute("AttackPulseAt", now)
 				local boltOrigin = enemy.weakpoint.Position
 				local boltDir = (targetPos - boltOrigin).Unit
 				local bolt = Instance.new("Part")
@@ -2676,8 +2646,8 @@ RunService.Heartbeat:Connect(function(dt)
 				if (now - enemy.lastAttackTime) >= enemy.attackCooldown then
 					enemy.lastAttackTime = now
 					enemy.model:SetAttribute("AttackKind", "melee")
-					enemy.model:SetAttribute("AttackPulseAt", serverNow)
-					local pd = playerData[nearestPlayer]
+					enemy.model:SetAttribute("AttackPulseAt", now)
+					local pd = playerData[targetPlayer]
 					if pd then
 						pd.lastDamagedAt = now
 					end

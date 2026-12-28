@@ -37,7 +37,6 @@ local returnHubRemote = Remotes.waitFor("ReturnToHub")
 local openMenuRemote = Remotes.waitFor("OpenHubMenu")
 local selectClassRemote = Remotes.waitFor("SelectClass")
 local selectStageRemote = Remotes.waitFor("SelectStage")
-local deployRemote = Remotes.waitFor("DeployToLevel")
 local grapplePullRemote = Remotes.waitFor("GrapplePull")
 local organHitRemote = Remotes.waitFor("OrganHit")
 
@@ -2361,6 +2360,7 @@ refreshHud()
 
 RunService.RenderStepped:Connect(function(dt)
 	local now = time()
+	local serverNow = Workspace:GetServerTimeNow()
 	local phase = Workspace:GetAttribute("Phase") or "Hub"
 	local modalOpen = isModalOpen()
 	local dead = isDeadState()
@@ -2413,7 +2413,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	local rallyRem = math.max(0, ((player:GetAttribute("RallyUntil") or 0) :: number) - now)
+	local rallyRem = math.max(0, ((player:GetAttribute("RallyUntil") or 0) :: number) - serverNow)
 	local rallyActive = rallyRem > 0.05
 	rallyChip.Visible = inCombat and not modalOpen and rallyActive
 	if rallyActive then
@@ -2452,7 +2452,7 @@ RunService.RenderStepped:Connect(function(dt)
 			abilityCdText.TextColor3 = if canPay then C.Danger else C.Muted
 		else
 			local readyAt = (player:GetAttribute("AbilityReadyAt") or 0) :: number
-			local rem = math.max(0, readyAt - now)
+			local rem = math.max(0, readyAt - serverNow)
 			local isReady = rem <= 0.05
 			abilityImg.Image = if isReady
 				then UiStyle.ABILITY_READY_IMAGE
@@ -2678,9 +2678,13 @@ RunService.RenderStepped:Connect(function(dt)
 		and (player:GetAttribute("Ammo") or 0) > 0
 		and mode
 	then
-		local savageActive = now < ((player:GetAttribute("SavageUntil") or 0) :: number)
-		localFireCooldown =
-			CombatMath.getEffectiveFireCooldown(mode.fireCooldown, rallyActive or savageActive)
+		local savageActive = serverNow < ((player:GetAttribute("SavageUntil") or 0) :: number)
+		localFireCooldown = CombatMath.getEffectiveFireCooldown(
+			mode.fireCooldown,
+			rallyActive or savageActive,
+			parseOwnedSet(),
+			if hum then hum.Health / math.max(1, hum.MaxHealth) else 1
+		)
 		muzzleFlashUntil = now + 0.045
 		recoilOffset = math.min(0.24, recoilOffset + mode.recoilKick)
 		camera.CFrame = cf * CFrame.Angles(mode.recoilPitch * (1 - adsAlpha * 0.35), 0, 0)

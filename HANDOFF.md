@@ -30,6 +30,7 @@ lune run tests/smoke.luau
 lune run tests/test_adaptations.luau
 lune run tests/test_combat_math.luau
 lune run tests/test_wave_state.luau
+lune run tests/test_game_server.luau
 rojo build -o /tmp/immune-defense.rbxl && rm -f /tmp/immune-defense.rbxl
 ```
 
@@ -49,13 +50,13 @@ Studio & Git notes:
 | `src/shared/CombatMath.luau` | Pure math helpers (no `Vector3` global so Lune runs cleanly): hit resolution, weakpoint mult, reload/fire-rate scaling, B-Cell kill scaling & chain params, NKT hook range & 1s refund check, movement constants (`SLIDE_SPEED`, `JUMP_POWER`, `WALL_JUMP_*`), 3D swim pose & obstacle steering |
 | `src/shared/Stages.luau` | 3 stages (`heart`, `lungs`, `liver`), 4 pathogen species per stage, organ max HP & spawn radii |
 | `src/shared/WaveState.luau` | 10-wave progression, `ADAPTATION_EVERY_WAVES = 2`, `ADAPTATION_DURATION = 25`, `SHIFT_WAIT_DURATION = 10`, passive organ regen (`1 HP/s`), pathogen-specific medical fatality reports |
-| `src/shared/Remotes.luau` | `ImmuneDefenseRemotes` folder (`FireShot`, `SwitchAmmo`, `Reload`, `UseAbility`, `PickAdaptation`, `OfferAdaptations`, `ShotFeedback`, `SelectClass`, `SelectStage`, `DeployToLevel`, `EnterTestingLab`, `LabSetClass`, `LabToggleAdaptation`, `LabSpawnDummy`, `ReturnToHub`, `OpenHubMenu`, `GrapplePull`, `OrganHit`) |
+| `src/shared/Remotes.luau` | `ImmuneDefenseRemotes` folder (`FireShot`, `SwitchAmmo`, `Reload`, `UseAbility`, `PickAdaptation`, `OfferAdaptations`, `ShotFeedback`, `SelectClass`, `SelectStage`, `LabSetClass`, `LabToggleAdaptation`, `LabSpawnDummy`, `ReturnToHub`, `OpenHubMenu`, `GrapplePull`, `OrganHit`) |
 | `src/server/ArenaBuilder.luau` | Hospital Hub (`Dr. Ryan`, `Dr. Bernstein`, `Patient #07` deploy, 6 specimen tubes, Lab test-tube portal), Testing Lab chamber, organ-shaped enclosed arenas (`Heart`, `Lungs`, `Liver`), solid roof/floor slabs, shifting terrain hills/ceilings, spawn tunnels, bloodstream bubbles, smooth shadowless lighting |
 | `src/server/GameServer.server.luau` | Authoritative combat, multi-pellet shotgun path, sleek barrel-origin tracers, impact/death VFX in `Workspace.ImmuneActiveFx`, 3D swimming enemy AI, anti-stuck failsafe, `NETosisTrap`, `Rallying Ligands`, `Clonal Strike`, `Grappling Hook`, 10s post-adaptation shift wait, `OrganHit` broadcasts |
 | `src/client/InputAndHud.client.luau` | FPS viewmodels + ADS/scope + peristaltic reload, movement (fast walk/sprint, infinite slide + slide-hop, high jump, 8-dir wall jump), hand-drawn HUD (`Cell Integrity:`, `156×156` ability sphincter, edge-docked 11-bullet belt, inked hotbar, `[V]` owned-adaptations inspector), Hub NPC menus (`Dr. Ryan` 4-card class picker, `Dr. Bernstein` stage/diagnostic picker), Lab menu (`[G / B]`), Audio API SFX |
 | `src/client/EnemyAnimator.client.luau` | 60 FPS swim/wag/attack animations + organic arena breathing (`BioPulse`) |
 | `src/client/UiStyle.luau` | Inked wine-crimson & cream palette, `FredokaOne`/`Nunito` organic fonts, uploaded UI sprite IDs, `cellImageForRatio` |
-| `tests/` | `smoke.luau`, `test_adaptations.luau`, `test_combat_math.luau`, `test_wave_state.luau` |
+| `tests/` | `smoke.luau`, `test_adaptations.luau`, `test_combat_math.luau`, `test_wave_state.luau`, `test_game_server.luau` (runs the real server script against stand-in Roblox services) |
 | `assets/sculta/` | `.sculta` source scripts, `.glb` exports, `.png` quad previews (incl. `bcell_sniper.*`, `nkt_shotgun.*`) |
 | `assets/ui/` | Hand-drawn HUD PNGs (`abilityready.png`, `abilitydown.png`, `ammocounter.png`, `ammocounter_empty.png`, `ammocounter_bullets.png`, 6 `cell*.png`, `hud_slot*.png`) |
 | `docs/adaptation-review.html` | Self-contained adaptation feedback tool (`localStorage` + Copy Markdown); covers original Macrophage/Neutrophil pool (update if reviewing B-Cell/NKT) |
@@ -116,6 +117,7 @@ Studio & Git notes:
 
 ## 6. Key Gotchas (Do Not Regress)
 
+0. **Server timestamps use `Workspace:GetServerTimeNow()`, never `time()`**, because clients compare them to their own clock and `time()` differs per machine.
 1. **No `Vector3` inside `CombatMath.luau`** — keep functions on pure numbers so Lune unit tests run outside Roblox.
 2. **All transient FX belong in `Workspace.ImmuneActiveFx`** — `clearEntities()` wipes it on return-to-hub, victory, and defeat so `NETosisTrap` never lingers.
 3. **Hitbox lookups use `findEnemyAncestor(inst)`** (not `FindFirstAncestorOfClass("Model")`), because Sculta models nest inside a `Visual` child model.
@@ -129,8 +131,10 @@ Studio & Git notes:
 
 ## 7. Open Items & Suggested Next Checks
 
-- **User decision pending:** Replacement adaptation for the cut Macrophage `Overclocked Golgi` slot (earlier feedback ended mid-sentence: `"Change this to"`).
-- **Clarification if requested:** B-Cell kill scaling is currently **additive** (`+5%` max HP per `10` kills, capped at `100%`). Confirm whether user prefers multiplicative (`×1.05`).
+- **Decided:** the cut Macrophage `Overclocked Golgi` slot stays empty for now.
+- **Decided:** B-Cell kill scaling is additive (`+5%` per `10` kills, capped at `100%`), resets every run, and ignores Testing Lab kills.
+- **Decided:** phones are a target platform. There are no touch controls yet and several menus use fixed pixel widths (class menu: `980`).
+- **Missing source:** `assets/sculta/nkt_shotgun.sculta` is not in the repo; only the exported `.glb` and `.png` are.
 - **Live checks still worth doing during next playtest:**
   - NKT enemy hook → kill within `1.0s` cooldown refund + terrain grapple zip feel + `double_lash` / `killer_slam`.
   - B-Cell scoped `BCellScope` ADS overlay + on-kill chain bolt + multi-enemy `Clonal Strike` in a real wave.
