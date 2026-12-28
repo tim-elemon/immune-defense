@@ -311,15 +311,47 @@ local function syncPlayerLife(player: Player, data: PlayerData)
 	player:SetAttribute("RespawnAt", data.respawnAt)
 end
 
+-- Ground-raycasted safe spawn position so players NEVER spawn trapped inside shifting spheres.
+local function getSafeSpawnPos(pos: Vector3): Vector3
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local ex: { Instance } = {}
+	for _, p in getConnectedPlayers() do
+		if p.Character then
+			table.insert(ex, p.Character)
+		end
+	end
+	for _, e in enemies do
+		table.insert(ex, e.model)
+	end
+	local arenaFolder = Workspace:FindFirstChild("ImmuneArena")
+	if arenaFolder then
+		for _, sub in { "SpawnTunnels", "ProceduralBioVfx", "TestTubeTrigger", "HubCeiling" } do
+			local obj = arenaFolder:FindFirstChild(sub)
+			if obj then
+				table.insert(ex, obj)
+			end
+		end
+	end
+	rp.FilterDescendantsInstances = ex
+	-- Start just above target height so enclosed Hub/Lab ceilings are never hit.
+	local hit = Workspace:Raycast(Vector3.new(pos.X, pos.Y + 20, pos.Z), Vector3.new(0, -64, 0), rp)
+	if hit then
+		return Vector3.new(pos.X, hit.Position.Y + 4.5, pos.Z)
+	end
+	return pos
+end
+
 local function respawnPlayerAt(player: Player, data: PlayerData, targetPos: Vector3)
 	data.isDead = false
 	data.respawnAt = 0
 	syncPlayerLife(player, data)
+	local safePos = getSafeSpawnPos(targetPos)
 	player:LoadCharacter()
 	local char = player.Character or player.CharacterAdded:Wait()
 	task.defer(function()
 		if char.Parent then
-			char:PivotTo(CFrame.new(targetPos))
+			char:PivotTo(CFrame.new(safePos))
 		end
 	end)
 end
@@ -328,11 +360,12 @@ local function teleportSquad(targetPos: Vector3)
 	local squad = getConnectedPlayers()
 	for i, player in squad do
 		local spread = Vector3.new(((i - 1) - (#squad - 1) / 2) * 5, 0, 0)
+		local safePos = getSafeSpawnPos(targetPos + spread)
 		local data = playerData[player]
 		if data and (data.isDead or not player.Character) then
-			task.spawn(respawnPlayerAt, player, data, targetPos + spread)
+			task.spawn(respawnPlayerAt, player, data, safePos)
 		elseif player.Character then
-			player.Character:PivotTo(CFrame.new(targetPos + spread))
+			player.Character:PivotTo(CFrame.new(safePos))
 			local hum = player.Character:FindFirstChildOfClass("Humanoid")
 			if hum then
 				hum.Health = hum.MaxHealth
@@ -1221,7 +1254,7 @@ local function onPlayerReady(player: Player)
 			else world.hubSpawnPos
 		task.defer(function()
 			if char.Parent then
-				char:PivotTo(CFrame.new(spawnTarget))
+				char:PivotTo(CFrame.new(getSafeSpawnPos(spawnTarget)))
 			end
 		end)
 		local hum = char:WaitForChild("Humanoid", 5) :: Humanoid?
@@ -1796,13 +1829,12 @@ RunService.Heartbeat:Connect(function(dt)
 							local dx = rt.Position.X - st.part.Position.X
 							local dz = rt.Position.Z - st.part.Position.Z
 							local horiz = math.sqrt(dx * dx + dz * dz)
-							local topY = nextY + st.radius
-							if
-								horiz < st.radius * 0.65
-								and rt.Position.Y >= topY - 4
-								and rt.Position.Y <= topY + 6
-							then
-								rt.CFrame += Vector3.new(0, deltaY, 0)
+							if horiz < st.radius * 0.92 then
+								local surfY = nextY
+									+ math.sqrt(math.max(0, st.radius * st.radius - horiz * horiz))
+								if rt.Position.Y >= surfY - 4 and rt.Position.Y <= surfY + 6 then
+									rt.CFrame += Vector3.new(0, deltaY, 0)
+								end
 							end
 						end
 					end

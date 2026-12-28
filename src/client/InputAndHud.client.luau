@@ -276,27 +276,6 @@ rallyText.TextSize = 11
 rallyText.Text = "RALLYING LIGANDS · 6.0s"
 rallyText.Parent = rallyChip
 
--- HUB BOTTOM STRIP.
-local hubStrip = UiStyle.glassPanel(
-	screenGui,
-	UDim2.fromOffset(680, 46),
-	UDim2.new(0.5, -340, 1, -66),
-	14,
-	C.FleshBorder
-)
-UiStyle.addDroplets(hubStrip, 2)
-hubStrip.Visible = false
-
-local hubHint = Instance.new("TextLabel")
-hubHint.Size = UDim2.new(1, -28, 1, 0)
-hubHint.Position = UDim2.fromOffset(14, 0)
-hubHint.BackgroundTransparency = 1
-hubHint.TextColor3 = C.Text
-hubHint.Font = UiStyle.FONT_TITLE
-hubHint.TextSize = 13
-hubHint.Text = ""
-hubHint.Parent = hubStrip
-
 local SharedStages = require(Shared:WaitForChild("Stages"))
 local SharedWaves = require(Shared:WaitForChild("WaveState"))
 
@@ -1555,17 +1534,17 @@ syncCameraLock = function()
 		end
 	end
 
-	-- Dedicated clean clinical Hub lighting vs warm moody organ ambient.
+	-- Soft calm clinical Hub lighting (not blinding white) vs warm moody organ ambient.
 	if inHub then
-		Lighting.Ambient = Color3.fromRGB(168, 180, 192)
-		Lighting.OutdoorAmbient = Color3.fromRGB(144, 158, 170)
+		Lighting.Ambient = Color3.fromRGB(108, 120, 132)
+		Lighting.OutdoorAmbient = Color3.fromRGB(84, 96, 108)
 		Lighting.FogEnd = 900
-		Lighting.ExposureCompensation = 0.08
+		Lighting.ExposureCompensation = -0.14
 	elseif phase == "Testing" then
-		Lighting.Ambient = Color3.fromRGB(132, 150, 162)
-		Lighting.OutdoorAmbient = Color3.fromRGB(108, 126, 140)
+		Lighting.Ambient = Color3.fromRGB(116, 132, 144)
+		Lighting.OutdoorAmbient = Color3.fromRGB(92, 108, 120)
 		Lighting.FogEnd = 700
-		Lighting.ExposureCompensation = -0.05
+		Lighting.ExposureCompensation = -0.12
 	else
 		local sid = tostring(Workspace:GetAttribute("StageId") or "heart")
 		if sid == "lungs" then
@@ -1586,7 +1565,6 @@ syncCameraLock = function()
 	UiStyle.tween(modalBlur, UiStyle.FAST_TWEEN, { Size = if modalOpen then 12 else 0 })
 
 	-- Zero top/bottom HUD chrome in Hub, and minimal text during combat.
-	hubStrip.Visible = false
 	topPill.Visible = not inHub and not modalOpen
 	combatLeft.Visible = not inHub and not modalOpen and not dead
 	hotbarFrame.Visible = not inHub and not modalOpen and not dead

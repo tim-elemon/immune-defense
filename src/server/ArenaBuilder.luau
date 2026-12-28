@@ -359,6 +359,27 @@ local function addPadSurfaceText(pad: BasePart, text: string, maxDist: number)
 	lbl.Parent = sg
 end
 
+local function addSurfacePlaque(
+	part: BasePart,
+	face: Enum.NormalId,
+	text: string,
+	bgColor: Color3?,
+	textColor: Color3?
+)
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = face
+	sg.MaxDistance = 80
+	sg.Parent = part
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundColor3 = bgColor or Color3.fromRGB(24, 34, 42)
+	lbl.TextColor3 = textColor or Color3.fromRGB(236, 246, 250)
+	lbl.Font = Enum.Font.FredokaOne
+	lbl.TextScaled = true
+	lbl.Text = text
+	lbl.Parent = sg
+end
+
 -- Seeded procedural biological detail instancing (hanging tendons, lipid beads, pulsing wall veins).
 -- Strictly non-colliding so players & pathogens never snag.
 local function populateProceduralDetail(
@@ -602,11 +623,12 @@ local function buildOrganicChamber(
 	local rngFloor =
 		Random.new(if stageId == "lungs" then 501 elseif stageId == "liver" then 607 else 409)
 	-- Broad gently domed central crest for the Organ & player spawn.
+	local centerFloorY = ArenaBuilder.getFloorY(stageId, 0, 0)
 	makeHillDome(
 		arena,
 		"FloorCenterCrest",
 		0,
-		ArenaBuilder.getFloorY(stageId, 0, 0),
+		centerFloorY,
 		0,
 		155,
 		floorColor,
@@ -615,14 +637,24 @@ local function buildOrganicChamber(
 	)
 	for ring = 1, 3 do
 		local count = if ring == 1 then 10 elseif ring == 2 then 14 else 16
-		local rFrac = if ring == 1 then 0.30 elseif ring == 2 then 0.58 else 0.84
+		local rFrac = if ring == 1 then 0.56 elseif ring == 2 then 0.72 else 0.88
 		for i = 0, count - 1 do
 			local theta = (i / count) * math.pi * 2 + ring * 0.42 + rngFloor:NextNumber(-0.14, 0.14)
-			local r = stagePerimeterRadius(stageId, theta)
-				* (rFrac + rngFloor:NextNumber(-0.06, 0.06))
+			local r = math.max(
+				96,
+				stagePerimeterRadius(stageId, theta) * (rFrac + rngFloor:NextNumber(-0.05, 0.05))
+			)
 			local x, z = math.cos(theta) * r, math.sin(theta) * r
+			local dist = math.sqrt(x * x + z * z)
+			local rad = rngFloor:NextNumber(52, 72)
+			-- Ensure no shifting hill sphere ever reaches into the player spawn crest (r < 44).
+			if dist - rad < 44 then
+				rad = math.max(24, dist - 44)
+			end
 			local surfY = ArenaBuilder.getFloorY(stageId, x, z)
-			local rad = rngFloor:NextNumber(88, 128)
+			if dist < 130 then
+				surfY = math.min(surfY, centerFloorY + 0.8)
+			end
 			local hill = makeHillDome(
 				arena,
 				`FloorHill_{ring}_{i}`,
@@ -634,45 +666,32 @@ local function buildOrganicChamber(
 				floorMat,
 				Enum.Material.Slate
 			)
-			-- Register floor domes for smooth vertical terrain shifting across 4 wave variations.
-			local offsets = {
-				0,
-				math.sin(i * 1.3 + ring) * 9.5 + 2.0,
-				math.cos(i * 1.7 + ring * 0.8) * 10.5 - 2.0,
-				math.sin(i * 2.1 - ring * 1.2) * 8.5 + 1.0,
-			}
 			table.insert(shiftingTerrain, {
 				part = hill,
 				baseY = hill.Position.Y,
-				variantOffsetsY = offsets,
+				variantOffsetsY = {
+					0,
+					math.sin(i * 1.3 + ring) * 8.0 + 1.5,
+					math.cos(i * 1.7 + ring * 0.8) * 9.0 - 1.5,
+					math.sin(i * 2.1 - ring * 1.2) * 7.5 + 1.0,
+				},
 				targetY = hill.Position.Y,
 				isFloor = true,
 				radius = rad,
 			})
-			-- Give outer ring hills a very gentle slow breathing heave (organic terrain movement).
-			if ring == 2 and i % 3 == 0 then
-				table.insert(breathingParts, {
-					part = hill,
-					basePos = hill.Position,
-					phase = rngFloor:NextNumber(0, math.pi * 2),
-					amp = 1.4,
-					freq = 0.72,
-				})
-			end
 		end
 	end
-	-- Gentle low breathing floor cushions that shift vertically between rounds.
 	for i = 1, 14 do
 		local a = rngFloor:NextNumber(0, math.pi * 2)
-		local r = stagePerimeterRadius(stageId, a) * rngFloor:NextNumber(0.24, 0.80)
+		local r = math.max(92, stagePerimeterRadius(stageId, a) * rngFloor:NextNumber(0.46, 0.82))
 		local x, z = math.cos(a) * r, math.sin(a) * r
 		local surfY = ArenaBuilder.getFloorY(stageId, x, z)
-		local rad = rngFloor:NextNumber(34, 48)
+		local rad = rngFloor:NextNumber(28, 40)
 		local bump = makeHillDome(
 			arena,
 			`FloorBump_{i}`,
 			x,
-			surfY + 2.2,
+			surfY + 1.5,
 			z,
 			rad,
 			ribColor,
@@ -684,23 +703,14 @@ local function buildOrganicChamber(
 			baseY = bump.Position.Y,
 			variantOffsetsY = {
 				0,
-				math.cos(i * 1.9) * 8.0 + 3.5,
-				math.sin(i * 1.5) * 7.5 - 3.0,
-				math.cos(i * 2.4 + 0.7) * 9.0,
+				math.cos(i * 1.9) * 6.5 + 2.5,
+				math.sin(i * 1.5) * 6.0 - 2.5,
+				math.cos(i * 2.4 + 0.7) * 7.5,
 			},
 			targetY = bump.Position.Y,
 			isFloor = true,
 			radius = rad,
 		})
-		if i % 2 == 0 then
-			table.insert(breathingParts, {
-				part = bump,
-				basePos = bump.Position,
-				phase = rngFloor:NextNumber(0, math.pi * 2),
-				amp = 1.15,
-				freq = 0.95,
-			})
-		end
 	end
 
 	local segs = 40
@@ -1081,7 +1091,6 @@ local function placeOrganObjective(
 	heartLight.Range = 210
 	heartLight.Parent = organ
 
-	ArenaBuilder.makeLabel(organ, stage.organName, 9.0, 250, 190, true)
 	return organ
 end
 
@@ -1190,7 +1199,6 @@ local function buildDoctorNpc(
 	prompt.Parent = torso
 	prompt.Triggered:Connect(onTrigger)
 
-	ArenaBuilder.makeLabel(head, roleTitle, 1.9, 210, 48, false)
 	npc.PrimaryPart = torso
 	npc.Parent = parent
 	return npc
@@ -1203,7 +1211,7 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 	floor.Size = Vector3.new(96, 2, 84)
 	floor.Position = HUB_CENTER + Vector3.new(0, -1, 0)
 	floor.Anchored = true
-	floor.Color = Color3.fromRGB(156, 172, 186)
+	floor.Color = Color3.fromRGB(138, 152, 166)
 	floor.Material = Enum.Material.SmoothPlastic
 	floor.Parent = arena
 
@@ -1232,7 +1240,7 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 		w.Size = wd[2]
 		w.Position = HUB_CENTER + wd[1]
 		w.Anchored = true
-		w.Color = Color3.fromRGB(188, 202, 214)
+		w.Color = Color3.fromRGB(164, 178, 192)
 		w.Material = Enum.Material.SmoothPlastic
 		w.Parent = arena
 		-- Crisp teal accent band around lab perimeter.
@@ -1268,9 +1276,9 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 			panel.Transparency = 0
 			panel.Parent = arena
 			local pl = Instance.new("PointLight")
-			pl.Color = Color3.fromRGB(236, 248, 255)
-			pl.Brightness = 1.15
-			pl.Range = 76
+			pl.Color = Color3.fromRGB(214, 234, 246)
+			pl.Brightness = 0.58
+			pl.Range = 54
 			pl.Parent = panel
 		end
 	end
@@ -1550,7 +1558,6 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 	deployPrompt.Triggered:Connect(function(plr)
 		callbacks.onDeploy(plr)
 	end)
-	ArenaBuilder.makeLabel(pHead, "PATIENT #07", 3.1, 180, 56, false)
 
 	-- ENEMY SPECIMEN GLASS TEST TUBES (6 real pathogen models floating inside backlit fluid!).
 	local specimens = {
@@ -1668,7 +1675,22 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 			clone:SetAttribute("BioPhase", spec.x * 0.1)
 			clone.Parent = arena
 		end
-		ArenaBuilder.makeLabel(glass, spec.name, 8.8, 124, 34, false)
+		local plaque = Instance.new("Part")
+		plaque.Name = `SpecPlaque_{spec.name}`
+		plaque.Size = Vector3.new(4.2, 1.1, 0.25)
+		plaque.Position = sp + Vector3.new(0, 1.1, 2.75)
+		plaque.Anchored = true
+		plaque.CanCollide = false
+		plaque.Color = Color3.fromRGB(32, 44, 54)
+		plaque.Material = Enum.Material.Metal
+		plaque.Parent = arena
+		addSurfacePlaque(
+			plaque,
+			Enum.NormalId.Back,
+			spec.name,
+			Color3.fromRGB(20, 30, 38),
+			spec.tint
+		)
 	end
 
 	-- Lively Hospital Lab Props: side bench w/ microscope, rolling medical cart, bio-cabinet, potted plant, chairs.
@@ -1850,6 +1872,7 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 	classDesk.Anchored = true
 	classDesk.Color = Color3.fromRGB(114, 148, 168)
 	classDesk.Parent = arena
+	addSurfacePlaque(classDesk, Enum.NormalId.Back, "DR. HALE\nIMMUNOLOGY")
 
 	buildDoctorNpc(
 		arena,
@@ -1869,6 +1892,7 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 	stageDesk.Anchored = true
 	stageDesk.Color = Color3.fromRGB(114, 148, 168)
 	stageDesk.Parent = arena
+	addSurfacePlaque(stageDesk, Enum.NormalId.Back, "DR. PARK\nDIAGNOSTICS")
 
 	-- GIANT WALK-IN GLASS TEST TUBE PORTAL leading to the Testing Lab!
 	local tubePos = HUB_CENTER + Vector3.new(-32, 0, 20)
@@ -1916,7 +1940,23 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 	tubeEm.Speed = NumberRange.new(3, 7)
 	tubeEm.Lifetime = NumberRange.new(2, 3.5)
 	tubeEm.Parent = tubeBase
-	ArenaBuilder.makeLabel(tubeCap, "TESTING LAB", 3.2, 184, 44, false)
+	local labSign = Instance.new("Part")
+	labSign.Name = "TestTubeSign"
+	labSign.Size = Vector3.new(7.4, 1.9, 0.35)
+	labSign.CFrame = CFrame.new(tubePos + Vector3.new(4.2, 2.2, 5.2))
+		* CFrame.Angles(0, math.rad(35), 0)
+	labSign.Anchored = true
+	labSign.CanCollide = false
+	labSign.Color = Color3.fromRGB(36, 48, 58)
+	labSign.Material = Enum.Material.Metal
+	labSign.Parent = arena
+	addSurfacePlaque(
+		labSign,
+		Enum.NormalId.Back,
+		"TESTING LAB",
+		Color3.fromRGB(16, 30, 38),
+		Color3.fromRGB(132, 242, 255)
+	)
 	local trigger = Instance.new("Part")
 	trigger.Name = "TestTubeTrigger"
 	trigger.Size = Vector3.new(9.5, 10, 9.5)
@@ -2034,7 +2074,7 @@ local function buildTestTubeLab(arena: Folder, callbacks: BuildCallbacks)
 		true
 	)
 	exitBase.Transparency = 0.25
-	ArenaBuilder.makeLabel(exitBase, "RETURN TO HUB", 4.5, 190, 38, false)
+	addPadSurfaceText(exitBase, "HUB", 90)
 	exitBase.Touched:Connect(function(hit)
 		local plr = Players:GetPlayerFromCharacter(hit.Parent)
 		if plr then
@@ -2213,7 +2253,13 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 	allyHum.Parent = allyModel
 	allyModel.PrimaryPart = allyRoot
 	allyModel.Parent = arena
-	ArenaBuilder.makeLabel(allyRoot, "ALLY DUMMY (HEAL ME)", 4.8, 210, 80, false)
+	addSurfacePlaque(
+		allyRoot,
+		Enum.NormalId.Back,
+		"ALLY",
+		Color3.fromRGB(28, 72, 48),
+		Color3.fromRGB(220, 255, 232)
+	)
 
 	return {
 		organPart = organPart,
