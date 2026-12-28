@@ -267,7 +267,8 @@ refresh()
 local function crosshairOnEnemy(): boolean
 	local mode = Classes.getMode(
 		tostring(player:GetAttribute("ClassId") or "Macrophage"),
-		tostring(player:GetAttribute("AmmoMode") or "Phagocyte")
+		tostring(player:GetAttribute("AmmoMode") or "Phagocyte"),
+		player:GetAttribute("Gun")
 	)
 	if not mode then
 		return false

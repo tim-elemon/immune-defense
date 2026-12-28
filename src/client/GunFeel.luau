@@ -137,6 +137,13 @@ end
 
 -- Cosmetic copy of the server's shot. Pellets land in slightly different spots; damage is the server's.
 function GunFeel.fire(mode: any, aim: CFrame, muzzle: Vector3)
+	local color = Color3.new(mode.color[1], mode.color[2], mode.color[3])
+	if mode.cone then
+		FxKit.spray(muzzle, aim.LookVector, mode.range, mode.cone, color)
+	end
+	if mode.cone or mode.lob then
+		return -- the glob itself comes from the server
+	end
 	local ignore: { Instance } = { Workspace.CurrentCamera }
 	local arena = Workspace:FindFirstChild("ImmuneArena")
 	for _, item in
@@ -154,7 +161,6 @@ function GunFeel.fire(mode: any, aim: CFrame, muzzle: Vector3)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = ignore
-	local color = Color3.new(mode.color[1], mode.color[2], mode.color[3])
 	local pellets = mode.pellets or 1
 	local spread = if pellets > 1 then mode.spreadRad or 0.09 else 0
 	if pellets > 1 then

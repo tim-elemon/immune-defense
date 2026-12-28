@@ -19,6 +19,9 @@ export type AmmoMode = {
 	adsFov: number,
 	pellets: number?,
 	spreadRad: number?,
+	lob: number?, -- thrown as a glob that bursts, at this speed
+	cone: number?, -- sprays everything within this half angle (radians), through enemies
+	kick: number?, -- throws the shooter backwards at this speed
 }
 
 export type AbilityDef = {
@@ -257,6 +260,101 @@ for _, def in Classes.ROSTER do
 	BY_ID[def.id] = def
 end
 
+-- The level 9 guns: what each changes about its class's modes. The mode ids stay, so cards and perks keep working.
+local GUNS = {
+	macrophage_mortar = {
+		Phagocyte = {
+			label = "GLOB MORTAR",
+			fireCooldown = 0.8,
+			magSize = 6,
+			reloadTime = 1.5,
+			damage = 85,
+			splashRadius = 14,
+			lob = 135,
+			recoilPitch = 0.034,
+			recoilKick = 0.34,
+		},
+		Cytokine = {
+			label = "CYTOKINE GLOB",
+			fireCooldown = 0.8,
+			magSize = 5,
+			reloadTime = 1.6,
+			damage = 24,
+			slowDuration = 4,
+			splashRadius = 17,
+			lob = 125,
+			recoilPitch = 0.034,
+			recoilKick = 0.34,
+		},
+		Repair = {
+			label = "REPAIR GLOB",
+			fireCooldown = 0.8,
+			magSize = 5,
+			reloadTime = 1.4,
+			heal = 34,
+			splashRadius = 12,
+			lob = 125,
+			recoilPitch = 0.024,
+			recoilKick = 0.26,
+		},
+	},
+	neutrophil_spray = {
+		Burst = {
+			label = "ACID SPRAY",
+			color = { 0.86, 0.92, 0.24 },
+			fireCooldown = 0.09,
+			magSize = 60,
+			reloadTime = 1.1,
+			range = 48,
+			damage = 10,
+			cone = 0.24,
+			recoilPitch = 0.004,
+			recoilKick = 0.05,
+			adsFov = 64,
+		},
+	},
+	bcell_repeater = {
+		Antibody = {
+			label = "REPEATER",
+			color = { 0.3, 0.86, 1.0 },
+			fireCooldown = 0.31,
+			magSize = 16,
+			reloadTime = 1.9,
+			range = 280,
+			damage = 30,
+			recoilPitch = 0.016,
+			recoilKick = 0.15,
+			adsFov = 48,
+		},
+	},
+	nkt_double = {
+		Perforin = {
+			label = "DOUBLE BARREL",
+			fireCooldown = 0.24,
+			magSize = 2,
+			reloadTime = 1.15,
+			range = 70,
+			damage = 17,
+			pellets = 14,
+			spreadRad = 0.15,
+			kick = 62,
+			recoilPitch = 0.07,
+			recoilKick = 0.5,
+		},
+	},
+} :: { [string]: { [string]: any } }
+for _, def in Classes.ROSTER do
+	for _, changes in GUNS do
+		for id, usual in def.modes :: { [string]: any } do
+			for key, value in if changes[id] then usual else {} do
+				if changes[id][key] == nil then
+					changes[id][key] = value
+				end
+			end
+		end
+	end
+end
+
 function Classes.getClass(classId: string): ClassDef?
 	return BY_ID[classId]
 end
@@ -266,12 +364,13 @@ function Classes.isUnlocked(classId: string): boolean
 	return def ~= nil and def.unlocked
 end
 
-function Classes.getMode(classId: string, modeId: string): AmmoMode?
+-- `gun` is the id of a level 9 gun; anything else means the usual one.
+function Classes.getMode(classId: string, modeId: string, gun: any?): AmmoMode?
 	local def = BY_ID[classId]
 	if not def then
 		return nil
 	end
-	return def.modes[modeId]
+	return if GUNS[gun] and GUNS[gun][modeId] then GUNS[gun][modeId] else def.modes[modeId]
 end
 
 function Classes.isValidMode(classId: string, modeId: string): boolean

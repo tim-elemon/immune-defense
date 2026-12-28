@@ -90,6 +90,20 @@ function FxKit.splats(position: Vector3, color: Color3, count: number, size: num
 	em:Emit(n)
 end
 
+-- A jet of droplets that reaches `reach` studs.
+function FxKit.spray(from: Vector3, dir: Vector3, reach: number, cone: number, color: Color3)
+	local em = FxKit.splatEmitter(color, 1.5)
+	em.Lifetime = NumberRange.new(0.22, 0.32)
+	em.Speed = NumberRange.new(reach * 3, reach * 3.6)
+	em.SpreadAngle = Vector2.one * math.deg(cone)
+	em.EmissionDirection = Enum.NormalId.Front
+	em.Acceleration = Vector3.new(0, -30, 0)
+	local point = FxKit.point(from, 0.5)
+	point.CFrame = CFrame.lookAt(from, from + dir)
+	em.Parent = point
+	em:Emit(math.ceil(7 * V.Gore))
+end
+
 -- A torn ring that opens to `radius` studs.
 function FxKit.ring(position: Vector3, color: Color3, radius: number, life: number)
 	local em = Instance.new("ParticleEmitter")

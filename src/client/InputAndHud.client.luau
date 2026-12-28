@@ -109,6 +109,10 @@ local MUZZLES: { [string]: Vector3 } = {
 	Neutrophil = Vector3.new(0, -0.08, -0.87),
 	BCell = Vector3.new(0, 0.52, -1.66),
 	NKT = Vector3.new(0, 0.54, -1.37),
+	macrophage_mortar = Vector3.new(0, 0.09, -1.26),
+	neutrophil_spray = Vector3.new(0, -0.01, -0.86),
+	bcell_repeater = Vector3.new(0, 0.61, -1.29),
+	nkt_double = Vector3.new(0, 0.55, -1.18),
 }
 
 local function loadViewModel(classId: string, modelName: string)
@@ -139,6 +143,16 @@ loadViewModel("Macrophage", "MacrophageGunModel")
 loadViewModel("Neutrophil", "NeutrophilSmgModel")
 loadViewModel("BCell", "BCellSniperModel")
 loadViewModel("NKT", "NktShotgunModel")
+loadViewModel("macrophage_mortar", "MacrophageMortarModel")
+loadViewModel("neutrophil_spray", "NeutrophilSprayModel")
+loadViewModel("bcell_repeater", "BCellRepeaterModel")
+loadViewModel("nkt_double", "NktDoubleModel")
+
+-- What the player holds: the level 9 gun, or the class's usual one.
+local function gunNow(): string
+	local gun = tostring(player:GetAttribute("Gun"))
+	return if vmModels[gun] then gun else tostring(player:GetAttribute("ClassId") or "Macrophage")
+end
 
 local fallbackVm = Instance.new("Model")
 fallbackVm.Name = "ImmuneViewModelFallback"
@@ -479,7 +493,8 @@ local function rebuildHotbar(classId: string, activeModeId: string)
 	hotbarFrame.Position = UDim2.new(0.5, -totalW / 2, 1, -124)
 
 	for i, modeId in def.modeOrder do
-		local mode = def.modes[modeId]
+		local mode =
+			Classes.getMode(classId, modeId, player:GetAttribute("Gun")) :: Classes.AmmoMode
 		local isActive = (modeId == activeModeId)
 		local accent = Color3.new(mode.color[1], mode.color[2], mode.color[3])
 		local sz = if isActive then 104 else 90
@@ -1832,14 +1847,14 @@ syncCameraLock = function()
 
 	local classId = tostring(player:GetAttribute("ClassId") or "Macrophage")
 	for cid, m in vmModels do
-		local show = (not inHub and not dead and cid == classId)
+		local show = (not inHub and not dead and cid == gunNow())
 		for _, d in m:GetDescendants() do
 			if d:IsA("BasePart") then
 				d.Transparency = if show then 0 else 1
 			end
 		end
 	end
-	local hasCustom = vmModels[classId] ~= nil
+	local hasCustom = vmModels[gunNow()] ~= nil
 	local fbTrans = if not inHub and not dead and not hasCustom then 0 else 1
 	vmReceiver.Transparency = fbTrans
 	vmChamber.Transparency = fbTrans
@@ -1946,11 +1961,11 @@ local function refreshHud()
 	end
 
 	local modeId = tostring(player:GetAttribute("AmmoMode") or "Phagocyte")
-	local mode = Classes.getMode(classId, modeId)
+	local mode = Classes.getMode(classId, modeId, player:GetAttribute("Gun"))
 	if mode then
 		local mc = Color3.new(mode.color[1], mode.color[2], mode.color[3])
 		vmChamber.Color = mc
-		local cCh = vmChambers[classId]
+		local cCh = vmChambers[gunNow()]
 		if cCh then
 			cCh.Color = mc
 		end
@@ -2236,6 +2251,7 @@ end)
 for _, attr in
 	{
 		"ClassId",
+		"Gun",
 		"AmmoMode",
 		"Ammo",
 		"MaxAmmo",
@@ -2247,7 +2263,7 @@ for _, attr in
 do
 	player:GetAttributeChangedSignal(attr):Connect(function()
 		refreshHud()
-		if attr == "ClassId" or attr == "IsDead" then
+		if attr == "ClassId" or attr == "Gun" or attr == "IsDead" then
 			syncCameraLock()
 		end
 	end)
@@ -2288,7 +2304,12 @@ RunService.RenderStepped:Connect(function(dt)
 	local inCombat = (phase == "Wave" or phase == "Waiting" or phase == "Testing") and not dead
 	local classId = tostring(player:GetAttribute("ClassId") or "Macrophage")
 	local classDef = Classes.getClass(classId)
-	local mode = Classes.getMode(classId, tostring(player:GetAttribute("AmmoMode") or "Phagocyte"))
+	local gun = gunNow()
+	local mode = Classes.getMode(
+		classId,
+		tostring(player:GetAttribute("AmmoMode") or "Phagocyte"),
+		player:GetAttribute("Gun")
+	)
 
 	-- Spectate-only camera & live countdown while dead during active match (never sticks in Hub/End).
 	if dead and phase ~= "Hub" and phase ~= "Victory" and phase ~= "Defeat" then
@@ -2447,7 +2468,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 
 		-- Chamber fluid drain/refill glow pulse.
-		local cCh = vmChambers[classId]
+		local cCh = vmChambers[gunNow()]
 		local baseCol = Color3.new(mode.color[1], mode.color[2], mode.color[3])
 		local glowFactor = if t < 0.28
 			then 0.25 + (1 - t / 0.28) * 0.45
@@ -2496,13 +2517,13 @@ RunService.RenderStepped:Connect(function(dt)
 	speedFov += (GunFeel.speedFov() - speedFov) * math.min(1, dt * 9)
 	local baseFov = Tuning.Feel.FieldOfView + speedFov + (if rallyActive then 4 else 0)
 	camera.FieldOfView = if mode then (baseFov + (mode.adsFov - baseFov) * adsAlpha) else baseFov
-	local scopedIn = inCombat and not modalOpen and classId == "BCell" and adsAlpha > 0.65
+	local scopedIn = inCombat and not modalOpen and gun == "BCell" and adsAlpha > 0.65
 	sniperScope.Visible = scopedIn
 	if vmModels.BCell then
 		for _, d in vmModels.BCell:GetDescendants() do
 			if d:IsA("BasePart") then
 				d.Transparency = if scopedIn
-						or classId ~= "BCell"
+						or gun ~= "BCell"
 						or not inCombat
 						or modalOpen
 					then 1
@@ -2533,14 +2554,14 @@ RunService.RenderStepped:Connect(function(dt)
 		* CFrame.Angles(slideTilt * 0.15, 0, -slideTilt * 0.65)
 		* reloadRot
 
-	local activeVm = vmModels[classId]
+	local activeVm = vmModels[gun]
 	if activeVm then
 		activeVm:PivotTo(vmCf * CFrame.Angles(0, math.rad(180), 0))
 	else
 		vmReceiver.CFrame = vmCf
 		vmChamber.CFrame = vmCf * CFrame.new(0, 0.18, -0.1)
 	end
-	vmMuzzleFlash.CFrame = vmCf * CFrame.new(MUZZLES[classId] or MUZZLES.Macrophage)
+	vmMuzzleFlash.CFrame = vmCf * CFrame.new(MUZZLES[gun] or MUZZLES.Macrophage)
 
 	if localFireCooldown > 0 then
 		localFireCooldown -= dt
@@ -2570,7 +2591,10 @@ RunService.RenderStepped:Connect(function(dt)
 		GunFeel.fire(mode, cf, vmMuzzleFlash.Position)
 		muzzleSplat.Color = ColorSequence.new(vmChamber.Color:Lerp(Color3.new(1, 1, 1), 0.35))
 		muzzleSplat:Emit(1)
-		Sfx.play(`gun_{classId}`, 0.75 * Tuning.Sound.Guns, 0.95 + math.random() * 0.05)
+		Sfx.play(`gun_{gun}`, 0.75 * Tuning.Sound.Guns, 0.95 + math.random() * 0.05)
 		fireRemote:FireServer(cf.Position, cf.LookVector)
+		if mode.kick then
+			Movement.launch(Movement.velocity - cf.LookVector * mode.kick)
+		end
 	end
 end)

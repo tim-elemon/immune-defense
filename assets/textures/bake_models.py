@@ -122,6 +122,32 @@ MODELS = {
         "grip": TENDON,
         "chamber": paint("5c0418", "ff3c5c", "ffc0b0", "hepatic", 1.2, 0.8, "all", "ff6070", wet=0.14, size=512),
     },
+    # Level 9 guns: the same flesh as the class's first gun, in a deeper mood.
+    "macrophage_mortar": {
+        "receiver": BONE,
+        "muscle": paint("2a0614", "8c2444", "e07a80", "cardiac", 2.2, 1.4, "veins", "ff7a5c"),
+        "grip": TENDON,
+        "nozzle": paint("2e0716", "a03252", "ff9a94", "cardiac", 1.3, 1.2),
+        "chamber": paint("6b1c08", "f07a34", "ffe0a0", "hepatic", 1.2, 0.8, "all", "ffb060", wet=0.14, size=512),
+    },
+    "neutrophil_spray": {
+        "receiver": paint("38220c", "b08a3c", "f4e4a0", "rib", 1.7, 1.0, wet=0.38),
+        "muscle": paint("2c1c04", "9a7a1c", "ecdc70", "cardiac", 2.6, 1.3, "veins", "e8ff50"),
+        "grip": TENDON,
+        "chamber": paint("4a4a04", "d8e030", "fbffb0", "hepatic", 1.2, 0.8, "all", "f0ff60", wet=0.1, size=512),
+    },
+    "bcell_repeater": {
+        "receiver": paint("2c3458", "9aa4c8", "f0f0ec", "rib", 1.5, 0.9, wet=0.34),
+        "muscle": paint("0c2048", "2c74b4", "8ce0f4", "cardiac", 2.6, 1.2, "veins", "6cf0ff"),
+        "grip": paint("0e1434", "343f84", "8a92d0", "cardiac", 2.4, 1.2, wet=0.42, size=512),
+        "chamber": paint("0c4a78", "3cd4ff", "d8fcff", "hepatic", 1.2, 0.8, "all", "7ce8ff", wet=0.14, size=512),
+    },
+    "nkt_double": {
+        "receiver": paint("1e040c", "7c142c", "e05a58", "cardiac", 2.0, 1.5, "veins", "ff3a40"),
+        "bone": paint("4a2c26", "b8927a", "ecd6b4", "rib", 1.6, 1.0, wet=0.36),
+        "grip": TENDON,
+        "chamber": paint("5c0418", "ff3c5c", "ffc0b0", "hepatic", 1.2, 0.8, "all", "ff6070", wet=0.14, size=512),
+    },
     "fx_props": {
         "nucleoid": paint("8a4a08", "ffcf4a", "fff6cc", "cardiac", 1.0, 0.8, "all", "ffe48a", wet=0.2, size=512),
         "chunk": paint("4a3a3c", "b8a8a8", "ffffff", "cardiac", 0.9, 1.4, wet=0.22, size=512),

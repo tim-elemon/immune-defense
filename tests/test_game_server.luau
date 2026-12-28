@@ -1058,6 +1058,58 @@ step(P.GrindTime)
 step(0.1)
 assert(player:GetAttribute("ExtraPellets") == 0)
 
+-- Level 9 guns: same ammo types, other numbers, and the usual gun comes back.
+local function hurtCount(dummies)
+	local n = 0
+	for _, enemy in dummies do
+		n += if not enemy.Parent or hpBar(enemy) < 1 then 1 else 0
+	end
+	return n
+end
+local function shootFrom(at, dir)
+	rayTarget = nil
+	root().Position = at
+	char:FindFirstChild("Head").Position = at
+	send("FireShot", at, dir)
+end
+list = perkLab("Macrophage", 9, "macrophage_mortar")
+assert(player:GetAttribute("Gun") == "macrophage_mortar" and player:GetAttribute("MaxAmmo") == 6)
+shootFrom(body(list[2]).Position + Vector3.new(0, 1, 25), -Vector3.zAxis)
+assert(hurtCount(list) == 0, "the glob has to fly there first")
+for _ = 1, 10 do
+	step(0.05)
+end
+assert(hurtCount(list) >= 1 and hpBar(list[2]) < 1)
+send("SwitchAmmo", "Repair")
+hum.Health = 40
+step(1)
+shootFrom(Vector3.new(0, 0, 400), -Vector3.zAxis)
+rayTarget = newInst("Part", "Flesh")
+rayTarget.Position = Vector3.new(0, 0, 392)
+step(0.05)
+rayTarget = nil
+assert(hum.Health > 40, "a repair glob heals its owner too")
+send("ChoosePerk", "Macrophage", 9, "")
+assert(player:GetAttribute("Gun") == "" and player:GetAttribute("MaxAmmo") ~= 5)
+
+list = perkLab("Neutrophil", 9, "neutrophil_spray")
+moveTo(list[2], Vector3.zero)
+local behind = root().Position
+local extra = Vector3.new(0, 0, 14)
+shootFrom(behind + extra * 2, -Vector3.zAxis)
+assert(hpBar(list[2]) < 1, "the spray reaches 28 studs")
+step(1)
+local sprayed = hpBar(list[2])
+shootFrom(behind + extra * 4, -Vector3.zAxis)
+step(1)
+shootFrom(behind + extra, Vector3.zAxis)
+assert(hpBar(list[2]) == sprayed, "not out of range, and not behind the player")
+
+list = perkLab("NKT", 9, "nkt_double")
+assert(player:GetAttribute("MaxAmmo") == 2)
+send("LabSetClass", "BCell")
+assert(player:GetAttribute("Gun") == "", "another class has its own gun")
+
 print("test_game_server ok")
 
 -- NKT hook: a hooked enemy must end up at the player's face, terrain must reel the player to the hit point,
@@ -1336,7 +1388,7 @@ while prey.Parent do
 		step(7)
 		hookFrom(prey, 20)
 	end
-	step(0.65)
+	step(0.5)
 	shoot(weak(prey))
 end
 step(0.1)

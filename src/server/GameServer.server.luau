@@ -156,6 +156,7 @@ type PlayerData = {
 	reloadingUntil: number,
 	owned: { [string]: boolean },
 	perks: { [string]: boolean },
+	gun: string, -- the level 9 gun in use, "" for the usual one
 	labPicks: { [string]: string }, -- "<class><level>" to perk, only in the lab
 	kit: { [string]: any }, -- whatever the class's kit wants to remember
 	aimSince: number?,
@@ -356,7 +357,7 @@ local function syncAttributes()
 end
 
 local function syncPlayerAmmo(player: Player, data: PlayerData)
-	local mode = Classes.getMode(data.classId, data.ammoMode)
+	local mode = Classes.getMode(data.classId, data.ammoMode, data.gun)
 	if not mode then
 		return
 	end
@@ -493,12 +494,12 @@ local function respawnPlayerAt(player: Player, data: PlayerData, targetPos: Vect
 	end)
 end
 
-local function initMagazines(classId: string): { [string]: number }
+local function initMagazines(classId: string, gun: string): { [string]: number }
 	local mags: { [string]: number } = {}
 	local def = Classes.getClass(classId)
 	if def then
-		for id, mode in def.modes do
-			mags[id] = mode.magSize
+		for id in def.modes do
+			mags[id] = (Classes.getMode(classId, id, gun) :: Classes.AmmoMode).magSize
 		end
 	end
 	return mags
@@ -521,6 +522,7 @@ local function syncLevel(player: Player, data: PlayerData)
 		else Progression.levelOf(Progress.dna(player, data.classId))
 	-- The perks that count right now. The lab starts from the player's own and lets them try the others.
 	table.clear(data.perks)
+	local gun = ""
 	local inLab = state.phase == "Testing"
 	local list: { string }, shown: { string } = {}, {}
 	for _, level in Progression.CHOICE_LEVELS do
@@ -528,11 +530,18 @@ local function syncLevel(player: Player, data: PlayerData)
 			or Progress.pick(player, data.classId, level)
 		if id and id ~= "" and level <= data.level and Progression.BUILT[level] then
 			data.perks[id] = true
+			gun = if level == 9 then id else gun
 			table.insert(list, id)
 			table.insert(shown, `{level}={id}`)
 		end
 	end
 	player:SetAttribute("Perks", table.concat(list, ","))
+	if gun ~= data.gun then
+		data.gun = gun
+		data.magAmmo = initMagazines(data.classId, gun)
+		data.reloadingUntil = 0
+	end
+	player:SetAttribute("Gun", gun)
 	if inLab then
 		player:SetAttribute(`Picks_{data.classId}`, table.concat(shown, ","))
 	end
@@ -620,7 +629,8 @@ local function setPlayerClass(player: Player, classId: string)
 	data.classId = classId
 	local def = Classes.getClass(classId) :: Classes.ClassDef
 	data.ammoMode = def.modeOrder[1]
-	data.magAmmo = initMagazines(classId)
+	data.gun = ""
+	data.magAmmo = initMagazines(classId, "")
 	data.reloadingUntil = 0
 	data.abilityReadyAt = 0
 	data.rallyUntil = 0
@@ -636,6 +646,7 @@ end
 
 -- The server sees a fast player's head a little late, so a shot may start this far from it.
 local MAX_SHOT_OFFSET = 28
+local LOB_FALL = 70 -- gravity on a mortar glob
 
 -- What shots and the hook fly through.
 local function aimIgnores(char: Model): { Instance }
@@ -1102,7 +1113,7 @@ end
 
 -- Puts rounds back into the magazine. That also calls off a reload the last shot has just started.
 local function putBack(player: Player, data: PlayerData, rounds: number)
-	local mode = Classes.getMode(data.classId, data.ammoMode)
+	local mode = Classes.getMode(data.classId, data.ammoMode, data.gun)
 	if mode then
 		data.magAmmo[data.ammoMode] =
 			math.min(mode.magSize, (data.magAmmo[data.ammoMode] or 0) + rounds)
@@ -1492,7 +1503,7 @@ local function applyEnemyDamage(
 end
 
 local function beginReload(player: Player, data: PlayerData)
-	local mode = Classes.getMode(data.classId, data.ammoMode)
+	local mode = Classes.getMode(data.classId, data.ammoMode, data.gun)
 	if not mode then
 		return
 	end
@@ -1636,10 +1647,11 @@ local function onPlayerReady(player: Player)
 	local data: PlayerData = {
 		classId = Classes.MACROPHAGE.id,
 		ammoMode = Classes.MACROPHAGE.modeOrder[1],
-		magAmmo = initMagazines(Classes.MACROPHAGE.id),
+		magAmmo = initMagazines(Classes.MACROPHAGE.id, ""),
 		reloadingUntil = 0,
 		owned = {},
 		perks = {},
+		gun = "",
 		labPicks = {},
 		kit = {},
 		aimSince = nil,
@@ -1787,7 +1799,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 	if not root or not hum then
 		return
 	end
-	local mode = Classes.getMode(data.classId, data.ammoMode)
+	local mode = Classes.getMode(data.classId, data.ammoMode, data.gun)
 	if not mode then
 		return
 	end
@@ -2058,6 +2070,7 @@ remotes.ChoosePerk.OnServerEvent:Connect(function(player, classId, level, id)
 		if data and classId == data.classId then
 			data.kit = {}
 			syncLevel(player, data)
+			syncPlayerAmmo(player, data)
 		end
 	end
 end)
@@ -2156,6 +2169,189 @@ remotes.Reload.OnServerEvent:Connect(function(player)
 	end
 end)
 
+-- Tells the shooter how it went: hit, weak point or kill.
+local function report(player: Player, hits: number, weak: boolean, killed: boolean)
+	if hits > 0 or killed then
+		remotes.ShotFeedback:FireClient(
+			player,
+			if killed
+				then (if weak then "weakpoint_kill" else "kill")
+				elseif weak then "weakpoint"
+				else "hit"
+		)
+	end
+end
+
+-- A shot that bursts at `center`. Only the enemy it hit directly can take it on the weak point. Returns how many it
+-- caught and whether one of them died.
+local function splash(
+	player: Player,
+	data: PlayerData,
+	mode: Classes.AmmoMode,
+	center: Vector3,
+	direct: EnemyEntity?,
+	weak: boolean,
+	shotNumber: number,
+	now: number
+): (number, boolean)
+	local first =
+		CombatMath.resolveHit(mode, data.owned, { kind = "enemy", shotNumber = shotNumber })
+	local radius = mode.splashRadius * (if first.echoRipple then 1.65 else 1)
+	if first.echoRipple then
+		fx("blast", center, radius, Color3.fromRGB(92, 238, 255))
+	end
+	local caught, killed = 0, false
+	-- Snapshot: a cascade kill inside the loop removes other enemies and shifts indices.
+	for _, other in table.clone(enemies) do
+		local index = table.find(enemies, other)
+		if index and (other == direct or (other.primary.Position - center).Magnitude <= radius) then
+			local hit = CombatMath.resolveHit(mode, data.owned, {
+				kind = "enemy",
+				slowed = other.slowUntil > now,
+				tagged = other.taggedUntil > now,
+				weakpoint = other == direct and weak,
+				shotNumber = shotNumber,
+			})
+			if hit.echoRipple then
+				hit.damage += hit.echoDamage
+			end
+			if other ~= direct then
+				hit.rootDuration = 0
+			end
+			caught += 1
+			killed = applyEnemyDamage(index, hit, player, mode, false, now) or killed
+		end
+	end
+	if first.puddleDuration > 0 then
+		spawnPuddle(center, mode.splashRadius, mode.slowFactor, first.puddleDuration)
+	end
+	return caught, killed
+end
+
+-- A Repair hit on a teammate, or on the lab's patient.
+local function mend(
+	player: Player,
+	data: PlayerData,
+	mode: Classes.AmmoMode,
+	model: Instance,
+	pos: Vector3,
+	now: number
+)
+	local ally = Players:GetPlayerFromCharacter(model)
+	local isAllyDummy = model:GetAttribute("IsAllyDummy") == true
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	if not hum or not ((ally and ally ~= player) or isAllyDummy) then
+		return
+	end
+	local hit = CombatMath.resolveHit(mode, data.owned, { kind = "ally" })
+	call(player, data, "hit", mode, hit, nil, now)
+	hum.Health = if isAllyDummy and hum.Health >= hum.MaxHealth
+		then 50
+		else math.min(hum.MaxHealth, hum.Health + hit.heal)
+	if hit.pullCdTrim > 0 then
+		data.abilityReadyAt = math.max(now, data.abilityReadyAt - hit.pullCdTrim)
+		syncPlayerAmmo(player, data)
+	end
+	if hit.triageDamage > 0 then
+		applyAreaBlast(
+			pos,
+			CombatMath.TRIAGE_RADIUS,
+			hit.triageDamage,
+			Color3.fromRGB(150, 236, 120),
+			player
+		)
+	end
+	remotes.ShotFeedback:FireClient(player, "heal")
+end
+
+-- The mortar's shot: it flies, falls and bursts, whatever it carries.
+local function lobShot(
+	player: Player,
+	data: PlayerData,
+	mode: Classes.AmmoMode,
+	from: Vector3,
+	dir: Vector3
+)
+	local color, shotNumber = color3FromRgb(mode.color), data.shotCounter
+	local double = data.kit.double -- Combo Chamber belongs to this shot, not to the one fired when it lands
+	throwGlob(
+		player,
+		"MortarGlob",
+		color,
+		2.4,
+		from,
+		dir * (mode.lob :: number),
+		LOB_FALL,
+		4,
+		function(pos, direct, weak)
+			local now = Workspace:GetServerTimeNow()
+			local current = data.kit.double
+			data.kit.double = double
+			fx("blast", pos, mode.splashRadius, color)
+			if mode.id == "Repair" then
+				for _, ally in getConnectedPlayers() do
+					local root = rootOf(ally)
+					if root and (root.Position - pos).Magnitude <= mode.splashRadius then
+						if ally == player then
+							heal(player, mode.heal)
+						else
+							mend(player, data, mode, ally.Character :: Model, pos, now)
+						end
+					end
+				end
+			else
+				local caught, killed =
+					splash(player, data, mode, pos, direct, weak, shotNumber, now)
+				report(player, caught, weak, killed)
+			end
+			if not direct then
+				call(player, data, "landed", mode, pos)
+			end
+			data.kit.double = current
+		end
+	)
+end
+
+-- The acid spray: everything in the cone that no flesh is in front of.
+local function sprayShot(
+	player: Player,
+	data: PlayerData,
+	mode: Classes.AmmoMode,
+	from: Vector3,
+	dir: Vector3,
+	now: number
+)
+	fx(
+		"spray",
+		from + dir * 3,
+		dir,
+		mode.range,
+		mode.cone,
+		color3FromRgb(mode.color),
+		player.UserId
+	)
+	local hits, anyWeak, anyKill = 0, false, false
+	for _, enemy in table.clone(enemies) do
+		local to = enemy.primary.Position - from
+		local girth = enemy.scale * 1.5
+		local off = math.acos(math.clamp(to.Unit:Dot(dir), -1, 1)) - math.atan2(girth, to.Magnitude)
+		if
+			to.Magnitude <= mode.range + girth
+			and off <= (mode.cone :: number)
+			and not G.cast(from, to, player)
+		then
+			local tip = enemy.weakpoint.Position - from
+			local weak = (tip - dir * tip:Dot(dir)).Magnitude <= enemy.weakpoint.Size.X / 2 + 0.6
+			local killed = string.find(landHit(enemy, player, data, mode, weak, now), "kill") ~= nil
+			hits, anyWeak, anyKill = hits + 1, anyWeak or weak, anyKill or killed
+		end
+	end
+	if hits == 0 and data.owned.adrenal_siphon then
+		heal(player, -CombatMath.ADRENAL_MISS_HP)
+	end
+	report(player, hits, anyWeak, anyKill)
+end
+
 remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	local data = playerData[player]
 	if
@@ -2168,7 +2364,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.01 then
 		return
 	end
-	local mode = Classes.getMode(data.classId, data.ammoMode)
+	local mode = Classes.getMode(data.classId, data.ammoMode, data.gun)
 	if not mode then
 		return
 	end
@@ -2225,6 +2421,15 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		then origin + unitDir * 3.0 + side * 0.45 - up * 0.32
 		else origin + unitDir * 1.2
 
+	if mode.lob then
+		lobShot(player, data, mode, origin, unitDir)
+		return
+	elseif mode.cone then
+		sprayShot(player, data, mode, origin, unitDir, now)
+		call(player, data, "shot", mode, origin, unitDir, endPos, now)
+		return
+	end
+
 	-- Multi-pellet scatter shotgun path (NKT Perforin Shotgun).
 	local pelletCount = mode.pellets or 1
 	if pelletCount > 1 then
@@ -2266,13 +2471,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		if data.owned.point_blank_fury and #hits == pelletCount and not bottomless then
 			putBack(player, data, 1)
 		end
-		if anyKill then
-			remotes.ShotFeedback:FireClient(player, if anyWeak then "weakpoint_kill" else "kill")
-		elseif anyWeak then
-			remotes.ShotFeedback:FireClient(player, "weakpoint")
-		elseif #hits > 0 then
-			remotes.ShotFeedback:FireClient(player, "hit")
-		end
+		report(player, #hits, anyWeak, anyKill)
 		return
 	end
 
@@ -2306,91 +2505,22 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	end
 	if mode.id == "Repair" then
 		if hitModel then
-			local targetPlayer = Players:GetPlayerFromCharacter(hitModel)
-			local isAllyDummy = hitModel:GetAttribute("IsAllyDummy") == true
-			if (targetPlayer and targetPlayer ~= player) or isAllyDummy then
-				local hum = hitModel:FindFirstChildOfClass("Humanoid")
-				if hum then
-					local hit = CombatMath.resolveHit(mode, data.owned, { kind = "ally" })
-					call(player, data, "hit", mode, hit, nil, now)
-					hum.Health = if isAllyDummy and hum.Health >= hum.MaxHealth
-						then 50
-						else math.min(hum.MaxHealth, hum.Health + hit.heal)
-					if hit.pullCdTrim > 0 then
-						data.abilityReadyAt = math.max(now, data.abilityReadyAt - hit.pullCdTrim)
-						syncPlayerAmmo(player, data)
-					end
-					if hit.triageDamage > 0 then
-						applyAreaBlast(
-							endPos,
-							CombatMath.TRIAGE_RADIUS,
-							hit.triageDamage,
-							Color3.fromRGB(150, 236, 120),
-							player
-						)
-					end
-					remotes.ShotFeedback:FireClient(player, "heal")
-				end
-			end
+			mend(player, data, mode, hitModel, endPos, now)
 		end
 		return
 	end
 
-	if hitModel and hitModel:GetAttribute("IsEnemy") then
-		local ei = findEnemyIndexByModel(hitModel)
-		if ei then
-			local enemy = enemies[ei]
-			local isWeak = hitInst.Name == "Weakpoint"
-			local hitPos = enemy.primary.Position
-			local hit = CombatMath.resolveHit(mode, data.owned, {
-				kind = "enemy",
-				slowed = enemy.slowUntil > now,
-				tagged = enemy.taggedUntil > now,
-				weakpoint = isWeak,
-				shotNumber = data.shotCounter,
-			})
-			local killed = false
-			if hit.splashRadius > 0 then
-				local rad = if hit.echoRipple then hit.splashRadius * 1.65 else hit.splashRadius
-				if hit.echoRipple then
-					fx("blast", hitPos, rad, Color3.fromRGB(92, 238, 255))
-				end
-				-- Snapshot: a cascade kill inside the loop removes other enemies and shifts indices.
-				for _, other in table.clone(enemies) do
-					local si = table.find(enemies, other)
-					if si and (other.primary.Position - hitPos).Magnitude <= rad then
-						local sHit = CombatMath.resolveHit(mode, data.owned, {
-							kind = "enemy",
-							slowed = other.slowUntil > now,
-							tagged = other.taggedUntil > now,
-							weakpoint = (other == enemy) and isWeak,
-							shotNumber = data.shotCounter,
-						})
-						if hit.echoRipple and hit.echoDamage > 0 then
-							sHit.damage += hit.echoDamage
-						end
-						if other ~= enemy then
-							sHit.rootDuration = 0
-						end
-						if applyEnemyDamage(si, sHit, player, mode, false, now) then
-							killed = true
-						end
-					end
-				end
-			else
-				killed = applyEnemyDamage(ei, hit, player, mode, false, now)
-			end
-			if hit.puddleDuration > 0 then
-				spawnPuddle(hitPos, mode.splashRadius, mode.slowFactor, hit.puddleDuration)
-			end
-			fx("impact", endPos, color3FromRgb(mode.color), isWeak)
-			if killed then
-				remotes.ShotFeedback:FireClient(player, if isWeak then "weakpoint_kill" else "kill")
-			elseif isWeak then
-				remotes.ShotFeedback:FireClient(player, "weakpoint")
-			else
-				remotes.ShotFeedback:FireClient(player, "hit")
-			end
+	local enemy = if hitModel then enemies[findEnemyIndexByModel(hitModel) or 0] else nil
+	if enemy then
+		local weak = hitInst.Name == "Weakpoint"
+		fx("impact", endPos, color3FromRgb(mode.color), weak)
+		if mode.splashRadius > 0 then
+			local center = enemy.primary.Position
+			local caught, killed =
+				splash(player, data, mode, center, enemy, weak, data.shotCounter, now)
+			report(player, caught, weak, killed)
+		else
+			remotes.ShotFeedback:FireClient(player, landHit(enemy, player, data, mode, weak, now))
 		end
 	end
 end)
@@ -2497,7 +2627,7 @@ RunService.Heartbeat:Connect(function(dt)
 			task.spawn(respawnPlayerAt, player, data, world.spawnPos)
 		end
 		if data.reloadingUntil > 0 and now >= data.reloadingUntil then
-			local mode = Classes.getMode(data.classId, data.ammoMode)
+			local mode = Classes.getMode(data.classId, data.ammoMode, data.gun)
 			if mode then
 				data.magAmmo[data.ammoMode] = mode.magSize
 			end

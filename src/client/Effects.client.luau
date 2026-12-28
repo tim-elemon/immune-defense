@@ -28,6 +28,19 @@ function draw.shot(from: Vector3, to: Vector3, color: Color3, width: number, sho
 	end
 end
 
+function draw.spray(
+	from: Vector3,
+	dir: Vector3,
+	reach: number,
+	cone: number,
+	color: Color3,
+	shooter: number
+)
+	if shooter ~= me.UserId then
+		FxKit.spray(from, dir, reach, cone, color)
+	end
+end
+
 function draw.impact(position: Vector3, color: Color3, weak: boolean)
 	FxKit.splats(position, if weak then GOLD else color, if weak then 7 else 3, 1.1, 26)
 	if weak then

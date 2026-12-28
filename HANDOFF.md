@@ -63,7 +63,7 @@ Studio & Git notes:
 | `src/shared/Progression.luau` | DNA costs, the ten levels, and every class's perks, gun and ultimates as data (`TRACKS`). `BUILT` says which levels work in the game yet; the others read "In development" |
 | `src/server/Progress.luau` | Saves DNA, choices and comfort switches (data store `Progress`, or `Progress_Studio` in Studio) |
 | `src/client/Loadout.client.luau` | Loadout screen, the small DNA helix in a match, the level-up note |
-| `src/server/<Class>Kit.luau` | What a class's perks and mutations do. `GameServer` finds the file by class id and calls its functions by name with `call(player, data, "hit", …)`: `step`, `fire`, `shot`, `hit`, `landed`, `kill`, `ability`, `moved`, `switched`, `bolt`, `guard`, `drain`, `dry`, `rally`, `slowed`, `hold`, `spend`, `pellets`. All are optional. `G` is the toolbox (damage, healing, effects, zones), `data.kit` the class's own memory |
+| `src/server/<Class>Kit.luau` | What a class's perks and mutations do. `GameServer` finds the file by class id and calls its functions by name with `call(player, data, "hit", …)`: `step`, `fire`, `shot`, `hit`, `landed`, `kill`, `ability`, `moved`, `switched`, `bolt`, `guard`, `drain`, `dry`, `rally`, `spend`, `pellets`. All are optional. `G` is the toolbox (damage, healing, effects, zones), `data.kit` the class's own memory |
 | `src/client/Perks.client.luau` | The client's half: glows through walls, the counter under the crosshair, Trap Jump, Airborne, Chemotaxis speed. Swing is in `Movement.luau` |
 | `src/shared/WaveState.luau` | 10-wave progression, `ADAPTATION_EVERY_WAVES = 2`, `ADAPTATION_DURATION = 25`, `SHIFT_WAIT_DURATION = 10`, passive organ regen (`1 HP/s`), pathogen-specific medical fatality reports |
 | `src/shared/Tuning.luau` | Every open look-and-feel choice in one table (touch, movement speeds, gun and camera feel, arena motion, visuals) |
@@ -118,6 +118,7 @@ Studio & Git notes:
 - **Comfort switches:** `ComfortStill` and `ComfortSmooth` are player attributes that travel with the player. If anyone in the squad wants stillness, `Workspace.ArenaStill` is set and `Flesh` leaves everything at rest. The smooth look swaps `HepaticTissue` for a rust-tinted `AlveolarMembrane` and hides villi, beads and bubbles.
 - **DNA and levels:** each class has its own DNA. A kill gives its killer 1 × the difficulty's DNA number (1.65 on Easy lungs, 2.44 on Hard heart; harder beds also have more to kill, so a whole solo match is about 280 against 850) and everyone else in the squad a third. It is kept after a defeat; the lab gives none. Burn kills count for whoever lit the fire. Ten levels cost 8,100 DNA in total.
 - **What works so far:** level 2 (+5% fire rate, or move speed for Neutrophil and Natural Killer T), level 4 (+10% reload speed), levels 6 and 8 (one reroll each per match). Everybody counts as level 10 in the lab.
+- **Level 9 guns** (`GUNS` in `Classes.luau`): each keeps its class's ammo types and changes the numbers, so every card and perk still works. Glob Mortar lobs shots that burst (its Repair globs heal the player too), Acid Spray hits everything in a cone, Repeater is a fast rifle without a scope, Double Barrel fires two huge shots and throws the player back. The player attribute `Gun` names the one in use ("" is the usual gun); always ask `Classes.getMode(class, mode, gun)`.
 - **Loadout:** `Q` / gamepad `Y` / tap at a cell tube, or the button on Dr. Ryan's cards. Choices are free to change, in the lobby or the lab only; the server checks the level.
 - **Saving:** on leaving, before every trip, every 2 minutes and at shutdown. Clients read the player attributes `Dna_<class>`, `Picks_<class>`, `Level`, `Rerolls` and `ProgressState`.
 - **Illnesses are flavour only.** Every match in an organ uses all of that organ's enemies.
@@ -150,6 +151,7 @@ Studio & Git notes:
 
 ### 3D Sculta Models (`ReplicatedStorage.Assets`)
 - Weapons: `MacrophageGunModel` `71521381766170`, `NeutrophilSmgModel` `125621561445096`, `BCellSniperModel` `93376662114353` (scaled down 15% in the place), `NktShotgunModel` `80522111263654`
+- Level 9 guns: `MacrophageMortarModel` `74314971966484` (scale 1.7), `NeutrophilSprayModel` `70794496562801` (1.9), `BCellRepeaterModel` `86685669018796` (1.6), `NktDoubleModel` `93107580605984` (1.65). Glow masks: mortar chamber `83581829059011` / muscle `133413521507996`, spray chamber `97267107412766` / muscle `82444529820693`, repeater chamber `119943128244894` / muscle `77132446673900`, double chamber `132841660602585` / receiver `134010364326181`
 - Organ / Ammo: `OrganModel` `99873351559511`, `AmmoGlobModel` `103681237041206`
 - Enemies: `EColiModel` `85637401087970`, `StaphModel` `96228710618223`, `StrepModel` `94073430958462`, `TuberculosisModel` `74481022994255`, `SalmonellaModel` `89027170731735`, `KlebsiellaModel` `137334273403079`
 - Effect pieces: `FxProps` `72481587785120`
@@ -177,7 +179,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 
 ### Audio (`Sfx.luau`, made by `make_sfx.py`)
 - Lobby: Beep `79663410255395`, Chime `77261442177365`, Ventilator `106014462352099`, Room hum `124400784521951`. Defeat: Flatline `84664650169570`
-- Guns: Macrophage `87615039417429`, Neutrophil `124619454588365`, B-Cell `88380476225135`, NKT `110712166520716`
+- Guns: Macrophage `87615039417429`, Neutrophil `124619454588365`, B-Cell `88380476225135`, NKT `110712166520716`, Mortar `101666682668426`, Spray `108465010929478`, Repeater `82676430165757`, Double Barrel `108240217792208`
 - Hit `85104445466635`, Weakpoint `127804572967614`, Kill `89848463272041`, Whoosh `78432040715013`, Land `106423285688749`, Reload `70969558609542`, Hook `124077584601916`, Footstep `127180965396646`
 - Organ damage: Heart `89344777619476`, Lungs `127469869554392`, Liver `128100524990138`
 
@@ -289,6 +291,9 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **`Vector3.Unit` of a zero vector is NaN**, and one NaN pivot loses the enemy for good.
 - **A filter cannot bring back what a sound never had.** The first dull sounds were cut at 900 Hz when they were made, so opening the in-game filter changed nothing. Clarity comes from a quiet layer of noise up to 1.7 kHz; the tones stay low.
 - **Tracers start at the barrel tip of each gun** (`MUZZLES` in `InputAndHud`). Measure it again after a resculpt or rescale: the pivots sit in different places.
+- **Fresh uploads stay white for a minute.** A new model's textures and glow masks fail to load at first (`No asset content representation found`). Wait and look again before searching for a bug. An upload that ends in `Unknown Error` usually works the second time.
+- **Rojo needs a second before Play.** Starting Play right after a save can run the old code.
+- **Do not test on the edge of a time window.** A kill 1.0 s after the hook passed or failed by rounding, depending on how much test time had gone by before.
 - **Preload model textures.** A gun shown for the first time was plain white for about a second.
 - **Pale bone burns out close to the camera.** The view model tints its `SurfaceAppearance` slightly darker.
 - **Inked beams turn grey at a distance**, so strands need a `Brightness` above 1.
