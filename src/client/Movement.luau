@@ -31,9 +31,10 @@ local Movement = {
 	jumpHeld = (function()
 		return false
 	end) :: () -> boolean,
-	onEvent = (function() end) :: (kind: string, strength: number) -> (), -- jump, land, slide, walljump, dash
+	onEvent = (function() end) :: (kind: string, strength: number) -> (), -- jump, land, slide, walljump, dash, hooked
 
 	-- Read by the HUD, camera and touch controls.
+	reeling = false, -- the grapple is flying you to its anchor
 	sliding = false,
 	grounded = false,
 	velocity = Vector3.zero,
@@ -63,6 +64,10 @@ local dashDir = Vector3.zAxis
 local dashExitSpeed = 0
 local fallSpeed = 0
 local lastY = 0
+local reelPart: BasePart? = nil
+local reelOffset = Vector3.zero
+local reelStuck = 0
+local reelFrom = Vector3.zero
 local heldUp = 0 -- seconds spent not falling although nothing walkable is below
 
 local function flatUnit(v: Vector3): Vector3
@@ -109,9 +114,49 @@ local function findWalls(from: Vector3): { RaycastResult }
 	return found
 end
 
--- The only way to be thrown from outside, for example by the grapple.
+-- The only way to be thrown from outside.
 function Movement.launch(velocity: Vector3)
 	launch = velocity
+end
+
+-- Fly all the way to an anchor. `offset` is relative to `part`, or a world position without one.
+function Movement.reel(part: BasePart?, offset: Vector3)
+	reelPart = part
+	reelOffset = offset
+	reelStuck = 0
+	Movement.reeling = true
+end
+
+-- Sets the velocity for this step. False once the player has arrived, let go or got stuck.
+local function reelStep(root: BasePart, dt: number, letGo: boolean): boolean
+	local part = reelPart
+	if part and not part.Parent then
+		return false
+	end
+	local goal = if part then part.CFrame:PointToWorldSpace(reelOffset) else reelOffset
+	local to = goal - root.Position
+	local moved = (root.Position - reelFrom).Magnitude
+	reelFrom = root.Position
+	reelStuck = if moved < M.HookSpeed * dt * 0.25 then reelStuck + dt else 0
+	local dir = if to.Magnitude > 0.1 then to.Unit else Vector3.zero
+	if letGo then
+		-- Jumping off the rope keeps the speed.
+		local flat = Vector3.new(dir.X, 0, dir.Z) * math.min(M.HookSpeed, M.MaxSpeed)
+		launch = flat + Vector3.yAxis * math.max(M.JumpSpeed * 0.7, dir.Y * M.MaxSpeed)
+		return false
+	elseif to.Magnitude < M.HookStop or reelStuck > 0.2 then
+		launch = dir * M.HookExit + Vector3.yAxis * 12
+		Movement.onEvent("hooked", 1)
+		return false
+	end
+	local velocity = dir * math.min(M.HookSpeed, to.Magnitude / dt)
+	root.AssemblyLinearVelocity = velocity
+	Movement.velocity = velocity
+	Movement.grounded = false
+	Movement.sliding = false
+	Movement.dashes = M.Dashes
+	wallJumps = 0
+	return true
 end
 
 function Movement.dash()
@@ -139,6 +184,7 @@ RunService.PreSimulation:Connect(function(dt)
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not character or not humanoid or not root or humanoid.Health <= 0 or root.Anchored then
 		Movement.sliding = false
+		Movement.reeling = false
 		return
 	end
 	if setUpHumanoid ~= humanoid then
@@ -147,6 +193,15 @@ RunService.PreSimulation:Connect(function(dt)
 
 	local now = time()
 	local free = Movement.enabled and not Movement.calm
+	if Movement.reeling then
+		local held = Movement.jumpHeld()
+		Movement.reeling = free and reelStep(root, dt, held and not jumpWasHeld)
+		jumpWasHeld = held
+		if Movement.reeling then
+			humanoid.WalkSpeed = 0
+			return
+		end
+	end
 	local wish = if Movement.enabled then flatUnit(humanoid.MoveDirection) else Vector3.zero
 	local velocity = root.AssemblyLinearVelocity
 	local flown = Vector3.new(velocity.X, 0, velocity.Z)

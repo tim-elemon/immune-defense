@@ -1,0 +1,442 @@
+--!strict
+-- Draws what the server announces: kills, blasts, abilities, the hook, traps and everybody else's shots.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Remotes = require(Shared:WaitForChild("Remotes"))
+local FxKit = require(script.Parent:WaitForChild("FxKit"))
+local Movement = require(script.Parent:WaitForChild("Movement"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
+
+local me = Players.LocalPlayer
+local GOLD = Color3.fromRGB(246, 226, 150)
+local BLUE = Color3.fromRGB(110, 190, 255)
+local CYAN = Color3.fromRGB(96, 220, 232)
+local ROPE = Color3.fromRGB(255, 148, 138)
+local CLAW_SPEED = 700
+
+local draw: { [string]: (...any) -> () } = {}
+
+function draw.shot(from: Vector3, to: Vector3, color: Color3, width: number, shooter: number)
+	if shooter ~= me.UserId then -- GunFeel already drew your own
+		FxKit.tracer(from, to, color, width)
+	end
+end
+
+function draw.impact(position: Vector3, color: Color3, weak: boolean)
+	FxKit.splats(position, if weak then GOLD else color, if weak then 7 else 3, 1.1, 26)
+	if weak then
+		FxKit.ring(position, GOLD, 3.2, 0.22)
+	end
+end
+
+function draw.blast(center: Vector3, radius: number, color: Color3)
+	FxKit.ring(center, color, radius, 0.34)
+	FxKit.splats(center, color, math.clamp(radius, 4, 14), 0.8 + radius * 0.09, radius * 4)
+	if radius > 6 then
+		FxKit.membrane(center, radius, color, 0.4)
+		FxKit.light(center, color, radius * 2, 0.3)
+	end
+end
+
+function draw.death(center: Vector3, color: Color3, scale: number)
+	FxKit.ring(center, color:Lerp(Color3.new(1, 1, 1), 0.35), 4.6 * scale, 0.36)
+	FxKit.splats(center, color, 14, 1.15 * scale, 24 * scale)
+	FxKit.gibs("chunk", center, color, 6, 0.75 * scale, 24 * scale)
+	FxKit.gibs("shred", center, color:Lerp(Color3.new(1, 1, 1), 0.2), 6, 1.1 * scale, 18 * scale)
+	FxKit.gibs("nucleoid", center, Color3.new(1, 1, 1), 1, 0.8 * scale, 9 * scale)
+	FxKit.light(center, color, 14 * scale, 0.28)
+end
+
+function draw.chain(from: Vector3, to: Vector3, color: Color3)
+	FxKit.lash(from, to, color, 0.9, 0.38)
+end
+
+-- Clonal Strike: one giant antibody stabs down into every marked enemy.
+function draw.strike(target: Vector3)
+	local body = FxKit.ghost(Enum.PartType.Block)
+	body.Transparency = 1
+	body.Size = Vector3.one
+	body.Position = target + Vector3.new(0, 46, 0)
+	local function arm(x0: number, y0: number, x1: number, y1: number, width: number)
+		local a, b = Instance.new("Attachment"), Instance.new("Attachment")
+		a.Position, b.Position = Vector3.new(x0, y0, 0), Vector3.new(x1, y1, 0)
+		a.Parent, b.Parent = body, body
+		FxKit.strand(a, b, BLUE, width).Brightness = 4
+	end
+	arm(0, 6, 0, 13, 1.7)
+	arm(0, 6.4, -3.4, 0, 1.5)
+	arm(0, 6.4, 3.4, 0, 1.5)
+	body.Parent = FxKit.folder
+	local fall = TweenService:Create(
+		body,
+		TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{ Position = target }
+	)
+	fall.Completed:Once(function()
+		draw.blast(target, 7.5, BLUE)
+		task.wait(0.22)
+		body:Destroy()
+	end)
+	fall:Play()
+end
+
+local function rootOf(player: Player): BasePart?
+	return player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- Rallying Ligands: a wave of signal molecules, with a strand to every ally it reaches.
+function draw.rally(center: Vector3, radius: number)
+	FxKit.membrane(center, radius, GOLD, 0.7)
+	FxKit.ring(center - Vector3.yAxis * 2, GOLD, radius * 0.7, 0.55)
+	FxKit.splats(center, GOLD, 18, 0.9, 60)
+	for _, ally in Players:GetPlayers() do
+		local root = rootOf(ally)
+		if root and (root.Position - center).Magnitude <= radius then
+			FxKit.lash(center - Vector3.yAxis * 1.5, root.Position - Vector3.yAxis, GOLD, 0.8, 0.6)
+		end
+	end
+end
+
+type Hook = {
+	owner: Player,
+	claw: BasePart?,
+	hand: Attachment,
+	tip: Attachment,
+	from: Vector3,
+	position: Vector3, -- of the anchor, relative to `part` when there is one
+	part: BasePart?,
+	enemy: Model?,
+	hit: boolean,
+	born: number,
+	flight: number,
+	rope: Beam,
+	landed: boolean,
+}
+local hooks: { Hook } = {}
+
+local function handOf(player: Player): Vector3?
+	if player == me then
+		return (Workspace.CurrentCamera.CFrame * CFrame.new(0.78, -0.55, -2.6)).Position
+	end
+	local root = rootOf(player)
+	return root and (root.CFrame * CFrame.new(1, 0.6, -2)).Position
+end
+
+local function dropHook(i: number)
+	local h = hooks[i]
+	h.hand:Destroy()
+	h.tip:Destroy()
+	if h.claw then
+		h.claw:Destroy()
+	end
+	table.remove(hooks, i)
+end
+
+local solid = RaycastParams.new()
+solid.FilterType = Enum.RaycastFilterType.Include
+
+function draw.hook(owner: Player, position: Vector3, enemy: Model?, hit: boolean)
+	local from = handOf(owner)
+	if not from then
+		return
+	end
+	local part: BasePart? = nil
+	local anchor = position
+	if hit and not enemy then
+		-- The flesh moves, so hold on to the piece of it that was hit.
+		local arena = Workspace:FindFirstChild("ImmuneArena")
+		solid.FilterDescendantsInstances = { arena }
+		local toward = (position - from).Unit * ((position - from).Magnitude + 10)
+		local found = arena and Workspace:Raycast(from, toward, solid)
+		if found and (found.Position - position).Magnitude < 14 then
+			part = found.Instance :: BasePart
+			anchor = found.Instance.CFrame:PointToObjectSpace(found.Position)
+			-- Stop where the body fits, not inside the surface, or a grazing shot snags on the way.
+			local room = found.Position + found.Normal * (1.6 + 1.6 * math.abs(found.Normal.Y))
+			if owner == me then
+				Movement.reel(part, part.CFrame:PointToObjectSpace(room))
+			end
+		elseif owner == me then
+			Movement.reel(nil, position - (position - from).Unit * 3)
+		end
+	end
+	local hand, tip = FxKit.point(from), FxKit.point(from)
+	local claw = FxKit.prop("claw", Color3.new(1, 1, 1), 1.5)
+	if claw then
+		claw.Parent = FxKit.folder
+	end
+	table.insert(hooks, {
+		owner = owner,
+		claw = claw,
+		hand = hand,
+		tip = tip,
+		from = from,
+		position = anchor,
+		part = part,
+		enemy = enemy,
+		hit = hit,
+		born = time(),
+		flight = math.max(0.05, (position - from).Magnitude / CLAW_SPEED),
+		rope = FxKit.strand(hand, tip, ROPE, 0.5),
+		landed = false,
+	})
+	if owner == me then
+		Sfx.play("hook", 0.5)
+	end
+end
+
+local function updateHooks()
+	for i = #hooks, 1, -1 do
+		local h = hooks[i]
+		local hand = handOf(h.owner)
+		local age = time() - h.born
+		local goal: Vector3? = if h.part and h.part.Parent
+			then h.part.CFrame:PointToWorldSpace(h.position)
+			else h.position
+		local done = age > 5
+		if h.enemy then
+			local body = h.enemy.PrimaryPart
+			goal = if h.enemy.Parent and body then body.Position else nil
+			-- The attribute may arrive a moment after the rope does.
+			done = done or (age > 0.4 and h.enemy:GetAttribute("HookedBy") ~= h.owner.UserId)
+		elseif not h.hit then
+			done = age > h.flight * 2
+		elseif h.owner == me then
+			done = done or not Movement.reeling
+		elseif hand and goal then
+			done = done or (hand - goal).Magnitude < 8
+		end
+		if done or not hand or not goal then
+			dropHook(i)
+			continue
+		end
+		local out = age / h.flight
+		if out > 1 and not h.hit then
+			out = 2 - out
+		end
+		local tip = hand:Lerp(goal, math.clamp(out, 0, 1))
+		if out >= 1 and not h.landed then
+			h.landed = true
+			FxKit.splats(goal, ROPE, 8, 1.2, 26)
+			FxKit.ring(goal, ROPE, 3.4, 0.24)
+		end
+		local line = if (goal - hand).Magnitude > 0.1 then (goal - hand).Unit else Vector3.zAxis
+		h.hand.Position = hand
+		h.tip.Position = tip
+		-- The rope whips while it flies and goes taut once it bites.
+		local slack = math.max(0, 1 - age / (h.flight + 0.25)) * 5
+		h.hand.Axis = line
+		h.tip.Axis = line
+		h.rope.CurveSize0 = 0
+		h.rope.CurveSize1 = 0
+		h.hand.CFrame = CFrame.lookAt(hand, hand + line) * CFrame.Angles(0, math.rad(90), 0)
+		h.tip.CFrame = CFrame.lookAt(tip, tip - line) * CFrame.Angles(0, math.rad(90), 0)
+		if slack > 0 then
+			h.hand.CFrame *= CFrame.Angles(0, 0, math.sin(age * 40) * 0.12 * slack)
+			h.rope.CurveSize0 = (tip - hand).Magnitude * 0.3
+			h.rope.CurveSize1 = -(tip - hand).Magnitude * 0.3
+		end
+		if h.claw then
+			h.claw.CFrame = CFrame.lookAt(tip, tip - line)
+		end
+	end
+end
+
+-- Traps and flying globs are real parts on the server; dress them up when they arrive.
+type Tangle = {
+	part: BasePart,
+	points: { { at: Attachment, goal: Vector3, phase: number } },
+	beads: { BasePart },
+	expiresAt: number,
+}
+local tangles: { Tangle } = {}
+
+local function weave(
+	part: BasePart,
+	radius: number,
+	count: number,
+	color: Color3,
+	width: number,
+	beads: boolean
+)
+	local tangle: Tangle = {
+		part = part,
+		points = {},
+		beads = {},
+		expiresAt = (part:GetAttribute("ExpiresAt") or math.huge) :: number,
+	}
+	local core = Instance.new("Attachment")
+	core.Parent = part
+	for i = 1, count do
+		local y = 1 - 2 * (i - 0.5) / count
+		local around = i * 2.39996 + math.random() * 0.5
+		local flat = math.sqrt(1 - y * y)
+		local goal = Vector3.new(math.cos(around) * flat, y, math.sin(around) * flat)
+			* radius
+			* (0.8 + math.random() * 0.2)
+		local at = Instance.new("Attachment")
+		at.CFrame = CFrame.Angles(math.random() * 6, math.random() * 6, 0)
+		at.Parent = part
+		table.insert(tangle.points, { at = at, goal = goal, phase = math.random() * 6 })
+		local spoke = FxKit.strand(core, at, color, width)
+		spoke.CurveSize0 = (math.random() - 0.5) * radius * 0.8
+		spoke.CurveSize1 = (math.random() - 0.5) * radius * 0.8
+		for _, back in { 1, 3 } do
+			local other = tangle.points[i - back]
+			if other then
+				local web = FxKit.strand(at, other.at, color, width * 0.8)
+				web.CurveSize0 = (math.random() - 0.5) * radius * 0.5
+				web.CurveSize1 = (math.random() - 0.5) * radius * 0.5
+			end
+		end
+		if beads then
+			local bead = FxKit.prop("chunk", GOLD, 0.9 + math.random() * 0.5)
+			if bead then
+				bead.Parent = part
+				table.insert(tangle.beads, bead)
+			end
+		end
+	end
+	table.insert(tangles, tangle)
+end
+
+local function updateTangles(dt: number)
+	local now = Workspace:GetServerTimeNow()
+	for i = #tangles, 1, -1 do
+		local t = tangles[i]
+		if not t.part.Parent then
+			table.remove(tangles, i)
+			continue
+		end
+		-- Springs open, trembles, and shrivels in its last second.
+		local size = math.clamp(t.expiresAt - now, 0, 1)
+		for j, p in t.points do
+			local shake = Vector3.new(
+				math.sin(now * 3 + p.phase),
+				math.cos(now * 2.6 + p.phase),
+				math.sin(now * 2.2 - p.phase)
+			) * 0.25
+			p.at.Position = p.at.Position:Lerp((p.goal + shake) * size, math.min(1, dt * 14))
+			local bead = t.beads[j]
+			if bead then
+				bead.CFrame = CFrame.new(t.part.Position + p.at.Position)
+					* CFrame.Angles(p.phase, p.phase * 2, 0)
+			end
+		end
+	end
+end
+
+local function shell(zone: BasePart, color: Color3)
+	local ball = FxKit.ghost(Enum.PartType.Ball)
+	ball.Material = Enum.Material.ForceField
+	ball.Color = color
+	ball.Transparency = 0.35
+	ball.Size = zone.Size
+	ball.CFrame = zone.CFrame
+	ball.Parent = zone
+end
+
+local function tail(part: BasePart, color: Color3, width: number, rate: number)
+	local a, b = Instance.new("Attachment"), Instance.new("Attachment")
+	a.Position, b.Position = Vector3.new(0, width / 2, 0), Vector3.new(0, -width / 2, 0)
+	a.Parent, b.Parent = part, part
+	local trail = Instance.new("Trail")
+	trail.Attachment0, trail.Attachment1 = a, b
+	trail.Color = ColorSequence.new(color)
+	trail.Transparency = NumberSequence.new(0.35, 1)
+	trail.WidthScale = NumberSequence.new(1, 0)
+	trail.Lifetime = 0.28
+	trail.FaceCamera = true
+	trail.LightInfluence = 0.2
+	trail.Parent = part
+	local drips = FxKit.splatEmitter(color, 0.8)
+	drips.Rate = rate
+	drips.Lifetime = NumberRange.new(0.25, 0.45)
+	drips.Speed = NumberRange.new(1, 5)
+	drips.Acceleration = Vector3.new(0, -20, 0)
+	drips.Parent = part
+end
+
+local function dress(part: Instance)
+	if not part:IsA("BasePart") then
+		return
+	end
+	if part.Name == "NETosisTrap" then
+		weave(part, part.Size.X / 2, 16, GOLD, 1, true)
+		shell(part, GOLD)
+	elseif part.Name == "MucusTrap" then
+		weave(part, part.Size.X / 2, 9, CYAN, 1.3, false)
+		shell(part, CYAN)
+		local drops = FxKit.splatEmitter(CYAN, 1.8)
+		drops.Shape = Enum.ParticleEmitterShape.Sphere
+		drops.Rate = 16
+		drops.Lifetime = NumberRange.new(0.8, 1.4)
+		drops.Speed = NumberRange.new(0, 1)
+		drops.Acceleration = Vector3.new(0, -4, 0)
+		drops.Parent = part
+	elseif part.Name == "NetosisProjectile" then
+		weave(part, 1.9, 6, GOLD, 0.4, false)
+		tail(part, GOLD, 1.6, 18)
+	elseif part.Name == "EnemyBioBolt" then
+		tail(part, part.Color, 1.4, 22)
+	end
+end
+
+local function watch(folder: Instance)
+	folder.ChildAdded:Connect(dress)
+	for _, part in folder:GetChildren() do
+		dress(part)
+	end
+end
+Workspace.ChildAdded:Connect(function(child)
+	if child.Name == "ImmuneActiveFx" then
+		watch(child)
+	end
+end)
+local existing = Workspace:FindFirstChild("ImmuneActiveFx")
+if existing then
+	watch(existing)
+end
+
+-- Rallied cells shed ligands for as long as the buff lasts.
+local function updateRally()
+	local now = Workspace:GetServerTimeNow()
+	for _, ally in Players:GetPlayers() do
+		local root = rootOf(ally)
+		if not root then
+			continue
+		end
+		local motes = root:FindFirstChild("RallyMotes") :: ParticleEmitter?
+		local on = ((ally:GetAttribute("RallyUntil") or 0) :: number) > now
+		if on and not motes then
+			local new = FxKit.splatEmitter(GOLD, 0.45)
+			new.Name = "RallyMotes"
+			new.Rate = 16
+			new.Lifetime = NumberRange.new(0.5, 0.9)
+			new.Speed = NumberRange.new(3, 9)
+			new.Acceleration = Vector3.new(0, 14, 0)
+			new.Parent = root
+		elseif motes then
+			motes.Enabled = on
+		end
+	end
+end
+
+RunService.RenderStepped:Connect(function(dt)
+	updateHooks()
+	updateTangles(dt)
+end)
+task.spawn(function()
+	while task.wait(0.2) do
+		updateRally()
+	end
+end)
+
+Remotes.waitFor("Fx").OnClientEvent:Connect(function(kind: string, ...: any)
+	draw[kind](...)
+end)

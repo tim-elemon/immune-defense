@@ -1,0 +1,305 @@
+"""Paints the Sculta models: bakes colour, normal, roughness and glow maps, and writes textured GLBs.
+
+The arena's own tissue textures are projected onto each sculpt and recoloured, so models and
+walls share one hand. Creases are inked dark, raised edges are lit.
+
+    python assets/textures/bake_models.py <sculpt folder> <output folder> [model ...]
+
+Needs numpy, scipy and pillow. The sculpts are the .sculta files in assets/sculta, exported as GLB.
+"""
+import io
+import json
+import struct
+import sys
+from multiprocessing import Pool
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+from scipy import ndimage
+from scipy.spatial import cKDTree
+
+HERE = Path(__file__).parent
+INK = np.array([0.10, 0.03, 0.06])
+
+
+def rgb(h):
+    return np.array([int(h[i : i + 2], 16) / 255 for i in (0, 2, 4)])
+
+
+# dark, mid, light: colour ramp. skin: which tissue texture, and its repeats per model length.
+# relief: normal strength. glow: "veins", "pits" (creases), "all" or None. tint: colour of the veins.
+def paint(dark, mid, light, skin="cardiac", repeat=2.2, relief=1.0, glow=None, tint=None, wet=0.32, size=1024):
+    return dict(dark=rgb(dark), mid=rgb(mid), light=rgb(light), skin=skin, repeat=repeat, relief=relief,
+                glow=glow, tint=rgb(tint or light), wet=wet, size=size)
+
+
+BONE = paint("5c3a34", "c9a78c", "f3e2c4", "rib", 1.6, 0.9, wet=0.40)
+TENDON = paint("2c0f16", "7a2f3a", "c4705e", "cardiac", 2.4, 1.2, wet=0.42, size=512)
+MODELS = {
+    "bacterium": {
+        "body": paint("2a0f3c", "8b3bb0", "e2a2ec", "alveolar", 1.9, 1.0, "veins", "ff9cf4"),
+        "flagellum": paint("240a30", "7a2f98", "d58ce2", "cardiac", 2.0, 1.0, size=512),
+    },
+    "staph": {"cluster": paint("5a2605", "dc9a1e", "ffe89a", "hepatic", 1.5, 1.0, "veins", "ffe070")},
+    "streptococcus": {"body": paint("0c1c48", "2f7fc4", "a8e6f4", "biolab", 1.7, 1.0, "veins", "8ff0ff")},
+    "tuberculosis": {"body": paint("17301f", "7fae7a", "e8f4c4", "cardiac", 1.8, 1.2, "veins", "d8ff9c", wet=0.24)},
+    "salmonella": {
+        "body": paint("3f0c06", "d4502a", "ffc27c", "hepatic", 2.2, 1.0, "veins", "ffb060"),
+        "tail_l": paint("38100a", "b03a20", "f09a60", "cardiac", 2.0, 1.0, size=512),
+        "tail_r": paint("38100a", "b03a20", "f09a60", "cardiac", 2.0, 1.0, size=512),
+    },
+    "klebsiella": {
+        "capsule": paint("1c2f0a", "86a62c", "ecf49a", "alveolar", 1.6, 1.0, "veins", "d4ff5c", wet=0.18),
+    },
+    "macrophage_gun": {
+        "receiver": BONE,
+        "muscle": paint("33080f", "a5303c", "ee8a78", "cardiac", 2.6, 1.3, "veins", "ff7a5c"),
+        "grip": TENDON,
+        "nozzle": paint("3a0a18", "b8405c", "ffa89c", "cardiac", 1.4, 1.1),
+        "chamber": paint("6b1c08", "f07a34", "ffe0a0", "hepatic", 1.2, 0.8, "all", "ffb060", wet=0.14, size=512),
+    },
+    "neutrophil_smg": {
+        "receiver": paint("43200f", "c98a4c", "f8dfae", "rib", 1.7, 1.0, wet=0.38),
+        "muscle": paint("3a0c06", "b2482a", "f6a468", "cardiac", 2.6, 1.3, "veins", "ffb040"),
+        "grip": TENDON,
+        "chamber": paint("6b3606", "ffac30", "fff0a8", "hepatic", 1.2, 0.8, "all", "ffd060", wet=0.14, size=512),
+    },
+    "bcell_sniper": {
+        "receiver": paint("3a4064", "b4b8d0", "f6f0e4", "rib", 1.5, 0.9, wet=0.36),
+        "muscle": paint("101a48", "3c58ac", "8fc0f0", "cardiac", 2.6, 1.2, "veins", "6cc8ff"),
+        "grip": paint("0e1434", "343f84", "8a92d0", "cardiac", 2.4, 1.2, wet=0.42, size=512),
+        "scope_lens": paint("0a3c70", "58c8ff", "e4fbff", "biolab", 1.0, 0.4, "all", "8fe6ff", wet=0.08, size=256),
+        "chamber": paint("0c3a78", "4cb4ff", "d8f6ff", "hepatic", 1.2, 0.8, "all", "7cd0ff", wet=0.14, size=512),
+    },
+    "nkt_shotgun": {
+        "receiver": paint("2a060e", "a02038", "f07868", "cardiac", 2.2, 1.4, "veins", "ff4a50"),
+        "bone": BONE,
+        "grip": TENDON,
+        "chamber": paint("5c0418", "ff3c5c", "ffc0b0", "hepatic", 1.2, 0.8, "all", "ff6070", wet=0.14, size=512),
+    },
+    "fx_props": {
+        "nucleoid": paint("8a4a08", "ffcf4a", "fff6cc", "cardiac", 1.0, 0.8, "all", "ffe48a", wet=0.2, size=512),
+        "chunk": paint("4a3a3c", "b8a8a8", "ffffff", "cardiac", 0.9, 1.4, wet=0.22, size=512),
+        "shred": paint("4a3a3c", "b8a8a8", "ffffff", "alveolar", 0.9, 1.2, wet=0.22, size=512),
+        "claw": paint("4a1014", "d09a80", "fbe8c8", "rib", 0.8, 1.0, wet=0.3, size=512),
+    },
+}
+
+COMP = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+
+
+def read_glb(path):
+    raw = path.read_bytes()
+    n = struct.unpack("<I", raw[12:16])[0]
+    doc, blob = json.loads(raw[20 : 20 + n]), raw[28 + n :]
+
+    def get(i):
+        a = doc["accessors"][i]
+        v = doc["bufferViews"][a["bufferView"]]
+        start = v.get("byteOffset", 0) + a.get("byteOffset", 0)
+        width = WIDTH[a["type"]]
+        kind = np.dtype(COMP[a["componentType"]])
+        step = v.get("byteStride", width * kind.itemsize)
+        rows = np.frombuffer(blob, np.uint8, a["count"] * step - (step - width * kind.itemsize), start)
+        if step == width * kind.itemsize:
+            return rows.view(kind).reshape(-1, width)
+        idx = np.arange(a["count"])[:, None] * step + np.arange(width * kind.itemsize)
+        return rows[idx].copy().view(kind).reshape(-1, width)
+
+    parts = {}
+    for node in doc["nodes"]:
+        if "mesh" in node:
+            move = np.array(node.get("translation", (0, 0, 0)))
+            for p in doc["meshes"][node["mesh"]]["primitives"]:
+                at = p["attributes"]
+                name = node.get("name") or doc["meshes"][node["mesh"]]["name"]
+                parts[name] = dict(pos=get(at["POSITION"]) + move, nor=get(at["NORMAL"]).copy(),
+                                   uv=get(at["TEXCOORD_0"]).copy(), tri=get(p["indices"]).reshape(-1, 3).astype(int))
+    return parts
+
+
+def raster(part, size):
+    """Object position and normal for every texel, spread past the island edges so seams do not show."""
+    pos, nor = np.zeros((size, size, 3)), np.zeros((size, size, 3))
+    hit = np.zeros((size, size), bool)
+    uv = part["uv"] * size - 0.5
+    for t in part["tri"]:
+        a, b, c = uv[t]
+        lo = np.maximum(np.floor(np.min([a, b, c], 0)).astype(int), 0)
+        hi = np.minimum(np.ceil(np.max([a, b, c], 0)).astype(int) + 1, size)
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(den) < 1e-9 or (hi <= lo).any():
+            continue
+        x, y = np.meshgrid(np.arange(lo[0], hi[0]), np.arange(lo[1], hi[1]))
+        u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / den
+        v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / den
+        ok = (u > -0.02) & (v > -0.02) & (u + v < 1.02)
+        w = np.stack([u, v, 1 - u - v], -1)[ok]
+        pos[y[ok], x[ok]] = w @ part["pos"][t]
+        nor[y[ok], x[ok]] = w @ part["nor"][t]
+        hit[y[ok], x[ok]] = True
+    near = ndimage.distance_transform_edt(~hit, return_distances=False, return_indices=True)
+    pos, nor = pos[tuple(near)], nor[tuple(near)]
+    return pos, nor / np.maximum(np.linalg.norm(nor, axis=2, keepdims=True), 1e-6), hit
+
+
+def surface_points(parts, count, rng):
+    a, b, c = (np.concatenate([p["pos"][p["tri"][:, i]] for p in parts.values()]) for i in range(3))
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1)
+    pick = rng.choice(len(a), count, p=area / area.sum())
+    r1, r2 = np.sqrt(rng.random((count, 1))), rng.random((count, 1))
+    return (1 - r1) * a[pick] + r1 * (1 - r2) * b[pick] + r1 * r2 * c[pick]
+
+
+def noise3(grid, p):
+    return ndimage.map_coordinates(grid, (p.reshape(-1, 3).T * 8) % 64, order=1, mode="grid-wrap").reshape(p.shape[:-1])
+
+
+def tissue(name):
+    """Brightness of a tissue texture with its large light and dark patches evened out."""
+    a = np.asarray(Image.open(HERE / f"{name}.jpg").convert("L").resize((1024, 1024))) / 255
+    a = a - ndimage.gaussian_filter(a, 90, mode="wrap")
+    lo, hi = np.percentile(a, [3, 97])
+    return np.clip((a - lo) / (hi - lo), 0, 1)
+
+
+def smooth(a, lo, hi):
+    t = np.clip((a - lo) / (hi - lo), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def bake(name, part_name, part, parts, look, seed):
+    rng = np.random.default_rng(seed)
+    size = look["size"]
+    pos, nor, hit = raster(part, size)
+    everything = np.concatenate([p["pos"] for p in parts.values()])
+    length = np.ptp(everything, 0).max()
+    p = (pos - everything.min(0)) / length
+    grid = ndimage.gaussian_filter(rng.standard_normal((64, 64, 64)), 1.0, mode="wrap")
+    grid = (grid - grid.min()) / np.ptp(grid)
+
+    # Crease and edge maps: how close other surface is, a little outside and a little inside the skin.
+    half = (slice(None, None, 2), slice(None, None, 2))
+    tree = cKDTree(surface_points(parts, 160000, rng))
+    open_, edge = np.zeros(pos[half].shape[:2]), np.zeros(pos[half].shape[:2])
+    steps = np.array([0.012, 0.028, 0.06, 0.11]) * length
+    for h in steps:
+        d = tree.query((pos[half] + nor[half] * h).reshape(-1, 3), workers=1)[0].reshape(open_.shape)
+        open_ += np.clip(d / h, 0, 1) / len(steps)
+    for h in steps[1:3]:
+        d = tree.query((pos[half] - nor[half] * h).reshape(-1, 3), workers=1)[0].reshape(open_.shape)
+        edge += (1 - np.clip(d / h, 0, 1)) / 2
+    open_, edge = (np.asarray(Image.fromarray(a.astype(np.float32)).resize((size, size), Image.BILINEAR)) for a in (open_, edge))
+
+    # Tissue texture from three sides, bent by noise so the projection never lines up.
+    skin = tissue(look["skin"])
+    bend = np.stack([noise3(grid, p * 0.9 + k * 3.1) for k in range(3)], -1) - 0.5
+    q = (p + bend * 0.10) * look["repeat"] * 1024
+    weight = np.abs(nor) ** 5
+    weight /= weight.sum(2, keepdims=True)
+    detail = sum(weight[..., k] * ndimage.map_coordinates(skin, q[..., [(k + 1) % 3, (k + 2) % 3]].reshape(-1, 2).T, order=1,
+                 mode="grid-wrap").reshape(size, size) for k in range(3))
+    blot = noise3(grid, p * 0.55 + 7) * 0.6 + noise3(grid, p * 1.7) * 0.4
+
+    crease = 1 - smooth(open_, 0.38, 0.82)
+    lit = smooth(edge, 0.30, 0.75)
+    up = nor[..., 1] * 0.5 + 0.5  # glTF is Y up
+    tone = np.clip(0.60 * detail + 0.34 * (blot - 0.5) + 0.22 * (up - 0.5) + 0.30 * lit + 0.18, 0, 1)
+    ramp = np.where(tone[..., None] < 0.5, look["dark"] + (look["mid"] - look["dark"]) * tone[..., None] * 2,
+                    look["mid"] + (look["light"] - look["mid"]) * (tone[..., None] - 0.5) * 2)
+
+    seeds = cKDTree(rng.random((260, 3)) * 1.3 - 0.15)
+    d = seeds.query((p + bend * 0.12).reshape(-1, 3), k=2)[0]
+    vein = np.exp(-(((d[:, 1] - d[:, 0]) / 0.007) ** 2)).reshape(size, size) * smooth(blot, 0.45, 0.62)
+    glow = {"veins": vein, "all": 0.35 + 0.65 * detail * (1 - crease), None: np.zeros_like(vein)}[look["glow"]]
+    if look["glow"] == "veins":
+        ramp = ramp + (look["tint"] - ramp) * (vein * 0.85)[..., None]
+    ink = np.clip(0.88 * crease + 0.35 * smooth(0.30 - detail, 0, 0.30), 0, 0.92)[..., None]
+    colour = ramp * (1 - ink) + INK * ink
+
+    height = detail * 0.8 + vein * 0.5 * (look["glow"] == "veins") + blot * 0.5
+    height = ndimage.gaussian_filter(height, 1.2)
+    gy, gx = np.gradient(height)
+    scale = look["relief"] * size / 170
+    n = np.dstack([-gx * scale, gy * scale, np.ones_like(gx)])
+    # A chart border is a jump in the height map, not a real edge.
+    n[ndimage.binary_dilation(~hit, iterations=2)] = (0, 0, 1)
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    rough = np.clip(look["wet"] + 0.30 * (1 - detail) + 0.25 * crease, 0.05, 1)
+
+    def image(a):
+        buf = io.BytesIO()
+        Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)).save(buf, "PNG")
+        return buf.getvalue()
+
+    return part_name, dict(colour=image(colour), normal=image(n * 0.5 + 0.5),
+                           rough=image(np.dstack([np.zeros_like(rough), rough, np.zeros_like(rough)])),
+                           glow=image(glow) if look["glow"] else None)
+
+
+def write_glb(path, parts, maps):
+    blob, views, accessors = bytearray(), [], []
+    doc = dict(asset=dict(version="2.0"), scene=0, scenes=[dict(nodes=[])], nodes=[], meshes=[], materials=[],
+               textures=[], images=[], samplers=[{}])
+
+    def view(data):
+        while len(blob) % 4:
+            blob.append(0)
+        views.append(dict(buffer=0, byteOffset=len(blob), byteLength=len(data)))
+        blob.extend(data)
+        return len(views) - 1
+
+    def accessor(a, kind, comp):
+        extra = dict(min=a.min(0).tolist(), max=a.max(0).tolist()) if kind == "VEC3" else {}
+        accessors.append(dict(bufferView=view(a.tobytes()), componentType=comp, count=len(a), type=kind, **extra))
+        return len(accessors) - 1
+
+    def texture(png):
+        doc["images"].append(dict(bufferView=view(png), mimeType="image/png"))
+        doc["textures"].append(dict(sampler=0, source=len(doc["images"]) - 1))
+        return dict(index=len(doc["textures"]) - 1)
+
+    for i, (name, part) in enumerate(parts.items()):
+        m = maps[name]
+        doc["materials"].append(dict(name=f"{name}_mat", normalTexture=texture(m["normal"]), pbrMetallicRoughness=dict(
+            baseColorTexture=texture(m["colour"]), metallicRoughnessTexture=texture(m["rough"]), metallicFactor=0)))
+        doc["meshes"].append(dict(name=name, primitives=[dict(material=i, indices=accessor(
+            part["tri"].astype(np.uint32).reshape(-1), "SCALAR", 5125), attributes=dict(
+                POSITION=accessor(part["pos"].astype(np.float32), "VEC3", 5126),
+                NORMAL=accessor(part["nor"].astype(np.float32), "VEC3", 5126),
+                TEXCOORD_0=accessor(part["uv"].astype(np.float32), "VEC2", 5126)))]))
+        doc["nodes"].append(dict(name=name, mesh=i))
+        doc["scenes"][0]["nodes"].append(i)
+    doc.update(bufferViews=views, accessors=accessors, buffers=[dict(byteLength=len(blob))])
+    head = json.dumps(doc).encode()
+    head += b" " * (-len(head) % 4)
+    blob.extend(b"\0" * (-len(blob) % 4))
+    path.write_bytes(struct.pack("<4sII", b"glTF", 2, 28 + len(head) + len(blob)) + struct.pack("<I4s", len(head), b"JSON")
+                     + head + struct.pack("<I4s", len(blob), b"BIN\0") + bytes(blob))
+
+
+def main():
+    source, out = Path(sys.argv[1]), Path(sys.argv[2])
+    names = sys.argv[3:] or list(MODELS)
+    with Pool(8) as pool:
+        jobs = {}
+        for name in names:
+            parts = {k: v for k, v in read_glb(source / f"{name}.glb").items() if k in MODELS[name]}
+            missing = set(MODELS[name]) - set(parts)
+            assert not missing, f"{name}: no mesh called {missing}"
+            jobs[name] = parts, [pool.apply_async(bake, (name, k, v, {k: v} if name == "fx_props" else parts, MODELS[name][k], i + 5))
+                                 for i, (k, v) in enumerate(parts.items())]
+        for name, (parts, waiting) in jobs.items():
+            maps = dict(w.get() for w in waiting)
+            write_glb(out / f"{name}.glb", parts, maps)
+            for k, m in maps.items():
+                (out / f"{name}_{k}_colour.png").write_bytes(m["colour"])
+                if m["glow"]:
+                    (out / f"{name}_{k}_glow.png").write_bytes(m["glow"])
+            print(name, {k: len(p["tri"]) for k, p in parts.items()}, (out / f"{name}.glb").stat().st_size // 1024, "KB")
+
+
+if __name__ == "__main__":
+    main()

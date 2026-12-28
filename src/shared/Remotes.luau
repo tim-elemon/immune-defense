@@ -20,7 +20,7 @@ local NAMES = {
 	"LabSpawnDummy",
 	"ReturnToHub",
 	"OpenHubMenu",
-	"GrapplePull",
+	"Fx",
 	"OrganHit",
 }
 

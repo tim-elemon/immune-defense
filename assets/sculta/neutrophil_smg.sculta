@@ -1,31 +1,14 @@
-# Aggressive organic sculpted Neutrophil SMG (Z-up, +Y forward, untextured).
-
-_core = revolve([
-  (0.07, -0.32), (0.15, -0.22), (0.18, -0.02), (0.14, 0.18),
-  (0.10, 0.34), (0.13, 0.42), (0.08, 0.42)
-], segs=24) | rot(-90, 0, 0) | move(0, 0, 0.30)
-
-# Aggressive dorsal spine crest.
-_spine1 = cone(0.05, 0.012, 0.14, segs=10) | rot(-28, 0, 0) | move(0, -0.18, 0.47)
-_spine2 = cone(0.045, 0.01, 0.12, segs=10) | rot(-24, 0, 0) | move(0, -0.02, 0.46)
-_spine3 = cone(0.04, 0.01, 0.10, segs=10) | rot(-20, 0, 0) | move(0, 0.12, 0.44)
-
-# Twin forward-swept pincer horns framing the stubby muzzle.
-_hornL = tube([(-0.10, 0.16, 0.30), (-0.18, 0.32, 0.32), (-0.11, 0.50, 0.31)], r=0.036, segs=10)
-_hornR = tube([(0.10, 0.16, 0.30), (0.18, 0.32, 0.32), (0.11, 0.50, 0.31)], r=0.036, segs=10)
-
-receiver = _core
-  | add(_spine1) | add(_spine2) | add(_spine3)
-  | add(_hornL) | add(_hornR)
-  | mat("neutro_carapace", color=(0.82, 0.68, 0.56), metallic=0.0, roughness=0.48)
-
-grip = tube([
-  (0, -0.14, 0.20),
-  (0, -0.20, 0.06),
-  (0, -0.26, -0.06)
-], r=0.056, segs=12)
-  | mat("neutro_tendon", color=(0.46, 0.24, 0.20), metallic=0.0, roughness=0.65)
-
-# Swollen glowing amber oxidative peroxide sac.
-chamber = sphere(0.11, segs=20, rings=12) | scale(1.15, 1.25, 0.85) | move(0, 0.08, 0.40)
-  | mat("ammo_chamber", color=(1.0, 0.68, 0.22), metallic=0.0, roughness=0.22)
+# Neutrophil SMG: overlapping carapace plates, dorsal spines, pincer horns round a muscle barrel, granule sacs.
+def plate(y, r) = revolve([(r-0.05,-0.085),(r+0.030,-0.085),(r+0.022,-0.02),(r+0.002,0.055),(r-0.05,0.065)], segs=28) | rot(-90,0,0) | cut(box(0.6,0.4,0.3) | move(0,0,-0.21)) | move(0,y,0.30)
+def spine(y, z, h, a) = cone(0.050, 0.014, h, segs=12) | rot(a,0,0) | move(0,y,z)
+def horn(s) = sweep(circle2d(0.040, segs=10), [(s*0.10,0.10,0.31),(s*0.175,0.20,0.325),(s*0.195,0.33,0.33),(s*0.15,0.45,0.32),(s*0.085,0.53,0.31)], scales=[0.9,1.1,0.9,0.65,0.35])
+_body = revolve([(0,-0.33),(0.08,-0.32),(0.13,-0.24),(0.145,-0.10),(0.13,0.06),(0.11,0.18),(0,0.18)], segs=28) | rot(-90,0,0) | move(0,0,0.30)
+receiver = _body | smooth_add(plate(-0.20,0.165), 0.012, voxel_size=0.017) | smooth_add(plate(-0.06,0.172), 0.012, voxel_size=0.017) | smooth_add(plate(0.08,0.158), 0.012, voxel_size=0.017)
+  | smooth_add([spine(-0.25,0.52,0.22,34), spine(-0.10,0.53,0.19,30)], 0.03, voxel_size=0.017) | smooth_add(horn(1), 0.03, voxel_size=0.017) | smooth_add(horn(-1), 0.03, voxel_size=0.017) | smooth(60) | unwrap(angle=55, margin=0.008)
+def strand(ph) = sweep(circle2d(0.030, segs=8), [((0.085-0.0025*i)*sin(i*0.32+ph), 0.12+i*0.034, 0.30+(0.085-0.0025*i)*cos(i*0.32+ph)) for i in range(11)], scales=[0.8,1.0,1.0,0.8])
+muscle = revolve([(0.0,0.10),(0.075,0.10),(0.068,0.30),(0.060,0.42),(0.088,0.47),(0.075,0.50),(0.040,0.49),(0.034,0.34),(0,0.34)], segs=24) | rot(-90,0,0) | move(0,0,0.30)
+  | smooth_add([strand(i*2*pi/7) for i in range(7)], 0.015, voxel_size=0.013) | smooth(60) | unwrap(angle=55, margin=0.01)
+grip = sweep(ellipse2d(0.048, 0.062, segs=14), [(0,-0.13,0.21),(0,-0.17,0.11),(0,-0.21,0.01),(0,-0.26,-0.08)], scales=[0.9,1.05,0.95,1.15], cap="round")
+  | smooth_add([torus(0.055, 0.015, segs=16, rings=6) | scale(0.9,1.15,1) | rot(-24,0,0) | move(0,-0.155-0.034*i,0.135-0.066*i) for i in range(3)], 0.015, voxel_size=0.014) | smooth(60) | unwrap(angle=55, margin=0.01)
+chamber = sphere(0.088, segs=20, rings=14) | scale(1.1,1.2,0.85) | move(0,0.05,0.455) | smooth_add(sphere(0.060, segs=14, rings=10) | move(0.085,0.12,0.42), 0.02, voxel_size=0.013)
+  | smooth_add(sphere(0.055, segs=14, rings=10) | move(-0.09,0.10,0.415), 0.02, voxel_size=0.013) | smooth_add(sphere(0.045, segs=14, rings=10) | move(0.03,0.16,0.44), 0.02, voxel_size=0.013) | smooth(60) | unwrap(angle=60, margin=0.01)

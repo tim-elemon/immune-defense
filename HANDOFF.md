@@ -17,6 +17,7 @@ User preferences:
 - Format with **StyLua**, test with **Lune**, build with **Rojo**, and **commit & push frequently** to `origin/master`.
 - **If unsure about anything, make it adjustable and present the option to the user.** Open look-and-feel choices live in `src/shared/Tuning.luau`.
 - **Keep this file updated** with lessons learned, the process used and thematic decisions (sections 8–10).
+- **Never add squeaky, squelchy or high-pitched sounds.** The user finds them very unpleasant. See section 10.
 - Prefer minimal, organic, hand-drawn UI (avoid flat bars/numbers/borders and hovering Hub labels).
 
 ---
@@ -57,18 +58,21 @@ Studio & Git notes:
 | `src/shared/Tuning.luau` | Every open look-and-feel choice in one table (touch, movement speeds, gun and camera feel, arena motion, visuals) |
 | `src/shared/MoveMath.luau`, `src/client/Movement.luau` | Movement: pure maths (tested in Lune) and the controller that owns the player's velocity |
 | `src/client/GunFeel.luau` | Recoil, gun kick and sway, camera lean, speed field of view, instant local tracers, dash dots |
+| `src/client/FxKit.luau`, `src/client/Effects.client.luau` | All combat effects, drawn on each client. `FxKit` holds the pieces (splat, ring, strand, membrane, flesh chunks); `Effects` listens to the `Fx` remote (`shot`, `impact`, `blast`, `death`, `chain`, `strike`, `rally`, `hook`) and dresses the server's plain trap and projectile parts |
+| `src/client/Sfx.luau` | Every sound in the game, behind one low-pass filter. Also removes Roblox's own character sounds |
 | `src/shared/OrganMotion.luau`, `src/shared/Flesh.luau`, `src/client/ArenaMotion.client.luau` | Living arena: how each organ moves (pure maths), tagging and posing of moving parts, the per-frame client driver |
-| `src/shared/Remotes.luau` | `ImmuneDefenseRemotes` folder (`FireShot`, `SwitchAmmo`, `Reload`, `UseAbility`, `PickAdaptation`, `OfferAdaptations`, `ShotFeedback`, `SelectClass`, `SelectStage`, `LabSetClass`, `LabToggleAdaptation`, `LabSpawnDummy`, `ReturnToHub`, `OpenHubMenu`, `GrapplePull`, `OrganHit`) |
+| `src/shared/Remotes.luau` | `ImmuneDefenseRemotes` folder (`FireShot`, `SwitchAmmo`, `Reload`, `UseAbility`, `PickAdaptation`, `OfferAdaptations`, `ShotFeedback`, `SelectClass`, `SelectStage`, `LabSetClass`, `LabToggleAdaptation`, `LabSpawnDummy`, `ReturnToHub`, `OpenHubMenu`, `Fx`, `OrganHit`) |
 | `src/server/ArenaBuilder.luau` | Hospital Hub (`Dr. Ryan`, `Dr. Bernstein`, `Patient #07` deploy, 6 specimen tubes, Lab test-tube portal), Testing Lab chamber, organ-shaped enclosed arenas (`Heart`, `Lungs`, `Liver`), solid roof/floor slabs, one continuous floor of overlapping flesh, bulging walls and ceiling, spawn tunnels, bloodstream bubbles, smooth shadowless lighting |
-| `src/server/GameServer.server.luau` | Authoritative combat, multi-pellet shotgun path, sleek barrel-origin tracers, impact/death VFX in `Workspace.ImmuneActiveFx`, 3D swimming enemy AI, anti-stuck failsafe, `NETosisTrap`, `Rallying Ligands`, `Clonal Strike`, `Grappling Hook`, 10s post-adaptation shift wait, `OrganHit` broadcasts |
-| `src/client/InputAndHud.client.luau` | FPS viewmodels + ADS/scope + peristaltic reload, input actions, hand-drawn HUD (`Cell Integrity:`, `156×156` ability sphincter, edge-docked 11-bullet belt, inked hotbar, `[V]` owned-adaptations inspector), Hub NPC menus (`Dr. Ryan` 4-card class picker, `Dr. Bernstein` stage/diagnostic picker), Lab menu (`[G / B]`), Audio API SFX |
+| `src/server/GameServer.server.luau` | Authoritative combat, multi-pellet shotgun path, `fx(kind, …)` events for the clients to draw, trap and projectile parts in `Workspace.ImmuneActiveFx`, 3D swimming enemy AI, anti-stuck failsafe, `NETosisTrap`, `Rallying Ligands`, `Clonal Strike`, `Grappling Hook`, 10s post-adaptation shift wait, `OrganHit` broadcasts |
+| `src/client/InputAndHud.client.luau` | FPS viewmodels + ADS/scope + peristaltic reload, input actions, hand-drawn HUD (`Cell Integrity:`, `156×156` ability sphincter, edge-docked 11-bullet belt, inked hotbar, `[V]` owned-adaptations inspector), Hub NPC menus (`Dr. Ryan` 4-card class picker, `Dr. Bernstein` stage/diagnostic picker), Lab menu (`[G / B]`) |
 | `src/client/TouchControls.client.luau` | Phone/tablet buttons. Drives the same `InputAction`s as the keyboard through scriptable `InputBinding`s, moves HUD pieces out from under the thumbs, optional auto-fire |
 | `src/client/EnemyAnimator.client.luau` | 60 FPS swim/wag/attack animations + glow that follows the organ's rhythm |
 | `src/client/UiStyle.luau` | Inked wine-crimson & cream palette, `FredokaOne`/`Nunito` organic fonts, uploaded UI sprite IDs, `cellImageForRatio` |
 | `tests/` | `smoke.luau`, `test_adaptations.luau`, `test_combat_math.luau`, `test_wave_state.luau`, `test_game_server.luau` (runs the real server script against stand-in Roblox services) |
-| `assets/sculta/` | `.sculta` source scripts, `.glb` exports, `.png` quad previews (incl. `bcell_sniper.*`, `nkt_shotgun.*`) |
+| `assets/sculta/` | `.sculta` source scripts, `.glb` exports, `.png` previews. `fx_props` holds the loose pieces used by effects (nucleoid, chunk, shred, claw) |
 | `src/shared/SceneGrade.luau`, `src/server/BioDetail.luau` | Colour grade per place; generator for villi, capillaries, tendons and beads |
-| `assets/textures/` | Tissue colour maps, baked PBR maps, light shaft, and `bake_pbr.py` that makes them (needs numpy and pillow) |
+| `assets/textures/` | Tissue colour maps, baked PBR maps, light shaft, and `bake_pbr.py` that makes them (needs numpy and pillow). `bake_models.py` paints the Sculta models, `make_fx.py` draws the effect sprites (both also need scipy) |
+| `assets/audio/make_sfx.py` | Synthesises all sounds and refuses to write one with energy above 1 kHz (needs numpy and scipy) |
 | `assets/ui/` | Hand-drawn HUD PNGs (`abilityready.png`, `abilitydown.png`, `ammocounter.png`, `ammocounter_empty.png`, `ammocounter_bullets.png`, 6 `cell*.png`, `hud_slot*.png`) |
 | `docs/adaptation-review.html` | Self-contained adaptation feedback tool (`localStorage` + Copy Markdown); covers original Macrophage/Neutrophil pool (update if reviewing B-Cell/NKT) |
 
@@ -82,7 +86,7 @@ Studio & Git notes:
 | **Macrophage** | 3-mode bio-rifle (`[1]` Phagocyte, `[2]` Cytokine CC, `[3]` Repair heal) | **Rallying Ligands** (`14s` CD) — team fire/move/reload buff | Versatile rifle; mouse wheel / `1-3` swaps modes |
 | **Neutrophil** | Oxidative SMG (`Burst`) | **NETosis Trap** (`18 HP` cost, `0s` CD, max 2) — 3D chromatin snare sphere | `-4 HP/s` drain, `+22` kill-heal, pulls enemy aggro |
 | **B-Cell** | **Antibody Sniper** (`72` dmg, `0.95s` CD, `2.2s` reload, `6` mag, `adsFov = 30` + scope overlay) | **Clonal Strike** (`16s` CD) — targets species under aim ray, hits **every enemy of that species on the map** | `1` on-kill chain bolt; passive `+5%` max-HP ability dmg per `10` kills (`10%` base, capped at `100%`, shown live inside ability sphincter) |
-| **Natural Killer T (`NKT`)** | **Perforin Shotgun** (`7` pellets × `16` dmg, `82` range, `0.62s` CD, `6` shells) | **Grappling Hook** (`6.5s` CD) — zips player to terrain (`GrapplePull`), or yanks enemy in front of player | Killing a hooked enemy within **`1.0s`** refunds hook cooldown immediately |
+| **Natural Killer T (`NKT`)** | **Perforin Shotgun** (`7` pellets × `16` dmg, `82` range, `0.62s` CD, `6` shells) | **Grappling Hook** (`6.5s` CD) — pulls you all the way to the terrain it hits, or pulls the enemy all the way to your face | Killing a hooked enemy within **`1.0s`** refunds hook cooldown immediately |
 
 ### Stages & Pathogens
 - **Heart (`heart`):** `Staphylococcus`, `Streptococcus`, `Salmonella`, `EColi` (`360` organ HP)
@@ -101,6 +105,7 @@ Studio & Git notes:
   - Left **`ADAPTATIONS [V]`** sidebar + **`[V]`** scrollable modal showing full descriptions of chosen adaptations.
   - Roblox default top-right CoreGui health bar is **disabled**.
 - **Movement** (numbers in `Tuning.Movement`): run `38`, no sprint. Slide (`C` / `Ctrl` / gamepad `B`, held, steerable, can be held before landing and turns fall speed into slide speed), jump out of a slide with a boost, up to 4 wall jumps before touching ground, 2 dashes (`Shift` / `L3`, two dots under the crosshair), slow fall along walls, holding jump keeps hopping. There is no standing crouch. The hub uses a calm walk at `24` without slide or dash.
+- **Grappling hook:** the server decides what was hit. Enemy: aim assist of `NKT_HOOK_ASSIST` studs, flies in at `NKT_HOOK_PULL_SPEED`, stays stunned `NKT_HOOK_FACE_GAP` studs from your face for `NKT_HOOK_HOLD` seconds and follows you meanwhile. Terrain: `Movement.reel` flies you straight to it; jumping lets go early and keeps the speed. A miss costs no cooldown. `Killer Slam` lands when the pull arrives. Numbers: `CombatMath.NKT_*` and `Tuning.Movement.Hook*`.
 - **Living arena** (`Tuning.Arena`): floor, walls and ceiling follow one motion field per organ. Heart: double thump that spreads outward, walls squeeze and twist. Lungs: the whole room fills and empties. Liver: slow crawling waves. Between waves the floor takes a new shape over 7 seconds.
 
 - **Touch (phones/tablets):** `FIRE` (drag off it to keep aiming), `AIM`, `RELOAD`, `JUMP`, `DASH`, `SLIDE` (tap; it holds until you jump or tap again), `AUTO` (auto-fire, off by default) and the ability sprite. `JUMP` is ours and sits where Roblox's button would be. Hotbar slots are tappable, tapping the top pill opens the lab menu or the adaptations list, and tapping outside a menu closes it. The whole HUD shrinks to fit (`UiStyle.fitToScreen`). Landscape only.
@@ -116,9 +121,14 @@ Studio & Git notes:
 - Cell Integrity: `Healthy` `92443945294202`, `SlightlyDamaged` `97907492444780`, `Damaged` `118947428105654`, `Hurt` `121129361061022`, `Critical` `103654906534015`, `Dead` `102329620900248`
 
 ### 3D Sculta Models (`ReplicatedStorage.Assets`)
-- Weapons: `MacrophageGunModel` `94507841776106`, `NeutrophilSmgModel` `92020822747648`, `BCellSniperModel` `93677036827620`, `NktShotgunModel` `83869691873773`
+- Weapons: `MacrophageGunModel` `71521381766170`, `NeutrophilSmgModel` `125621561445096`, `BCellSniperModel` `93376662114353` (scaled down 15% in the place), `NktShotgunModel` `80522111263654`
 - Organ / Ammo: `OrganModel` `99873351559511`, `AmmoGlobModel` `103681237041206`
-- Enemies: `EColiModel` `119922663586838`, `StaphModel` `83985515630688`, `StrepModel` `83623304476479`, `TuberculosisModel` `83636259767956`, `SalmonellaModel` `78623024004009`, `KlebsiellaModel` `76377526611917`
+- Enemies: `EColiModel` `85637401087970`, `StaphModel` `96228710618223`, `StrepModel` `94073430958462`, `TuberculosisModel` `74481022994255`, `SalmonellaModel` `89027170731735`, `KlebsiellaModel` `137334273403079`
+- Effect pieces: `FxProps` `72481587785120`
+- The previous models are in `ServerStorage.OldModels`; delete the folder once the user is happy.
+- **Colour, normal and roughness come inside the GLB. Glow does not:** set `SurfaceAppearance.EmissiveMaskContent` by hand in Edit mode. Masks: E. coli `117368625823452`, Staph `92703705668540`, Strep `86435124201052`, TB `76411658241621`, Salmonella `104757881468735`, Klebsiella `109956588008180`, Macrophage chamber `78793092268892` / muscle `94032152491873`, SMG chamber `103095106817984` / muscle `110957977928622`, Sniper chamber `137297831939047` / muscle `71703780813275` / lens `117181924999095`, NKT chamber `110728365457232` / receiver `103468589113034`, nucleoid `96463146096047`.
+- Gun parts named `chamber` have no colour map, so code can recolour them per ammo type.
+- Effect sprites: ring `86882403365805`, splat `114981447455165`, strand `96830915674614`
 
 ### PBR `MaterialVariant`s (`MaterialService`, `StudsPerTile = 22`)
 All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps can only be set in Edit mode, and they live only in the place.
@@ -131,12 +141,12 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 | `CardiacRib` | `89021098957663` | `81137290111385` | `112844370550618` | none |
 | `BioLabMembrane` | `99156248725966` | `119430295951764` | `104260428062914` | none |
 
-- Every textured model has a `SurfaceAppearance`: its own texture as colour, plus the alveolar normal and roughness maps. Pathogens and the organ also use the alveolar glow mask at strength `0.9`; weapons do not, because it washes them out in first person.
+- `OrganModel` still uses its own texture plus the alveolar normal, roughness and glow maps.
 - Light shaft beam texture: `111117466731984` (`119431423873329` is an unused first try with the streaks across the beam). Villus mesh: `VillusModel` `135996751445444`.
 
-### Audio (`InputAndHud.client.luau`)
-- Shoot `9113663566`, Hit `9114635920`, Weakpoint `89379271486236`, Kill `9114540316`, KillBody `132948338000932`, Reload `9114622480`, ReloadSquish `9113660936`
-- Organ damage SFX reuse pitch-shifted players (`OrganHit` remote): Heart `9114540316` @ `0.50x`, Lungs `9113660936` @ `0.68x`, Liver `132948338000932` @ `0.58x`
+### Audio (`Sfx.luau`, made by `make_sfx.py`)
+- Shoot `101507635112563`, Hit and footstep `121142046050665`, Weakpoint `113492672088595`, Kill `94080525531435`, Whoosh `125163890820630`, Land `114743332448782`, Reload `94878274375814`, Hook `77609314030167`
+- Organ damage: Heart `97709044127805`, Lungs `83797616565641`, Liver `118974067183693`
 
 ---
 
@@ -173,15 +183,14 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Balance to watch:** players are much faster than before, so enemies hit them less often. Enemy numbers have not been changed for this.
 - **Not checked for the movement and arena work:** a real phone, a gamepad, two or more players, and how fair hits feel against moving walls with high ping.
 - **Performance warning:** the server moves every enemy visual every frame, which may be heavy at wave 10 with 4 players.
-- **Missing source:** `assets/sculta/nkt_shotgun.sculta` is not in the repo; only the exported `.glb` and `.png` are.
+- **Open options from the model, effects and hook pass:** `Tuning.Sound` (`Volume`, `CutAbove`), `Tuning.Visuals.Gore`, `Tuning.Movement.Hook*`, `CombatMath.NKT_HOOK_*`.
+- **Not judged by ear:** the agent cannot hear. Sounds were checked only by measuring them, so the user must say how they feel.
 - **Live checks still worth doing during next playtest:**
-  - NKT enemy hook → kill within `1.0s` cooldown refund + terrain grapple zip feel + `double_lash` / `killer_slam`.
+  - NKT kill within `1.0s` cooldown refund and `double_lash` in a real wave.
   - B-Cell scoped `BCellScope` ADS overlay + on-kill chain bolt + multi-enemy `Clonal Strike` in a real wave.
   - Full `10s` post-adaptation `SHIFTING ARENA` countdown + opening `[V]` owned-adaptations modal.
   - Preloading `UiStyle.CELL_SLIGHTLY_DAMAGED_IMAGE` (`ContentProvider:PreloadAsync`) so it never flashes blank on first hit.
-  - Replacing pitch-shifted organ damage SFX with bespoke organ audio assets if user provides/requests them.
   - `AllyDummy`'s `ALLY` `SurfaceGui` square currently protrudes flat off the curved green ball side.
-  - `BCellSniperModel` receiver appears bright pearl-ivory under the bright Lab lights (GLB vertex/material color).
   - Sync `docs/adaptation-review.html` to include B-Cell & NKT adaptations if user wants to review them via the HTML sheet.
 
 ---
@@ -193,6 +202,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 3. Run the checks in section 2, then playtest through the Studio MCP: `start_stop_play`, read state with `execute_luau`, act with `user_mouse_input` / `user_keyboard_input`, look with `screen_capture`, and read `get_console_output`.
    - **Bots:** fire scriptable `InputBinding`s on the actions in `ReplicatedStorage.ImmuneDefenseControls` (`Jump`, `Slide`, `Dash`, `Fire`, `Ability`) and `PlayerModule.InputContexts.CharacterContext.MoveAction`. This runs the real controls.
    - **Movement changes need a stuck survey:** drop the bot at random spots, count those it cannot leave, then let it play randomly and measure the longest standstill. Do it in all three organs. Keep the bot alive, and count only while `Phase` is `Wave` (Defeat locks movement). `ReturnToHub` is ignored during a wave, so restart Play to change organ and confirm `Workspace.StageId`.
+   - **Look at effects** by firing the `Fx` remote from the server in a loop while capturing the screen.
+   - **Model pass:** sculpt in `assets/sculta`, export GLB, run `bake_models.py`, upload through Open Cloud, set the glow masks, match the old model's size and pivot, then judge it in first person in an arena, not only in the bright lab.
 4. For phones, set a device with `StudioDeviceSimulatorService:SetDeviceAsync("iphone_17_pro")` in Edit mode before pressing Play.
 5. Update this file, commit, push, and give the user the options that are still open.
 
@@ -223,6 +234,15 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Parts welded to an anchored part follow `BulkMoveTo`**, so detail rides on the flesh for free. An anchored part's `AssemblyLinearVelocity` tells `Movement` how fast the surface moves.
 - **Switching off the Humanoid's jump also removes Roblox's touch jump button.** Jump is therefore our own `InputAction` with its own button.
 - **Luau reads a local used above its declaration as a global `nil`.** Lune does not load client scripts, so only the Studio console shows it. Read the console after every client change.
+- **Roblox's own footsteps speed up with `WalkSpeed`.** At our run speed they became a squeak that no search of our code would find. When hunting a sound, list every `Sound` in the running game.
+- **Speeding a sound up raises its pitch.** `Sfx.play` only allows a speed of 1 or less.
+- **Reel the player to where the body fits, not to the hit point.** Aiming at the surface itself snagged on the way for grazing shots.
+- **Cap the reel speed to the distance left**, or a fast pull overshoots and swings around its goal.
+- **Pull enemies on the server and smooth them on the client.** Server steps alone look like teleporting.
+- **`Vector3.Unit` of a zero vector is NaN**, and one NaN pivot loses the enemy for good.
+- **Preload model textures.** A gun shown for the first time was plain white for about a second.
+- **Pale bone burns out close to the camera.** The view model tints its `SurfaceAppearance` slightly darker.
+- **Inked beams turn grey at a distance**, so strands need a `Brightness` above 1.
 - **The Character Controller Library is still a Studio beta** (December 2026) that the owner must switch on, so the game does not depend on it. Look again when it leaves beta.
 
 ---
@@ -240,3 +260,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **The arena is a living body, not a room with moving props.** Floor, walls and ceiling are one continuous surface, and everything growing on it moves with it.
 - **Each organ moves by its own rhythm:** the heart thumps, the lungs breathe, the liver crawls. Glow and motion share the same beat.
 - **Movement is momentum:** the player keeps speed by chaining slide, jump and wall. No slam, no stamina bar.
+- **Sound is low and dull:** thuds, booms, breaths and rustles heard through tissue. Nothing squeaky, squelchy, wet-rubbery or high-pitched, ever. The sound generator and the filter in `Sfx.luau` both enforce it.
+- **Guns are grown, not built:** muscle, bone ribs and tendon around a glowing chamber. No metal, no straight edges.
+- **Each pathogen has one colour and one silhouette**, with inked creases and lit ridges like the walls. The glowing knot of DNA inside is the weak point.
+- **Effects are drawn matter, not light:** inked splats, torn membrane, chunks and DNA strands. A kill bursts the cell and throws its nucleoid out. No neon lines or plain spheres.

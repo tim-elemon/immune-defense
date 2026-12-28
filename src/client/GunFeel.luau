@@ -3,12 +3,12 @@
 -- tracers and splats, drawn at once instead of after a round trip to the server.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MoveMath = require(Shared:WaitForChild("MoveMath"))
 local Tuning = require(Shared:WaitForChild("Tuning"))
+local FxKit = require(script.Parent:WaitForChild("FxKit"))
 local Movement = require(script.Parent:WaitForChild("Movement"))
 local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 
@@ -135,57 +135,9 @@ function GunFeel.speedFov(): number
 	return math.clamp((speed - M.RunSpeed) / (M.MaxSpeed - M.RunSpeed), 0, 1) * 16 * F.SpeedFov
 end
 
-local fx = Instance.new("Folder")
-fx.Name = "LocalShotFx"
-fx.Parent = Workspace
-
-local function glow(color: Color3, transparency: number, life: number, goal: any): Part
-	local part = Instance.new("Part")
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = false
-	part.Material = Enum.Material.Neon
-	part.Color = color
-	part.Transparency = transparency
-	goal.Transparency = 1
-	local tween = TweenService:Create(part, TweenInfo.new(life, Enum.EasingStyle.Quad), goal)
-	tween.Completed:Once(function()
-		part:Destroy()
-	end)
-	task.defer(tween.Play, tween)
-	return part
-end
-
-local function trace(from: Vector3, to: Vector3, color: Color3, width: number, splat: boolean)
-	local length = (to - from).Magnitude
-	if length > 2 then
-		for _, layer in { { 1, 0.05, 0.6 }, { 2.4, 0.6, 0 } } do
-			local size = Vector3.new(width * layer[1], width * layer[1], length)
-			local streak = glow(
-				color:Lerp(Color3.new(1, 1, 1), layer[3]),
-				layer[2],
-				0.11,
-				{ Size = Vector3.new(0.01, 0.01, length) }
-			)
-			streak.Size = size
-			streak.CFrame = CFrame.lookAt((from + to) / 2, to)
-			streak.Parent = fx
-		end
-	end
-	if splat then
-		local ball = glow(color, 0.15, 0.2, { Size = Vector3.one * 1.8 })
-		ball.Shape = Enum.PartType.Ball
-		ball.Size = Vector3.one * 0.4
-		ball.Position = to
-		ball.Parent = fx
-	end
-end
-
 -- Cosmetic copy of the server's shot. Pellets land in slightly different spots; damage is the server's.
 function GunFeel.fire(mode: any, aim: CFrame, muzzle: Vector3)
-	local ignore: { Instance } = { fx, Workspace.CurrentCamera }
+	local ignore: { Instance } = { Workspace.CurrentCamera }
 	local arena = Workspace:FindFirstChild("ImmuneArena")
 	for _, item in
 		{
@@ -212,34 +164,12 @@ function GunFeel.fire(mode: any, aim: CFrame, muzzle: Vector3)
 			0
 		)).LookVector
 		local hit = Workspace:Raycast(aim.Position, dir * mode.range, params)
-		trace(
-			muzzle,
-			if hit then hit.Position else aim.Position + dir * mode.range,
-			color,
-			if pellets > 1 then 0.05 else 0.07,
-			hit ~= nil
-		)
-	end
-end
-
--- The server draws every shot for everyone. The shooter already drew their own.
-local function hideOwn(folder: Instance)
-	folder.ChildAdded:Connect(function(child)
-		if
-			child:GetAttribute("Shooter") == Players.LocalPlayer.UserId and child:IsA("BasePart")
-		then
-			child.LocalTransparencyModifier = 1
+		local to = if hit then hit.Position else aim.Position + dir * mode.range
+		FxKit.tracer(muzzle, to, color, if pellets > 1 then 0.05 else 0.07)
+		if hit then
+			FxKit.splats(to, color, if pellets > 1 then 1 else 3, 0.7, 14)
 		end
-	end)
-end
-local activeFx = Workspace:FindFirstChild("ImmuneActiveFx")
-if activeFx then
-	hideOwn(activeFx)
-end
-Workspace.ChildAdded:Connect(function(child)
-	if child.Name == "ImmuneActiveFx" then
-		hideOwn(child)
 	end
-end)
+end
 
 return GunFeel

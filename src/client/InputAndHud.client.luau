@@ -20,7 +20,9 @@ local CombatMath = require(Shared:WaitForChild("CombatMath"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Tuning = require(Shared:WaitForChild("Tuning"))
 local GunFeel = require(script.Parent:WaitForChild("GunFeel"))
+local FxKit = require(script.Parent:WaitForChild("FxKit"))
 local Movement = require(script.Parent:WaitForChild("Movement"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 
 local C = UiStyle.COLORS
@@ -40,50 +42,7 @@ local returnHubRemote = Remotes.waitFor("ReturnToHub")
 local openMenuRemote = Remotes.waitFor("OpenHubMenu")
 local selectClassRemote = Remotes.waitFor("SelectClass")
 local selectStageRemote = Remotes.waitFor("SelectStage")
-local grapplePullRemote = Remotes.waitFor("GrapplePull")
 local organHitRemote = Remotes.waitFor("OrganHit")
-
--- Modern Audio API (AudioPlayer -> Wire -> AudioDeviceOutput), balanced weakpoint kill volume.
-local audioOut = Instance.new("AudioDeviceOutput")
-audioOut.Parent = Workspace
-
-local function makeSfx(name: string, assetId: string, volume: number, speed: number?): AudioPlayer
-	local ap = Instance.new("AudioPlayer")
-	ap.Name = name
-	ap.Asset = assetId
-	ap.Volume = volume
-	if speed then
-		ap.PlaybackSpeed = speed
-	end
-	ap.Parent = Workspace
-	local wire = Instance.new("Wire")
-	wire.SourceInstance = ap
-	wire.TargetInstance = audioOut
-	wire.Parent = ap
-	return ap
-end
-
-local sfxShoot = makeSfx("ShootSfx", "rbxassetid://9113663566", 0.42, 1.65)
-local sfxHit = makeSfx("HitSfx", "rbxassetid://9114635920", 0.40, 1.2)
-local sfxWeak = makeSfx("WeakpointSfx", "rbxassetid://89379271486236", 0.34, 1.1)
-local sfxKill = makeSfx("KillSfx", "rbxassetid://9114540316", 0.36, 1.0)
-local sfxKillBody = makeSfx("KillBodySfx", "rbxassetid://132948338000932", 0.38, 0.95)
-local sfxReload = makeSfx("ReloadSfx", "rbxassetid://9114622480", 0.38, 1.35)
-local sfxReloadSquish = makeSfx("ReloadSquishSfx", "rbxassetid://9113660936", 0.30, 1.25)
--- Stage-matched organ damage sounds (Heart thump, Lungs wheeze/gasp, Liver wet squelch).
-local sfxOrganHeart = makeSfx("OrganHeartSfx", "rbxassetid://9114540316", 0.60, 0.50)
-local sfxOrganLungs = makeSfx("OrganLungsSfx", "rbxassetid://9113660936", 0.56, 0.68)
-local sfxOrganLiver = makeSfx("OrganLiverSfx", "rbxassetid://132948338000932", 0.60, 0.58)
-
-local function playSfx(ap: AudioPlayer, volOverride: number?)
-	pcall(function()
-		if volOverride then
-			ap.Volume = volOverride
-		end
-		ap.TimePosition = 0
-		ap:Play()
-	end)
-end
 
 -- Modern Input Action System.
 local inputContext = Instance.new("InputContext")
@@ -157,8 +116,7 @@ local function loadViewModel(classId: string, modelName: string)
 			d.CanCollide = false
 			d.CanQuery = false
 		elseif d:IsA("SurfaceAppearance") then
-			-- The pale textures burn out to white in the bright organ light this close to the camera.
-			d.Color = Color3.fromRGB(168, 156, 160)
+			d.Color = Color3.fromRGB(205, 198, 200) -- bone burns out to white this close to the camera
 		end
 	end
 	local ch = clone:FindFirstChild("chamber", true)
@@ -200,6 +158,12 @@ muzzleLight.Brightness = 3
 muzzleLight.Range = 14
 muzzleLight.Enabled = false
 muzzleLight.Parent = vmMuzzleFlash
+local muzzleSplat = FxKit.splatEmitter(vmMuzzleFlash.Color, 1.1)
+muzzleSplat.Lifetime = NumberRange.new(0.06)
+muzzleSplat.Speed = NumberRange.new(0)
+muzzleSplat.LockedToPart = true
+muzzleSplat.LightInfluence = 0
+muzzleSplat.Parent = vmMuzzleFlash
 fallbackVm.Parent = camera
 
 local screenGui = Instance.new("ScreenGui")
@@ -1856,9 +1820,6 @@ syncCameraLock = function()
 	local fbTrans = if not inHub and not dead and not hasCustom then 0 else 1
 	vmReceiver.Transparency = fbTrans
 	vmChamber.Transparency = fbTrans
-	if inHub or dead then
-		vmMuzzleFlash.Transparency = 1
-	end
 
 	-- Always escape Scriptable organ-orbit spectate camera once alive / back in Hub!
 	if not dead then
@@ -2051,31 +2012,24 @@ feedbackRemote.OnClientEvent:Connect(function(kind: string)
 	if kind == "weakpoint_kill" then
 		hitmarker.TextColor3 = Color3.fromRGB(255, 72, 64)
 		hitmarker.TextSize = 36
-		playSfx(sfxWeak, 0.26)
-		task.delay(0.05, function()
-			sfxKill.PlaybackSpeed = 1.0
-			playSfx(sfxKill, 0.34)
-		end)
+		Sfx.play("weak", 0.4)
+		Sfx.play("kill", 0.6)
 	elseif kind == "kill" then
 		hitmarker.TextColor3 = Color3.fromRGB(255, 72, 64)
 		hitmarker.TextSize = 32
-		playSfx(sfxKillBody, 0.38)
-		task.delay(0.03, function()
-			sfxKill.PlaybackSpeed = 0.82
-			playSfx(sfxKill, 0.24)
-		end)
+		Sfx.play("kill", 0.5)
 	elseif kind == "weakpoint" then
 		hitmarker.TextColor3 = C.Gold
 		hitmarker.TextSize = 34
-		playSfx(sfxWeak, 0.34)
+		Sfx.play("weak", 0.5)
 	elseif kind == "heal" then
 		hitmarker.TextColor3 = C.Health
 		hitmarker.TextSize = 28
-		playSfx(sfxHit, 0.38)
+		Sfx.play("hit", 0.35, 0.8)
 	else
 		hitmarker.TextColor3 = C.Text
 		hitmarker.TextSize = 26
-		playSfx(sfxHit, 0.40)
+		Sfx.play("hit", 0.45)
 	end
 end)
 
@@ -2153,11 +2107,11 @@ end
 Movement.onEvent = function(kind, strength)
 	GunFeel.onMove(kind, strength)
 	if kind == "slide" or kind == "walljump" then
-		playSfx(sfxReloadSquish, 0.24)
+		Sfx.play("whoosh", 0.3, 0.8)
 	elseif kind == "dash" then
-		playSfx(sfxReloadSquish, 0.32)
-	elseif kind == "land" and strength > 40 then
-		playSfx(sfxReloadSquish, 0.14)
+		Sfx.play("whoosh", 0.45)
+	elseif kind == "hooked" or (kind == "land" and strength > 40) then
+		Sfx.play("land", 0.45)
 	end
 end
 labMenuAction.Pressed:Connect(function()
@@ -2182,43 +2136,16 @@ inspectAdaptAction.Pressed:Connect(function()
 end)
 
 organHitRemote.OnClientEvent:Connect(function(stageId: string)
-	if stageId == "lungs" then
-		playSfx(sfxOrganLungs, 0.56)
-	elseif stageId == "liver" then
-		playSfx(sfxOrganLiver, 0.60)
-	else
-		playSfx(sfxOrganHeart, 0.60)
-	end
-end)
-
-grapplePullRemote.OnClientEvent:Connect(function(anchorPos: Vector3)
-	local char = player.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not hrp then
-		return
-	end
-	local delta = anchorPos - hrp.Position
-	if delta.Magnitude > 1 then
-		Movement.launch(
-			delta.Unit * math.clamp(delta.Magnitude * 2.2, 68, 128) + Vector3.new(0, 14, 0)
-		)
-		playSfx(sfxReloadSquish, 0.36)
-	end
+	Sfx.play(if stageId == "lungs" or stageId == "liver" then stageId else "heart", 0.7)
 end)
 
 player:GetAttributeChangedSignal("Reloading"):Connect(function()
 	if player:GetAttribute("Reloading") == true then
 		reloadStartedAt = time()
-		-- Three-beat organic squishy refill SFX (squish eject -> wet glug fill -> lock squish).
-		playSfx(sfxReloadSquish, 0.28)
-		task.delay(0.14, function()
-			if player:GetAttribute("Reloading") == true then
-				playSfx(sfxReload, 0.40)
-			end
-		end)
+		Sfx.play("reload", 0.45)
 		task.delay(0.68, function()
 			if player:GetAttribute("Reloading") == true then
-				playSfx(sfxReloadSquish, 0.24)
+				Sfx.play("land", 0.3)
 			end
 		end)
 	end
@@ -2491,7 +2418,11 @@ RunService.RenderStepped:Connect(function(dt)
 	slideAlpha += ((if sliding then 1 else 0) - slideAlpha) * math.min(1, dt * 16)
 
 	-- Light head bob on the ground, almost gone while aiming.
+	local lastStep = bobPhase // math.pi
 	bobPhase += dt * (if moving and not sliding then 13 else 1.5)
+	if moving and not sliding and bobPhase // math.pi > lastStep then
+		Sfx.play("step", 0.13, 0.85 + math.random() * 0.15)
+	end
 	local bobScale = (1 - adsAlpha * 0.85)
 		* (if moving and not sliding then 1 else 0)
 		* Tuning.Feel.Bob
@@ -2526,7 +2457,6 @@ RunService.RenderStepped:Connect(function(dt)
 	if now >= hitmarkerUntil then
 		hitmarker.Visible = false
 	end
-	vmMuzzleFlash.Transparency = if now < muzzleFlashUntil then 0.1 else 1
 	muzzleLight.Enabled = now < muzzleFlashUntil
 
 	local gunOffset = GunFeel.update(dt, camera, adsAlpha, inCombat)
@@ -2574,11 +2504,15 @@ RunService.RenderStepped:Connect(function(dt)
 			if hum then hum.Health / math.max(1, hum.MaxHealth) else 1
 		)
 		muzzleFlashUntil = now + 0.045
-		vmMuzzleFlash.Size = Vector3.one * (0.2 + math.random() * 0.22)
 		GunFeel.kick(mode, adsAlpha)
 		GunFeel.fire(mode, cf, vmMuzzleFlash.Position)
-		sfxShoot.PlaybackSpeed = 1.65 * (0.95 + math.random() * 0.1)
-		playSfx(sfxShoot)
+		muzzleSplat.Color = ColorSequence.new(vmChamber.Color:Lerp(Color3.new(1, 1, 1), 0.35))
+		muzzleSplat:Emit(1)
+		Sfx.play(
+			"shoot",
+			0.5,
+			(if classId == "NKT" or classId == "BCell" then 0.78 else 0.94) + math.random() * 0.06
+		)
 		fireRemote:FireServer(cf.Position, cf.LookVector)
 	end
 end)

@@ -29,6 +29,7 @@ type TrackedEnemy = {
 	lastPos: Vector3,
 	lastYaw: number,
 	smoothBank: number,
+	shown: CFrame,
 }
 
 local tracked: { [Model]: TrackedEnemy } = {}
@@ -154,6 +155,7 @@ local function registerEnemy(inst: Instance)
 		lastPos = primary.Position,
 		lastYaw = extractYaw(look),
 		smoothBank = 0,
+		shown = primary.CFrame,
 	}
 end
 
@@ -217,7 +219,11 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 		end
 
-		local animPivot = baseCf * atkOffset * VIS_FLIP
+		-- A hooked enemy moves too fast for the server's update rate, so glide between updates.
+		e.shown = if model:GetAttribute("HookedBy")
+			then e.shown:Lerp(baseCf, 1 - math.exp(-dt * 22))
+			else baseCf
+		local animPivot = e.shown * atkOffset * VIS_FLIP
 		e.visual:PivotTo(animPivot)
 
 		-- Articulated local wag on flagella / twin tails (modest amplitude to stay inside TailHitbox).

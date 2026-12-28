@@ -46,6 +46,10 @@ Tuning.Movement = {
 	DashSpeed = 120,
 	DashTime = 0.14,
 	DashRefill = 1.1, -- seconds per dash
+
+	HookSpeed = 150, -- how fast the grapple flies you to what it hit
+	HookStop = 1.5, -- it lets go this close to the spot
+	HookExit = 30, -- speed you keep on arrival; jump on the way to let go early and keep it all
 }
 
 -- 1 is the intended strength for each of these and 0 turns it off (useful for motion sickness).
@@ -58,6 +62,11 @@ Tuning.Feel = {
 	Landing = 1,
 	SpeedFov = 1,
 	FieldOfView = 84,
+}
+
+Tuning.Sound = {
+	Volume = 1,
+	CutAbove = 1600, -- nothing above this pitch (Hz) is ever heard; lower is more muffled
 }
 
 -- The living arena. All players and the server must share these values.
@@ -74,6 +83,7 @@ Tuning.Visuals = {
 	VeinGlow = 1.2, -- brightness of the capillaries inside the wall material
 	VeinPulse = 0.5, -- how far that brightness swings with the heartbeat
 	LightShafts = 1, -- opacity of the baked light shafts
+	Gore = 1, -- amount of flesh, membrane and splats from hits, kills and blasts; lower it if phones struggle
 	Detail = 1, -- amount of villi, capillaries, tendons and beads; lower it if phones struggle
 }
 

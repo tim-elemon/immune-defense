@@ -218,7 +218,7 @@ Classes.NKT = {
 		cooldown = 6.5,
 		duration = 0,
 		hpCost = 0,
-		description = "Hook terrain to zip toward it, or yank an enemy to you. Kill within 1s to refund cooldown.",
+		description = "Hook terrain to fly all the way to it, or drag an enemy to your face. Kill it there to refund the cooldown.",
 	},
 	modeOrder = { "Perforin" },
 	modes = {

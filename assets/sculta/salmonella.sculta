@@ -1,32 +1,12 @@
-# Salmonella enterica: sleek rounded capsule with smooth undulating twin flagella.
-
-_mid = cyl(0.35, 1.02, segs=22, axis=y) | move(0, 0, 0.55)
-_fcap = sphere(0.35, segs=22, rings=12) | move(0, 0.51, 0.55)
-_bcap = sphere(0.34, segs=22, rings=12) | move(0, -0.51, 0.55)
-_band = torus(0.35, 0.045, segs=22, rings=10) | rot(90, 0, 0) | move(0, 0.14, 0.55)
-
-body = _mid
-  | add(_fcap)
-  | add(_bcap)
-  | add(_band)
-  | mat("salm_body", color=(0.88, 0.42, 0.24), metallic=0.0, roughness=0.45)
-
-tail_l = tube([
-  (-0.12, -0.76, 0.55),
-  (-0.22, -0.98, 0.60),
-  (-0.30, -1.24, 0.62),
-  (-0.22, -1.50, 0.54),
-  (-0.12, -1.78, 0.48),
-  (-0.20, -2.04, 0.52)
-], r=0.052, segs=14)
-  | mat("salm_tail", color=(0.72, 0.26, 0.16), metallic=0.0, roughness=0.52)
-
-tail_r = tube([
-  (0.12, -0.76, 0.55),
-  (0.22, -0.98, 0.50),
-  (0.30, -1.24, 0.48),
-  (0.22, -1.50, 0.56),
-  (0.12, -1.78, 0.62),
-  (0.20, -2.04, 0.58)
-], r=0.052, segs=14)
-  | mat("salm_tail", color=(0.72, 0.26, 0.16), metallic=0.0, roughness=0.52)
+# Salmonella enterica: rod studded with injection needles, twin flagella.
+_prof = [(0,-0.86),(0.11,-0.84),(0.21,-0.78),(0.29,-0.68),(0.335,-0.56),(0.35,-0.42),(0.345,-0.1),(0.33,0.1),(0.345,0.36),(0.345,0.52),(0.30,0.68),(0.21,0.79),(0.11,0.84),(0,0.86)]
+_t = [(i*2.399, -0.60+i*0.054) for i in range(20)]
+_collar = [torus(0.055, 0.028, segs=10, rings=6) | rot(0, 90, 0) | move(0.345, 0, 0) | rot(0, a*57.3, 0) | move(0, y, 0.55) for (a, y) in _t]
+_needle = [cone(0.050, 0.022, 0.24, segs=10) | rot(0, 90, 0) | move(0.43, 0, 0) | rot(0, a*57.3, 0) | move(0, y, 0.55) for (a, y) in _t]
+_lip = [sphere(0.095, segs=12, rings=8) | scale(1,1.6,1) | move(0.23*cos(i*pi/3), 0.70, 0.55+0.23*sin(i*pi/3)) for i in range(6)]
+body = revolve(_prof, segs=36) | rot(-90,0,0) | move(0,0,0.55)
+  | smooth_add(_lip, 0.06, voxel_size=0.034) | smooth_add(_collar, 0.03, voxel_size=0.034) | smooth_add(_needle, 0.02, voxel_size=0.034)
+  | smooth_cut(sphere(0.19, segs=20, rings=14) | move(0,0.91,0.55), 0.05, voxel_size=0.034) | smooth(60) | unwrap(angle=55, margin=0.006)
+def tail(s) = sweep(circle2d(0.062, segs=10), [(s*(0.12+0.10*sin(i*0.62)), -0.74-i*0.11, 0.55+s*0.08*sin(i*0.8)) for i in range(13)], scales=[1.3,1.0,0.85,0.75,0.6]) | smooth(60) | unwrap(angle=60, margin=0.01)
+tail_l = tail(-1)
+tail_r = tail(1)

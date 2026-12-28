@@ -1,48 +1,16 @@
-# Organic sculpted Macrophage bio-rifle (Z-up, +Y forward, untextured).
-
-def rib_ring(y, r) = torus(r, 0.022, segs=22, rings=10) | rot(90, 0, 0) | move(0, y, 0.34)
-
-# Sculpted organic chitinous barrel shroud (tapered revolve + fleshy lobes + ribs).
-_shroud = revolve([
-  (0.06, -0.44), (0.14, -0.36), (0.17, -0.14), (0.14, 0.08),
-  (0.11, 0.28), (0.15, 0.42), (0.19, 0.54), (0.15, 0.58), (0.07, 0.48)
-], segs=28) | rot(-90, 0, 0) | move(0, 0, 0.34)
-
-_butt = sphere(0.16, segs=18, rings=12) | scale(0.9, 1.35, 1.1) | move(0, -0.38, 0.32)
-_rib1 = rib_ring(-0.22, 0.165)
-_rib2 = rib_ring(-0.08, 0.155)
-_rib3 = rib_ring(0.16, 0.125)
-_cheek = sphere(0.13, segs=16, rings=10) | scale(0.75, 1.8, 0.65) | move(0, -0.26, 0.42)
-
-receiver = _shroud
-  | add(_butt)
-  | add(_cheek)
-  | add(_rib1)
-  | add(_rib2)
-  | add(_rib3)
-  | mat("macro_chitin", color=(0.86, 0.80, 0.78), metallic=0.0, roughness=0.52)
-
-# Angled organic tendon grip (curved tube, not a box).
-grip = tube([
-  (0, -0.18, 0.24),
-  (0, -0.24, 0.10),
-  (0, -0.32, -0.04)
-], r=0.062, segs=14)
-  | mat("macro_tendon", color=(0.48, 0.28, 0.34), metallic=0.0, roughness=0.68)
-
-# Pulsing fluid sac ammo chamber (recolored dynamically per ammo mode in Studio).
-chamber = sphere(0.135, segs=22, rings=14) | scale(0.95, 1.35, 0.88) | move(0, 0.04, 0.44)
-  | mat("ammo_chamber", color=(0.95, 0.42, 0.25), metallic=0.0, roughness=0.25)
-
-# Flared pseudopod sphincter nozzle.
-_noz = revolve([
-  (0.065, 0.0), (0.11, 0.02), (0.10, 0.14), (0.15, 0.24), (0.12, 0.26), (0.065, 0.18)
-], segs=24) | rot(-90, 0, 0) | move(0, 0.48, 0.34)
-_lip1 = sphere(0.055, segs=12, rings=8) | move(0.10, 0.69, 0.34)
-_lip2 = sphere(0.055, segs=12, rings=8) | move(-0.10, 0.69, 0.34)
-_lip3 = sphere(0.055, segs=12, rings=8) | move(0, 0.69, 0.44)
-_lip4 = sphere(0.055, segs=12, rings=8) | move(0, 0.69, 0.24)
-
-nozzle = _noz
-  | add(_lip1) | add(_lip2) | add(_lip3) | add(_lip4)
-  | mat("macro_sphincter", color=(0.68, 0.32, 0.40), metallic=0.0, roughness=0.42)
+# Macrophage bio-rifle: a muscle core caged in ribs, spine on top, sphincter muzzle. Z-up, +Y forward.
+def hoop(y, r, t, lean) = tube([(r*sin((a-6)*0.36), y+lean*abs(a-6)*0.016, 0.34+r*cos((a-6)*0.36)) for a in range(13)], r=t, segs=8)
+def strand(ph, r) = sweep(circle2d(0.038, segs=8), [((r-0.0045*i)*sin(i*0.20+ph), -0.40+i*0.071, 0.34+(r-0.0045*i)*cos(i*0.20+ph)) for i in range(13)], scales=[0.5,1.0,1.0,1.0,0.6])
+muscle = revolve([(0,-0.46),(0.08,-0.44),(0.125,-0.34),(0.135,-0.14),(0.115,0.08),(0.09,0.28),(0.10,0.42),(0.10,0.50),(0,0.50)], segs=28) | rot(-90,0,0) | move(0,0,0.34)
+  | smooth_add([strand(i*2*pi/9, 0.142) for i in range(9)], 0.018, voxel_size=0.017) | smooth(60) | unwrap(angle=55, margin=0.008)
+_vert = [sphere(0.046-0.002*i, segs=12, rings=8) | scale(1.25,0.75,1.15) | move(0, -0.38+i*0.098, 0.515-0.0065*i) for i in range(8) if i < 3 or i > 5]
+_spine = tube([(0,-0.46,0.47),(0,-0.36,0.505),(0,-0.10,0.50),(0,0.18,0.475),(0,0.36,0.465)], r=0.030, segs=10)
+_stock = sphere(0.125, segs=20, rings=14) | scale(0.72,0.75,1.35) | move(0,-0.47,0.33)
+receiver = _spine | smooth_add(_vert, 0.02, voxel_size=0.016) | smooth_add(_stock, 0.05, voxel_size=0.016)
+  | smooth_add([hoop(-0.30, 0.180, 0.027, 1), hoop(-0.155, 0.182, 0.027, 1), hoop(0.15, 0.160, 0.025, 1), hoop(0.28, 0.144, 0.024, 1)], 0.022, voxel_size=0.016) | smooth(60) | unwrap(angle=55, margin=0.008)
+grip = sweep(ellipse2d(0.052, 0.068, segs=14), [(0,-0.17,0.25),(0,-0.21,0.14),(0,-0.26,0.04),(0,-0.32,-0.06)], scales=[0.9,1.05,0.95,1.15], cap="round")
+  | smooth_add([torus(0.060, 0.016, segs=16, rings=6) | scale(0.9,1.15,1) | rot(-26,0,0) | move(0,-0.195-0.036*i,0.165-0.068*i) for i in range(3)], 0.015, voxel_size=0.014) | smooth(60) | unwrap(angle=55, margin=0.01)
+chamber = sphere(0.105, segs=24, rings=16) | scale(0.95,1.25,0.85) | move(0,0.01,0.50) | smooth_add(sphere(0.062, segs=16, rings=10) | move(0.075,0.095,0.475), 0.03, voxel_size=0.014)
+  | smooth_add(sphere(0.052, segs=16, rings=10) | move(-0.08,-0.05,0.485), 0.03, voxel_size=0.014) | smooth(60) | unwrap(angle=60, margin=0.01)
+_noz = revolve([(0.058,0.0),(0.10,0.0),(0.115,0.06),(0.105,0.13),(0.14,0.20),(0.135,0.24),(0.10,0.255),(0.07,0.22),(0.06,0.12)], segs=28) | rot(-90,0,0) | move(0,0.46,0.34)
+nozzle = _noz | smooth_add([sphere(0.040, segs=12, rings=8) | scale(1,1.5,1) | move(0.112*cos(i*pi/4),0.69,0.34+0.112*sin(i*pi/4)) for i in range(8)], 0.025, voxel_size=0.014) | smooth(60) | unwrap(angle=55, margin=0.01)

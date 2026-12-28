@@ -55,8 +55,10 @@ type EnemyEntity = {
 	crosslinkUntil: number,
 	hookedAt: number?,
 	hookedBy: Player?,
-	hookedUntil: number,
-	hookTargetPos: Vector3?,
+	hookHeld: boolean, -- on the rope, or stunned in front of the player who pulled it in
+	hookArrived: boolean,
+	hookUntil: number,
+	hookSide: number,
 	trapStunnedBy: Player?,
 	trapShockDamage: boolean,
 	stickyTrailUntil: number,
@@ -78,8 +80,7 @@ type PuddleEntity = {
 }
 
 type TrapEntity = {
-	model: Model,
-	tether: Model?,
+	part: BasePart,
 	owner: Player,
 	pos: Vector3,
 	radius: number,
@@ -106,11 +107,6 @@ type TrapProjEntity = {
 	maxRange: number,
 }
 
-type FxEntity = {
-	part: BasePart,
-	expiresAt: number,
-}
-
 type PlayerData = {
 	classId: string,
 	ammoMode: string,
@@ -121,6 +117,8 @@ type PlayerData = {
 	lastGolgiTime: number?,
 	abilityReadyAt: number,
 	lastTrapCastTime: number,
+	slamAt: Vector3?, -- Killer Slam goes off when the hook brings the player here
+	slamUntil: number,
 	rallyUntil: number,
 	shotCounter: number,
 	killTimes: { number },
@@ -142,7 +140,6 @@ local puddles: { PuddleEntity } = {}
 local traps: { TrapEntity } = {}
 local trapProjectiles: { TrapProjEntity } = {}
 local enemyProjectiles: { EnemyProjEntity } = {}
-local fxParts: { FxEntity } = {}
 local state = WaveState.new(1)
 local spawnCooldown = 0
 local betweenWaveTimer = 0
@@ -262,10 +259,7 @@ local function clearEntities()
 	end
 	table.clear(puddles)
 	for _, t in traps do
-		t.model:Destroy()
-		if t.tether then
-			t.tether:Destroy()
-		end
+		t.part:Destroy()
 	end
 	table.clear(traps)
 	for _, tp in trapProjectiles do
@@ -276,10 +270,6 @@ local function clearEntities()
 		ep.part:Destroy()
 	end
 	table.clear(enemyProjectiles)
-	for _, f in fxParts do
-		f.part:Destroy()
-	end
-	table.clear(fxParts)
 	local fxFolder = Workspace:FindFirstChild("ImmuneActiveFx")
 	if fxFolder then
 		fxFolder:ClearAllChildren()
@@ -542,144 +532,61 @@ end
 -- The server sees a fast player's head a little late, so a shot may start this far from it.
 local MAX_SHOT_OFFSET = 28
 
-local function spawnTracer(
-	a: Vector3,
-	b: Vector3,
-	color: Color3,
-	thick: number?,
-	dur: number?,
-	shooter: Player?
-)
-	local dist = (b - a).Magnitude
-	if dist < 0.1 then
-		return
+-- What shots and the hook fly through.
+local function aimIgnores(char: Model): { Instance }
+	local exclude: { Instance } = { char }
+	local arenaFolder = Workspace:FindFirstChild("ImmuneArena")
+	if arenaFolder then
+		local tFolder = arenaFolder:FindFirstChild("SpawnTunnels")
+		if tFolder then
+			table.insert(exclude, tFolder)
+		end
+		local vFolder = arenaFolder:FindFirstChild("ProceduralBioVfx")
+		if vFolder then
+			table.insert(exclude, vFolder)
+		end
 	end
-	local w = thick or 0.08
-	local life = dur or 0.10
-	local cf = CFrame.lookAt((a + b) / 2, b)
-	-- Sleek outer plasma halo so shots read clearly downrange without filling the camera.
-	local halo = Instance.new("Part")
-	halo.Name = "TracerHalo"
-	halo.Anchored = true
-	halo.CanCollide = false
-	halo.CanQuery = false
-	halo.Material = Enum.Material.Neon
-	halo.Color = color
-	halo.Transparency = 0.62
-	halo.Size = Vector3.new(w * 1.75, w * 1.75, dist)
-	halo.CFrame = cf
-	if shooter then
-		halo:SetAttribute("Shooter", shooter.UserId)
-	end
-	halo.Parent = getActiveFxFolder()
-	table.insert(fxParts, { part = halo, expiresAt = Workspace:GetServerTimeNow() + life })
-	-- Bright white-hot inner core beam.
-	local core = Instance.new("Part")
-	core.Name = "Tracer"
-	core.Anchored = true
-	core.CanCollide = false
-	core.CanQuery = false
-	core.Material = Enum.Material.Neon
-	core.Color = color:Lerp(Color3.new(1, 1, 1), 0.55)
-	core.Transparency = 0.05
-	core.Size = Vector3.new(w, w, dist)
-	core.CFrame = cf
-	if shooter then
-		core:SetAttribute("Shooter", shooter.UserId)
-	end
-	core.Parent = getActiveFxFolder()
-	table.insert(fxParts, { part = core, expiresAt = Workspace:GetServerTimeNow() + life * 0.85 })
+	return exclude
 end
 
-local function spawnImpactBurst(pos: Vector3, color: Color3, isWeak: boolean)
-	local holder = Instance.new("Part")
-	holder.Name = "ImpactBurst"
-	holder.Shape = Enum.PartType.Ball
-	local s = if isWeak then 2.8 else 1.6
-	holder.Size = Vector3.new(s, s, s)
-	holder.Position = pos
-	holder.Anchored = true
-	holder.CanCollide = false
-	holder.CanQuery = false
-	holder.Material = Enum.Material.Neon
-	holder.Color = if isWeak then Color3.fromRGB(255, 224, 96) else color
-	holder.Transparency = 0.25
-	holder.Parent = getActiveFxFolder()
-
-	local em = Instance.new("ParticleEmitter")
-	em.Color = ColorSequence.new(holder.Color, Color3.new(1, 1, 1))
-	em.LightEmission = 0.9
-	em.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, if isWeak then 0.55 else 0.35),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	em.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.05),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	em.Lifetime = NumberRange.new(0.18, 0.38)
-	em.Speed = NumberRange.new(12, if isWeak then 32 else 22)
-	em.SpreadAngle = Vector2.new(180, 180)
-	em.Drag = 4
-	em.Rate = 0
-	em.Parent = holder
-	em:Emit(if isWeak then 16 else 9)
-
-	table.insert(fxParts, { part = holder, expiresAt = Workspace:GetServerTimeNow() + 0.42 })
+-- Every client draws these for itself: see src/client/Effects.client.luau.
+local function fx(kind: string, ...: any)
+	remotes.Fx:FireAllClients(kind, ...)
 end
 
-local function spawnBlastFx(center: Vector3, radius: number, color: Color3)
-	local part = Instance.new("Part")
-	part.Name = "BlastFx"
-	part.Shape = Enum.PartType.Ball
-	part.Size = Vector3.new(radius * 2, radius * 2, radius * 2)
-	part.Position = center
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.Material = Enum.Material.Neon
-	part.Color = color
-	part.Transparency = 0.58
-	part.Parent = getActiveFxFolder()
-	table.insert(fxParts, { part = part, expiresAt = Workspace:GetServerTimeNow() + 0.22 })
+local FxProps = Assets and Assets:FindFirstChild("FxProps")
+
+-- A lump of flesh for things that fly. Falls back to a ball when the model is missing.
+local function makeGlob(name: string, size: number, color: Color3): BasePart
+	local template = FxProps and FxProps:FindFirstChild("chunk")
+	local glob = (if template then template:Clone() else Instance.new("Part")) :: BasePart
+	local skin = glob:FindFirstChildOfClass("SurfaceAppearance")
+	if skin then
+		skin.Color = color
+	end
+	glob.Name = name
+	glob.Size = Vector3.one * size
+	glob.Color = color
+	glob.Anchored = true
+	glob.CanCollide = false
+	glob.CanQuery = false
+	return glob
 end
 
--- High-visibility bio-burst cytoplasm death VFX (shockwave flash + droplet splatter).
-local function spawnDeathBurst(center: Vector3, color: Color3, scale: number)
-	spawnBlastFx(center, 4.2 * scale, color:Lerp(Color3.new(1, 1, 1), 0.35))
-	local holder = Instance.new("Part")
-	holder.Name = "DeathBurst"
-	holder.Shape = Enum.PartType.Ball
-	holder.Size = Vector3.new(3.2 * scale, 3.2 * scale, 3.2 * scale)
-	holder.Position = center
-	holder.Anchored = true
-	holder.CanCollide = false
-	holder.CanQuery = false
-	holder.Material = Enum.Material.Neon
-	holder.Color = color
-	holder.Transparency = 0.15
-	holder.Parent = getActiveFxFolder()
-
-	local em = Instance.new("ParticleEmitter")
-	em.Color = ColorSequence.new(color, Color3.fromRGB(255, 240, 180))
-	em.LightEmission = 0.95
-	em.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1.15 * scale * 0.45),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	em.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.02),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	em.Lifetime = NumberRange.new(0.35, 0.72)
-	em.Speed = NumberRange.new(18, 46)
-	em.SpreadAngle = Vector2.new(180, 180)
-	em.Drag = 3.0
-	em.Rate = 0
-	em.Parent = holder
-	em:Emit(38)
-
-	table.insert(fxParts, { part = holder, expiresAt = Workspace:GetServerTimeNow() + 0.76 })
+-- An invisible ball that tells the clients where to weave a net or a mucus cloud.
+local function makeZone(name: string, center: Vector3, radius: number, expiresAt: number): Part
+	local zone = Instance.new("Part")
+	zone.Name = name
+	zone.Shape = Enum.PartType.Ball
+	zone.Size = Vector3.one * radius * 2
+	zone.Position = center
+	zone.Anchored = true
+	zone.CanCollide = false
+	zone.CanQuery = false
+	zone.Transparency = 1
+	zone:SetAttribute("ExpiresAt", expiresAt)
+	zone.Parent = getActiveFxFolder()
+	return zone
 end
 
 -- Walk up ancestors so hits on ANY part inside Visual (body, tail_l, flagellum) register cleanly.
@@ -692,100 +599,6 @@ local function findEnemyAncestor(inst: Instance): Model?
 		cur = cur.Parent
 	end
 	return nil
-end
-
--- 3D circular chromatin sphere-net for Neutrophil NETosis Trap (works mid-air AND on terrain!).
-local function buildNetWebModel(center: Vector3, radius: number): Model
-	local m = Instance.new("Model")
-	m.Name = "NETosisTrap"
-	local webColor = Color3.fromRGB(246, 232, 168)
-	local beadColor = Color3.fromRGB(255, 206, 108)
-
-	local function makeStrand(
-		a: Vector3,
-		b: Vector3,
-		thick: number,
-		color: Color3,
-		trans: number
-	): Part
-		local len = (b - a).Magnitude
-		local p = Instance.new("Part")
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.Material = Enum.Material.Neon
-		p.Color = color
-		p.Transparency = trans
-		p.Size = Vector3.new(thick, thick, math.max(0.2, len))
-		p.CFrame = CFrame.lookAt((a + b) / 2, b)
-		p.Parent = m
-		return p
-	end
-
-	-- Faint spherical capture boundary clearly communicating the true circular 3D radius.
-	local halo = Instance.new("Part")
-	halo.Name = "Halo"
-	halo.Shape = Enum.PartType.Ball
-	halo.Size = Vector3.new(radius * 2, radius * 2, radius * 2)
-	halo.Position = center
-	halo.Anchored = true
-	halo.CanCollide = false
-	halo.CanQuery = false
-	halo.Material = Enum.Material.Neon
-	halo.Transparency = 0.90
-	halo.Color = webColor
-	halo.Parent = m
-	m.PrimaryPart = halo
-
-	-- 3 orthogonal circular chromatin rings (horizontal + 2 vertical meridian hoops).
-	local segs = 12
-	for plane = 1, 3 do
-		for i = 0, segs - 1 do
-			local a1 = (i / segs) * math.pi * 2
-			local a2 = ((i + 1) / segs) * math.pi * 2
-			local p1: Vector3
-			local p2: Vector3
-			if plane == 1 then
-				p1 = center + Vector3.new(math.cos(a1) * radius, 0, math.sin(a1) * radius)
-				p2 = center + Vector3.new(math.cos(a2) * radius, 0, math.sin(a2) * radius)
-			elseif plane == 2 then
-				p1 = center + Vector3.new(math.cos(a1) * radius, math.sin(a1) * radius, 0)
-				p2 = center + Vector3.new(math.cos(a2) * radius, math.sin(a2) * radius, 0)
-			else
-				p1 = center + Vector3.new(0, math.sin(a1) * radius, math.cos(a1) * radius)
-				p2 = center + Vector3.new(0, math.sin(a2) * radius, math.cos(a2) * radius)
-			end
-			makeStrand(p1, p2, 0.24, webColor, 0.22)
-			if i % 3 == 0 then
-				local bead = Instance.new("Part")
-				bead.Shape = Enum.PartType.Ball
-				bead.Size = Vector3.new(0.75, 0.75, 0.75)
-				bead.Position = p1
-				bead.Anchored = true
-				bead.CanCollide = false
-				bead.CanQuery = false
-				bead.Material = Enum.Material.Neon
-				bead.Color = beadColor
-				bead.Transparency = 0.14
-				bead.Parent = m
-			end
-		end
-	end
-
-	-- 10 radiating 3D spokes anchored to the glowing core nucleus.
-	for i = 1, 10 do
-		local phi = math.acos(1 - 2 * ((i - 0.5) / 10))
-		local theta = i * 2.39996
-		local dir = Vector3.new(
-			math.sin(phi) * math.cos(theta),
-			math.cos(phi),
-			math.sin(phi) * math.sin(theta)
-		)
-		makeStrand(center, center + dir * radius, 0.18, webColor, 0.28)
-	end
-
-	m.Parent = getActiveFxFolder()
-	return m
 end
 
 local function deployTrapAt(owner: Player, dropPos: Vector3)
@@ -802,23 +615,19 @@ local function deployTrapAt(owner: Player, dropPos: Vector3)
 	end
 	if #ownedTraps >= CombatMath.TRAP_MAX_ACTIVE then
 		local rm = traps[ownedTraps[1]]
-		rm.model:Destroy()
-		if rm.tether then
-			rm.tether:Destroy()
-		end
+		rm.part:Destroy()
 		table.remove(traps, ownedTraps[1])
 	end
 
-	local trapModel = buildNetWebModel(dropPos, CombatMath.TRAP_RADIUS)
-	spawnBlastFx(dropPos, CombatMath.TRAP_RADIUS * 0.55, Color3.fromRGB(246, 232, 168))
+	local expiresAt = now + CombatMath.TRAP_LIFETIME
+	fx("blast", dropPos, CombatMath.TRAP_RADIUS * 0.55, Color3.fromRGB(246, 232, 168))
 
 	table.insert(traps, {
-		model = trapModel,
-		tether = nil,
+		part = makeZone("NETosisTrap", dropPos, CombatMath.TRAP_RADIUS, expiresAt),
 		owner = owner,
 		pos = dropPos,
 		radius = CombatMath.TRAP_RADIUS,
-		expiresAt = now + CombatMath.TRAP_LIFETIME,
+		expiresAt = expiresAt,
 		triggered = false,
 	})
 end
@@ -827,7 +636,7 @@ local function destroyEnemyAt(index: number)
 	local enemy = enemies[index]
 	table.remove(enemies, index)
 	local wasDummy = enemy.isDummy
-	spawnDeathBurst(enemy.primary.Position, enemy.color, enemy.scale)
+	fx("death", enemy.primary.Position, enemy.color, enemy.scale)
 	enemy.model:Destroy()
 	if not wasDummy then
 		WaveState.onEnemyRemoved(state, getConnectedIds())
@@ -947,6 +756,19 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	weakpoint.Material = Enum.Material.Neon
 	weakpoint.Color = Color3.fromRGB(255, 224, 118)
 	weakpoint.Transparency = 0.06
+	local core = FxProps and FxProps:FindFirstChild("nucleoid")
+	if core and visualClone then
+		-- The glowing DNA knot shows where to aim; the ball around it is its membrane and the hitbox.
+		weakpoint.Material = Enum.Material.ForceField
+		weakpoint.Transparency = 0
+		local knot = core:Clone() :: BasePart
+		knot.Size = knot.Size / math.max(knot.Size.X, knot.Size.Y) * weakSize.X * 0.92
+		knot.CFrame = baseCf * CFrame.new(weakOffset - Vector3.zAxis * weakSize.X * 0.3)
+		knot.Anchored = true
+		knot.CanCollide = false
+		knot.CanQuery = false
+		knot.Parent = visualClone
+	end
 	weakpoint.CFrame = baseCf * CFrame.new(weakOffset)
 	weakpoint.Parent = model
 	weakpoint:SetAttribute("OffsetX", weakOffset.X)
@@ -998,8 +820,10 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		crosslinkUntil = 0,
 		hookedAt = nil,
 		hookedBy = nil,
-		hookedUntil = 0,
-		hookTargetPos = nil,
+		hookHeld = false,
+		hookArrived = false,
+		hookUntil = 0,
+		hookSide = 0,
 		trapStunnedBy = nil,
 		trapShockDamage = false,
 		stickyTrailUntil = 0,
@@ -1016,24 +840,13 @@ end
 -- 3D lingering circular slow net for Macrophage Mucus Trap (works mid-air & on terrain!).
 local function spawnPuddle(center: Vector3, radius: number, slowFactor: number, duration: number)
 	local netR = math.max(radius, CombatMath.MUCUS_NET_RADIUS)
-	local part = Instance.new("Part")
-	part.Name = "MucusTrap"
-	part.Shape = Enum.PartType.Ball
-	part.Size = Vector3.new(netR * 2, netR * 2, netR * 2)
-	part.Position = center
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.Transparency = 0.78
-	part.Color = Color3.fromRGB(82, 224, 238)
-	part.Material = Enum.Material.Neon
-	part.Parent = getActiveFxFolder()
+	local expiresAt = Workspace:GetServerTimeNow() + duration
 	table.insert(puddles, {
-		part = part,
+		part = makeZone("MucusTrap", center, netR, expiresAt),
 		center = center,
 		radius = netR,
 		slowFactor = slowFactor,
-		expiresAt = Workspace:GetServerTimeNow() + duration,
+		expiresAt = expiresAt,
 	})
 end
 
@@ -1044,6 +857,74 @@ local function findEnemyIndexByModel(model: Instance): number?
 		end
 	end
 	return nil
+end
+
+local function hookEnemy(enemy: EnemyEntity, by: Player, side: number, now: number)
+	enemy.hookHeld = true
+	enemy.hookArrived = false
+	enemy.hookedBy = by
+	enemy.hookedAt = now
+	enemy.hookUntil = now + 5 -- gives up if it cannot catch the player
+	enemy.hookSide = side
+	enemy.model:SetAttribute("HookedBy", by.UserId)
+	fx("hook", by, enemy.primary.Position, enemy.model, true)
+end
+
+local function poseEnemy(enemy: EnemyEntity, rooted: boolean)
+	-- One swim pose for Body, Weakpoint, TailHitbox and Visual, so hitboxes never drift off the model.
+	local bobY, pitch, swayYaw, roll =
+		CombatMath.sampleSwimPose(enemy.swimPhase, enemy.isRod, rooted)
+	local poseCf = CFrame.new(enemy.basePos + Vector3.new(0, bobY, 0))
+		* enemy.baseRot
+		* CFrame.Angles(pitch, swayYaw, roll)
+	enemy.primary.CFrame = poseCf
+	enemy.weakpoint.CFrame = poseCf * CFrame.new(enemy.weakOffset)
+	local th = enemy.model:FindFirstChild("TailHitbox")
+	if th and th:IsA("BasePart") then
+		th.CFrame = poseCf * CFrame.new(0, 0, 3.6 * enemy.scale)
+	end
+	if enemy.visual and enemy.visual.Parent then
+		enemy.visual:PivotTo(poseCf * VIS_FLIP)
+	end
+end
+
+-- Pulls a hooked enemy all the way to its hooker's face and holds it there. False once it is free again.
+local function reelEnemy(enemy: EnemyEntity, dt: number, now: number): boolean
+	local by = enemy.hookedBy
+	local data = by and playerData[by]
+	local character = by and by.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not data or data.isDead or not root or now > enemy.hookUntil then
+		enemy.hookHeld = false
+		enemy.lastCheckPos = enemy.basePos
+		enemy.lastProgressTime = now
+		enemy.model:SetAttribute("HookedBy", nil)
+		return false
+	end
+	local face = root.Position + Vector3.new(0, 1.5, 0)
+	local length = enemy.primary.Size.Z / 2
+	local goal = face
+		+ root.CFrame.LookVector * (length + CombatMath.NKT_HOOK_FACE_GAP)
+		+ root.CFrame.RightVector * enemy.hookSide * enemy.primary.Size.X * 1.2
+	local speed = CombatMath.NKT_HOOK_PULL_SPEED * (if data.owned.razor_reel then 1.4 else 1)
+	local to = goal - enemy.basePos
+	enemy.basePos += to * math.min(1, speed * dt / math.max(to.Magnitude, 0.01)) -- never divides by zero
+	local look = face - enemy.basePos
+	if look.Magnitude > 0.5 then
+		enemy.baseRot = CFrame.lookAt(Vector3.zero, look).Rotation
+	end
+	enemy.hookedAt = now -- the refund window starts when it is let go
+	if not enemy.hookArrived and to.Magnitude <= speed * dt + 1 then
+		enemy.hookArrived = true
+		enemy.hookUntil = now
+			+ (
+				if data.owned.serrated_barb
+					then CombatMath.NKT_BARB_HOLD
+					else CombatMath.NKT_HOOK_HOLD
+			)
+		enemy.rootUntil = math.max(enemy.rootUntil, enemy.hookUntil)
+	end
+	return true
 end
 
 local function applyKillRewards(owner: Player, mode: Classes.AmmoMode, now: number)
@@ -1095,7 +976,7 @@ local function applyAreaBlast(
 )
 	local now = Workspace:GetServerTimeNow()
 	local depth = chainDepth or 0
-	spawnBlastFx(center, radius, color)
+	fx("blast", center, radius, color)
 	local data = playerData[owner]
 	local chainPositions: { Vector3 } = {}
 	for i = #enemies, 1, -1 do
@@ -1245,14 +1126,8 @@ local function applyEnemyDamage(
 					for ci = #enemies, 1, -1 do
 						local other = enemies[ci]
 						if (other.primary.Position - pos).Magnitude <= cRadius then
-							spawnTracer(
-								pos,
-								other.primary.Position,
-								Color3.fromRGB(92, 184, 255),
-								0.14,
-								0.24
-							)
-							spawnBlastFx(other.primary.Position, 3.2, Color3.fromRGB(92, 184, 255))
+							fx("chain", pos, other.primary.Position, Color3.fromRGB(92, 184, 255))
+							fx("blast", other.primary.Position, 3.2, Color3.fromRGB(92, 184, 255))
 							local cHit = CombatMath.resolveHit(mode, data.owned, {
 								kind = "enemy",
 								slowed = other.slowUntil > now,
@@ -1295,14 +1170,8 @@ local function applyEnemyDamage(
 						local other = enemies[ci]
 						if (other.primary.Position - pos).Magnitude <= 30 then
 							-- High-clarity glowing split beam + impact pop + slow effect.
-							spawnTracer(
-								pos,
-								other.primary.Position,
-								Color3.fromRGB(92, 238, 255),
-								0.20,
-								0.26
-							)
-							spawnBlastFx(other.primary.Position, 3.8, Color3.fromRGB(92, 238, 255))
+							fx("chain", pos, other.primary.Position, Color3.fromRGB(92, 238, 255))
+							fx("blast", other.primary.Position, 3.8, Color3.fromRGB(92, 238, 255))
 							local cHit = CombatMath.resolveHit(mode, data.owned, {
 								kind = "enemy",
 								slowed = other.slowUntil > now,
@@ -1445,6 +1314,8 @@ local function onPlayerReady(player: Player)
 		lastGolgiTime = nil,
 		abilityReadyAt = 0,
 		lastTrapCastTime = 0,
+		slamAt = nil,
+		slamUntil = 0,
 		rallyUntil = 0,
 		shotCounter = 0,
 		killTimes = {},
@@ -1538,7 +1409,7 @@ Players.PlayerRemoving:Connect(function(player)
 end)
 
 -- Active Abilities: Macrophage Rallying Ligands & Neutrophil HP-cost fibrous NETosis Trap.
-remotes.UseAbility.OnServerEvent:Connect(function(player, _origin, dir)
+remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 	local data = playerData[player]
 	if
 		not data
@@ -1569,7 +1440,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, _origin, dir)
 		end
 		data.abilityReadyAt = now + cDef.ability.cooldown
 		local rallyEnd = now + CombatMath.RALLY_DURATION
-		spawnBlastFx(root.Position, CombatMath.RALLY_RADIUS * 0.65, Color3.fromRGB(239, 222, 152))
+		fx("rally", root.Position, CombatMath.RALLY_RADIUS)
 		for _, ally in getConnectedPlayers() do
 			local aRoot = ally.Character
 				and ally.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -1615,17 +1486,9 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, _origin, dir)
 			then dir.Unit
 			else root.CFrame.LookVector.Unit
 		local startPos = root.Position + Vector3.new(0, 1.5, 0) + aimDir * 3.0
-		local orb = Instance.new("Part")
-		orb.Name = "NetosisProjectile"
-		orb.Shape = Enum.PartType.Ball
-		orb.Size = Vector3.new(2.2, 2.2, 2.2)
+		local orb = makeGlob("NetosisProjectile", 2.2, Color3.fromRGB(246, 232, 168))
 		orb.Position = startPos
-		orb.Anchored = true
-		orb.CanCollide = false
-		orb.CanQuery = false
-		orb.Material = Enum.Material.Neon
-		orb.Color = Color3.fromRGB(246, 232, 168)
-		orb.Parent = Workspace
+		orb.Parent = getActiveFxFolder()
 
 		table.insert(trapProjectiles, {
 			part = orb,
@@ -1667,14 +1530,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, _origin, dir)
 			local enemy = enemies[i]
 			if enemy.enemyId == targetSpecies then
 				local ePos = enemy.primary.Position
-				spawnTracer(
-					ePos + Vector3.new(0, 52, 0),
-					ePos,
-					Color3.fromRGB(92, 184, 255),
-					0.36,
-					0.32
-				)
-				spawnBlastFx(ePos, 7.5, Color3.fromRGB(92, 184, 255))
+				fx("strike", ePos)
 				local dmg = math.max(1, math.floor(enemy.maxHp * frac + 0.5))
 				if data.owned.clonal_echo then
 					enemy.slowUntil =
@@ -1705,76 +1561,70 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, _origin, dir)
 		local aimDir = if typeof(dir) == "Vector3" and dir.Magnitude > 0.01
 			then dir.Unit
 			else root.CFrame.LookVector.Unit
-		local hookRange = CombatMath.getHookRange(data.owned)
-		local eye = root.Position + Vector3.new(0, 1.5, 0)
-		local ex: { Instance } = { char }
-		local fxF = Workspace:FindFirstChild("ImmuneActiveFx")
-		if fxF then
-			table.insert(ex, fxF)
-		end
-		local res = castWorld(eye, aimDir * hookRange, ex)
-		if not res or not res.Instance then
+		if now - data.lastTrapCastTime < 0.25 then
 			return
 		end
-		data.abilityReadyAt = now + cDef.ability.cooldown
-		local hitPos = res.Position
-		spawnTracer(eye + aimDir * 1.4, hitPos, Color3.fromRGB(255, 72, 96), 0.22, 0.28)
-		spawnBlastFx(hitPos, 3.0, Color3.fromRGB(255, 72, 96))
-
-		local hitModel = findEnemyAncestor(res.Instance)
-		local ei = if hitModel and hitModel:GetAttribute("IsEnemy")
-			then findEnemyIndexByModel(hitModel)
-			else nil
-		if ei then
-			local enemy = enemies[ei]
-			local pullDest = root.Position + aimDir * 7.5 + Vector3.new(0, 0.5, 0)
-			enemy.hookedBy = player
-			enemy.hookedAt = now
-			enemy.hookedUntil = now + 0.55
-			enemy.hookTargetPos = pullDest
-			enemy.rootUntil =
-				math.max(enemy.rootUntil, now + (if data.owned.serrated_barb then 1.8 else 0.7))
+		data.lastTrapCastTime = now
+		local range = CombatMath.getHookRange(data.owned)
+		local head = root.Position + Vector3.new(0, 1.5, 0)
+		local eye = if typeof(origin) == "Vector3"
+				and (origin - head).Magnitude < MAX_SHOT_OFFSET
+			then origin
+			else head
+		local res = castWorld(eye, aimDir * range, aimIgnores(char))
+		local hitPos = if res then res.Position else eye + aimDir * range
+		local hitModel = if res then findEnemyAncestor(res.Instance) else nil
+		local target = if hitModel then enemies[findEnemyIndexByModel(hitModel) or 0] else nil
+		if not target then
+			-- Forgive a near miss: take the enemy closest to the line, if nothing solid is in front of it.
+			local reach = (hitPos - eye).Magnitude
+			local nearest = math.huge
+			for _, enemy in enemies do
+				local to = enemy.primary.Position - eye
+				local along = to:Dot(aimDir)
+				local off = (to - aimDir * along).Magnitude - enemy.scale
+				if
+					along > 0
+					and along < reach
+					and off < math.min(nearest, CombatMath.NKT_HOOK_ASSIST)
+				then
+					nearest = off
+					target = enemy
+				end
+			end
+		end
+		if target then
+			data.abilityReadyAt = now + cDef.ability.cooldown
+			hookEnemy(target, player, 0, now)
 			if data.owned.serrated_barb then
-				enemy.burnStacks = math.min(5, enemy.burnStacks + 2)
-				enemy.burnUntil = now + CombatMath.BURN_DURATION
+				target.burnStacks = math.min(5, target.burnStacks + 2)
+				target.burnUntil = now + CombatMath.BURN_DURATION
 			end
 			if data.owned.blood_tether then
 				hum.Health = math.min(hum.MaxHealth, hum.Health + CombatMath.NKT_BLOOD_TETHER_HEAL)
 			end
 			if data.owned.double_lash then
-				for oi, other in enemies do
+				for _, other in enemies do
 					if
-						oi ~= ei
-						and (other.primary.Position - enemy.primary.Position).Magnitude <= 18
+						other ~= target
+						and (other.primary.Position - target.primary.Position).Magnitude
+							<= CombatMath.NKT_LASH_RADIUS
 					then
-						other.hookedBy = player
-						other.hookedAt = now
-						other.hookedUntil = now + 0.55
-						other.hookTargetPos = pullDest + Vector3.new(2.5, 0, 0)
+						hookEnemy(other, player, 1, now)
 						break
 					end
 				end
 			end
 			remotes.ShotFeedback:FireClient(player, "hit")
-		else
-			-- Terrain hook: pull the player aggressively toward the anchor point!
-			remotes.GrapplePull:FireClient(player, hitPos, data.owned.killer_slam == true)
+		elseif res then
+			data.abilityReadyAt = now + cDef.ability.cooldown
 			if data.owned.killer_slam then
-				task.delay(0.42, function()
-					if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-						local pr = player.Character.HumanoidRootPart.Position
-						applyAreaBlast(
-							pr,
-							CombatMath.NKT_SLAM_RADIUS,
-							CombatMath.NKT_SLAM_DAMAGE,
-							Color3.fromRGB(255, 72, 96),
-							player,
-							mode,
-							0
-						)
-					end
-				end)
+				data.slamAt = hitPos
+				data.slamUntil = now + 4
 			end
+			fx("hook", player, hitPos, nil, true)
+		else
+			fx("hook", player, hitPos, nil, false) -- out of range: the rope snaps back and costs nothing
 		end
 		syncPlayerAmmo(player, data)
 	end
@@ -1923,36 +1773,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	end
 
 	local unitDir = dir.Unit
-	local exclude: { Instance } = { char }
-	for _, p in puddles do
-		table.insert(exclude, p.part)
-	end
-	for _, t in fxParts do
-		table.insert(exclude, t.part)
-	end
-	for _, tr in traps do
-		table.insert(exclude, tr.model)
-		if tr.tether then
-			table.insert(exclude, tr.tether)
-		end
-	end
-	for _, tp in trapProjectiles do
-		table.insert(exclude, tp.part)
-	end
-	for _, ep in enemyProjectiles do
-		table.insert(exclude, ep.part)
-	end
-	local arenaFolder = Workspace:FindFirstChild("ImmuneArena")
-	if arenaFolder then
-		local tFolder = arenaFolder:FindFirstChild("SpawnTunnels")
-		if tFolder then
-			table.insert(exclude, tFolder)
-		end
-		local vFolder = arenaFolder:FindFirstChild("ProceduralBioVfx")
-		if vFolder then
-			table.insert(exclude, vFolder)
-		end
-	end
+	local exclude = aimIgnores(char)
 
 	local result = castWorld(origin, unitDir * mode.range, exclude)
 	local endPos = if result then result.Position else origin + unitDir * mode.range
@@ -1974,7 +1795,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 			local pDir = (unitDir + side * sx + up * sy).Unit
 			local pRes = castWorld(origin, pDir * mode.range, exclude)
 			local pEnd = if pRes then pRes.Position else origin + pDir * mode.range
-			spawnTracer(muzzleStart, pEnd, color3FromRgb(mode.color), 0.06, 0.08, player)
+			fx("shot", muzzleStart, pEnd, color3FromRgb(mode.color), 0.05, player.UserId)
 			if pRes and pRes.Instance then
 				local pModel = findEnemyAncestor(pRes.Instance)
 				if pModel and pModel:GetAttribute("IsEnemy") then
@@ -1998,7 +1819,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 								math.floor(pHit.damage * CombatMath.NKT_POINT_BLANK_MULT + 0.5)
 						end
 						local pKilled = applyEnemyDamage(pei, pHit, player, mode, false, now)
-						spawnImpactBurst(pEnd, color3FromRgb(mode.color), pWeak)
+						fx("impact", pEnd, color3FromRgb(mode.color), pWeak)
 						anyHit = true
 						if pWeak then
 							anyWeak = true
@@ -2020,7 +1841,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		return
 	end
 
-	spawnTracer(muzzleStart, endPos, color3FromRgb(mode.color), nil, nil, player)
+	fx("shot", muzzleStart, endPos, color3FromRgb(mode.color), 0.07, player.UserId)
 	if not result or not result.Instance then
 		return
 	end
@@ -2119,7 +1940,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 			elseif hit.splashRadius > 0 then
 				local rad = if hit.echoRipple then hit.splashRadius * 1.65 else hit.splashRadius
 				if hit.echoRipple then
-					spawnBlastFx(hitPos, rad, Color3.fromRGB(92, 238, 255))
+					fx("blast", hitPos, rad, Color3.fromRGB(92, 238, 255))
 				end
 				-- Snapshot: a cascade kill inside the loop removes other enemies and shifts indices.
 				for _, other in table.clone(enemies) do
@@ -2149,7 +1970,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 			if hit.puddleDuration > 0 then
 				spawnPuddle(hitPos, mode.splashRadius, mode.slowFactor, hit.puddleDuration)
 			end
-			spawnImpactBurst(endPos, color3FromRgb(mode.color), isWeak)
+			fx("impact", endPos, color3FromRgb(mode.color), isWeak)
 			if killed then
 				remotes.ShotFeedback:FireClient(player, if isWeak then "weakpoint_kill" else "kill")
 			elseif isWeak then
@@ -2212,6 +2033,25 @@ RunService.Heartbeat:Connect(function(dt)
 			data.reloadingUntil = 0
 			syncPlayerAmmo(player, data)
 		end
+		if data.slamAt then
+			local root = player.Character
+				and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local mode = Classes.getMode(data.classId, data.ammoMode)
+			if data.isDead or not root or not mode or now > data.slamUntil then
+				data.slamAt = nil
+			elseif (root.Position - data.slamAt).Magnitude < 12 then
+				data.slamAt = nil
+				applyAreaBlast(
+					root.Position,
+					CombatMath.NKT_SLAM_RADIUS,
+					CombatMath.NKT_SLAM_DAMAGE,
+					Color3.fromRGB(255, 72, 96),
+					player,
+					mode,
+					0
+				)
+			end
+		end
 		if state.phase == "Wave" and not data.isDead then
 			local cDef = Classes.getClass(data.classId)
 			if cDef and cDef.apoptosisDrain > 0 and player.Character then
@@ -2223,12 +2063,6 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
-	for i = #fxParts, 1, -1 do
-		if now >= fxParts[i].expiresAt then
-			fxParts[i].part:Destroy()
-			table.remove(fxParts, i)
-		end
-	end
 	for i = #puddles, 1, -1 do
 		if now >= puddles[i].expiresAt then
 			puddles[i].part:Destroy()
@@ -2305,7 +2139,7 @@ RunService.Heartbeat:Connect(function(dt)
 						pd.lastDamagedAt = now
 					end
 					h:TakeDamage(ep.damage)
-					spawnBlastFx(nextPos, 3.0, ep.part.Color)
+					fx("blast", nextPos, 3.0, ep.part.Color)
 					hit = true
 					break
 				end
@@ -2313,7 +2147,7 @@ RunService.Heartbeat:Connect(function(dt)
 			if not hit and (nextPos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
 				WaveState.damageOrgan(state, ep.organDamage, ep.enemyId)
 				remotes.OrganHit:FireAllClients(state.stageId)
-				spawnBlastFx(nextPos, 3.5, ep.part.Color)
+				fx("blast", nextPos, 3.5, ep.part.Color)
 				hit = true
 			end
 			if hit then
@@ -2331,20 +2165,9 @@ RunService.Heartbeat:Connect(function(dt)
 		local trap = traps[ti]
 		local rem = trap.expiresAt - now
 		if rem <= 0 then
-			trap.model:Destroy()
-			if trap.tether then
-				trap.tether:Destroy()
-			end
+			trap.part:Destroy()
 			table.remove(traps, ti)
 		else
-			if rem < 2.0 then
-				local fade = math.clamp(1 - (rem / 2.0), 0, 1)
-				for _, d in trap.model:GetDescendants() do
-					if d:IsA("BasePart") then
-						d.Transparency = math.min(0.98, d.Transparency + fade * dt * 0.9)
-					end
-				end
-			end
 			local ownerData = playerData[trap.owner]
 			local owned = if ownerData then ownerData.owned else {}
 			for _, enemy in enemies do
@@ -2453,7 +2276,7 @@ RunService.Heartbeat:Connect(function(dt)
 			enemy.trapShockDamage = false
 			local owner = enemy.trapStunnedBy
 			enemy.hp = math.max(0, enemy.hp - CombatMath.TRAP_OVERCHARGE_DAMAGE)
-			spawnBlastFx(enemy.primary.Position, 5, Color3.fromRGB(239, 222, 152))
+			fx("blast", enemy.primary.Position, 5, Color3.fromRGB(239, 222, 152))
 			if enemy.hp <= 0 then
 				destroyEnemyAt(i)
 				if owner then
@@ -2469,24 +2292,14 @@ RunService.Heartbeat:Connect(function(dt)
 
 		updateHealthBar(enemy, now)
 
-		if enemy.isDummy then
-			-- Keep dummy swim pose locked across Body, Weakpoint, and Visual.
-			local rooted = enemy.rootUntil > now
-			local slowed = enemy.slowUntil > now
+		local held = enemy.hookHeld and reelEnemy(enemy, dt, now)
+		if held or enemy.isDummy then
+			local rooted = held or enemy.rootUntil > now
 			enemy.swimPhase += dt * (if enemy.isRod then 4.2 else 2.6) * (if rooted
 				then 2.8
-				elseif slowed then 0.5
+				elseif enemy.slowUntil > now then 0.5
 				else 1.0)
-			local bobY, pitch, swayYaw, roll =
-				CombatMath.sampleSwimPose(enemy.swimPhase, enemy.isRod, rooted)
-			local poseCf = CFrame.new(enemy.basePos + Vector3.new(0, bobY, 0))
-				* enemy.baseRot
-				* CFrame.Angles(pitch, swayYaw, roll)
-			enemy.primary.CFrame = poseCf
-			enemy.weakpoint.CFrame = poseCf * CFrame.new(enemy.weakOffset)
-			if enemy.visual and enemy.visual.Parent then
-				enemy.visual:PivotTo(poseCf * VIS_FLIP)
-			end
+			poseEnemy(enemy, rooted)
 			continue
 		end
 
@@ -2540,16 +2353,7 @@ RunService.Heartbeat:Connect(function(dt)
 			local offset3D =
 				Vector3.new(targetPos.X - ePos.X, cruiseAlt - ePos.Y, targetPos.Z - ePos.Z)
 
-			if enemy.hookedUntil > now and enemy.hookTargetPos then
-				local toHook = enemy.hookTargetPos - ePos
-				if toHook.Magnitude > 1.2 then
-					local yank = toHook.Unit
-						* math.min(toHook.Magnitude, CombatMath.NKT_HOOK_PULL_SPEED * dt)
-					enemy.basePos = ePos + yank
-				else
-					enemy.hookedUntil = 0
-				end
-			elseif dist3D > holdRange and offset3D.Magnitude > 3.2 then
+			if dist3D > holdRange and offset3D.Magnitude > 3.2 then
 				local sx, sy, sz, nextSign = CombatMath.steerAroundObstacles3D(
 					ePos.X,
 					ePos.Y,
@@ -2614,21 +2418,7 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 		end
 
-		-- Apply single canonical swim pose to Body, Weakpoint, TailHitbox, AND Visual (100% locked hitboxes).
-		local bobY, pitch, swayYaw, roll =
-			CombatMath.sampleSwimPose(enemy.swimPhase, enemy.isRod, rooted)
-		local poseCf = CFrame.new(enemy.basePos + Vector3.new(0, bobY, 0))
-			* enemy.baseRot
-			* CFrame.Angles(pitch, swayYaw, roll)
-		enemy.primary.CFrame = poseCf
-		enemy.weakpoint.CFrame = poseCf * CFrame.new(enemy.weakOffset)
-		local th = enemy.model:FindFirstChild("TailHitbox")
-		if th and th:IsA("BasePart") then
-			th.CFrame = poseCf * CFrame.new(0, 0, 3.6 * enemy.scale)
-		end
-		if enemy.visual and enemy.visual.Parent then
-			enemy.visual:PivotTo(poseCf * VIS_FLIP)
-		end
+		poseEnemy(enemy, rooted)
 
 		-- Distinct ranged projectile spit vs close-quarters melee lunge + attack animation cue.
 		local distToTarget = (enemy.basePos - targetPos).Magnitude
@@ -2639,16 +2429,8 @@ RunService.Heartbeat:Connect(function(dt)
 				enemy.model:SetAttribute("AttackPulseAt", now)
 				local boltOrigin = enemy.weakpoint.Position
 				local boltDir = (targetPos - boltOrigin).Unit
-				local bolt = Instance.new("Part")
-				bolt.Name = "EnemyBioBolt"
-				bolt.Shape = Enum.PartType.Ball
-				bolt.Size = Vector3.new(1.8, 1.8, 1.8)
+				local bolt = makeGlob("EnemyBioBolt", 1.8, enemy.color)
 				bolt.Position = boltOrigin
-				bolt.Anchored = true
-				bolt.CanCollide = false
-				bolt.CanQuery = false
-				bolt.Material = Enum.Material.Neon
-				bolt.Color = enemy.color
 				bolt.Parent = getActiveFxFolder()
 				table.insert(enemyProjectiles, {
 					part = bolt,

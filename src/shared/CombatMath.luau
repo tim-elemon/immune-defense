@@ -141,10 +141,15 @@ function CombatMath.getBCellChainParams(
 end
 
 -- Natural Killer T-Cell (shotgun + grappling hook) constants & helpers.
-CombatMath.NKT_HOOK_RANGE = 88
-CombatMath.NKT_RAZOR_HOOK_RANGE = 128
+CombatMath.NKT_HOOK_RANGE = 240
+CombatMath.NKT_RAZOR_HOOK_RANGE = 360
+CombatMath.NKT_HOOK_ASSIST = 4 -- studs an enemy may be off the crosshair and still get hooked
 CombatMath.NKT_HOOK_REFUND_WINDOW = 1.0
-CombatMath.NKT_HOOK_PULL_SPEED = 112
+CombatMath.NKT_HOOK_PULL_SPEED = 150
+CombatMath.NKT_HOOK_FACE_GAP = 3 -- studs between your face and a pulled enemy
+CombatMath.NKT_HOOK_HOLD = 0.8 -- seconds it stays stunned there
+CombatMath.NKT_BARB_HOLD = 1.6 -- the same with Serrated Barb
+CombatMath.NKT_LASH_RADIUS = 18
 CombatMath.NKT_BLOOD_TETHER_HEAL = 16
 CombatMath.NKT_POINT_BLANK_DIST = 24
 CombatMath.NKT_POINT_BLANK_MULT = 1.35

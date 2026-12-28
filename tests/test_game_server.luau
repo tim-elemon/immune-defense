@@ -148,7 +148,9 @@ local remotes = setmetatable({}, {
 		function ev:FireClient(_, ...)
 			fired[name] = { ... }
 		end
-		ev.FireAllClients = function() end
+		function ev:FireAllClients(...)
+			fired[name] = { ... }
+		end
 		rawset(self, name, ev)
 		return ev
 	end,
@@ -430,3 +432,48 @@ callbacks.onDeploy(player)
 assert(player:GetAttribute("BCellKills") == 0, "B-Cell scaling must reset each run")
 
 print("test_game_server ok")
+
+-- NKT hook: a hooked enemy must end up at the player's face, terrain must reel the player to the hit point,
+-- and a miss must not cost the cooldown.
+callbacks.onReturnHub(player)
+step(2)
+callbacks.onEnterLab(player)
+send("LabSetClass", "NKT")
+local dummy = liveEnemies()[1]
+local playerRoot = char:FindFirstChild("HumanoidRootPart")
+local function gap()
+	return (dummy:FindFirstChild("Body").Position - playerRoot.Position).Magnitude
+end
+playerRoot.Position = dummy:FindFirstChild("Body").Position + Vector3.new(0, 0, 120)
+local function hook(target, dir)
+	rayTarget = target
+	send("UseAbility", playerRoot.Position, dir)
+	rayTarget = nil
+end
+
+rayTarget = nil
+send("UseAbility", playerRoot.Position, Vector3.yAxis)
+assert(fired.Fx[1] == "hook" and fired.Fx[5] == false, "a miss must show the rope snapping back")
+assert(remaining("AbilityReadyAt") <= 0, "a miss must not cost the cooldown")
+
+step(1)
+hook(dummy:FindFirstChild("Body"), -Vector3.zAxis)
+assert(fired.Fx[4] == dummy and remaining("AbilityReadyAt") > 0)
+for _ = 1, 20 do
+	step(1 / 20)
+end
+assert(gap() < 12, `hooked enemy stopped {gap()} studs away`)
+playerRoot.Position += Vector3.new(30, 0, 0)
+step(0.3)
+assert(gap() < 12, "a held enemy must stay with a moving player")
+step(1.5)
+step(0.05)
+assert(dummy:GetAttribute("HookedBy") == nil, "the enemy must be let go again")
+
+step(10)
+local wall = newInst("Part", "Wall")
+wall.Position = playerRoot.Position + Vector3.new(0, 150, 0)
+hook(wall, Vector3.yAxis)
+assert(fired.Fx[3] == wall.Position and fired.Fx[4] == nil and fired.Fx[5] == true)
+
+print("test_game_server hook ok")

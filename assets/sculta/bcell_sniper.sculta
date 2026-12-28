@@ -1,52 +1,16 @@
-# Organic sculpted B-Cell Antibody Precision Sniper (Z-up, +Y forward, untextured).
-# Evokes an immunoglobulin Y-shaped heavy/light-chain bio-railgun with dorsal optical scope.
-
-def clamp_ring(y, r) = torus(r, 0.018, segs=22, rings=10) | rot(90, 0, 0) | move(0, y, 0.34)
-
-# Sleek elongated organic spine receiver + tapered cheek-rest stock.
-_receiver = revolve([
-  (0.055, -0.58), (0.12, -0.50), (0.14, -0.26), (0.125, 0.04),
-  (0.095, 0.26), (0.075, 0.44), (0.068, 0.78), (0.062, 1.06), (0.088, 1.12), (0.048, 1.08)
-], segs=26) | rot(-90, 0, 0) | move(0, 0, 0.34)
-
-# Tapered bone-ivory shoulder stock lobe & curved butt pad.
-_stock = sphere(0.115, segs=18, rings=12) | scale(0.75, 2.2, 1.05) | move(0, -0.44, 0.30)
-_butt = sphere(0.105, segs=16, rings=10) | scale(0.85, 0.65, 1.45) | move(0, -0.68, 0.28)
-_cheek = sphere(0.08, segs=14, rings=10) | scale(0.80, 1.8, 0.55) | move(0, -0.40, 0.41)
-
-# Twin Y-shaped immunoglobulin tuning prongs flanking the long barrel.
-_prongL = tube([(-0.07, 0.26, 0.34), (-0.15, 0.56, 0.35), (-0.12, 0.96, 0.34)], r=0.026, segs=12)
-_prongR = tube([(0.07, 0.26, 0.34), (0.15, 0.56, 0.35), (0.12, 0.96, 0.34)], r=0.026, segs=12)
-_rib1 = clamp_ring(-0.08, 0.125)
-_rib2 = clamp_ring(0.18, 0.105)
-_rib3 = clamp_ring(0.54, 0.082)
-_rib4 = clamp_ring(0.86, 0.076)
-
-# Scope mount bridge & raised optical lens tube.
-_mountRear = cyl(0.026, 0.14, segs=12, z0=0.40) | move(0, -0.06, 0)
-_mountFront = cyl(0.026, 0.14, segs=12, z0=0.40) | move(0, 0.22, 0)
-_scopeBody = revolve([
-  (0.042, -0.18), (0.062, -0.14), (0.048, -0.04), (0.048, 0.18),
-  (0.068, 0.28), (0.072, 0.36), (0.056, 0.36), (0.046, 0.30)
-], segs=24) | rot(-90, 0, 0) | move(0, 0.08, 0.54)
-
-receiver = _receiver
-  | add(_stock) | add(_butt) | add(_cheek)
-  | add(_prongL) | add(_prongR)
-  | add(_rib1) | add(_rib2) | add(_rib3) | add(_rib4)
-  | add(_mountRear) | add(_mountFront) | add(_scopeBody)
-  | mat("bcell_ivory", color=(0.88, 0.91, 0.96), metallic=0.08, roughness=0.38)
-
-# Deep indigo-violet tendon grip & sleek under-rail brace.
-grip = tube([
-  (0, -0.18, 0.24),
-  (0, -0.25, 0.08),
-  (0, -0.32, -0.06)
-], r=0.055, segs=14)
-  | add(tube([(0, -0.16, 0.26), (0, 0.10, 0.25), (0, 0.38, 0.28)], r=0.030, segs=10))
-  | mat("bcell_tendon", color=(0.24, 0.28, 0.54), metallic=0.05, roughness=0.58)
-
-# Glowing sapphire antibody core chamber + forward scope lens.
-chamber = sphere(0.092, segs=20, rings=12) | scale(0.95, 1.85, 0.78) | move(0, 0.10, 0.36)
-  | add(sphere(0.054, segs=16, rings=10) | scale(1.0, 0.35, 1.0) | move(0, 0.43, 0.54))
-  | mat("ammo_chamber", color=(0.36, 0.72, 1.0), metallic=0.15, roughness=0.14)
+# B-Cell antibody sniper: long ivory bone, Y-shaped antibody prongs, blue tendons, optic, glowing core.
+_spine = revolve([(0,-0.62),(0.06,-0.60),(0.105,-0.50),(0.115,-0.30),(0.105,-0.04),(0.085,0.20),(0.066,0.42),(0.056,0.76),(0.052,1.02),(0.082,1.08),(0.086,1.14),(0.058,1.17),(0.034,1.16),(0.030,1.02),(0,1.02)], segs=30) | rot(-90,0,0) | move(0,0,0.34)
+_knob = [torus(0.112-0.0085*i, 0.020, segs=24, rings=8) | rot(90,0,0) | move(0,-0.42+i*0.22,0.34) for i in range(7)]
+def prong(s) = sweep(circle2d(0.026, segs=10), [(s*0.05,0.24,0.34),(s*0.125,0.42,0.36),(s*0.165,0.62,0.37),(s*0.15,0.84,0.36),(s*0.10,1.02,0.345)], scales=[1.2,1.1,1.0,1.1,0.5], cap="round")
+_stock = sphere(0.10, segs=18, rings=12) | scale(0.62,0.7,1.7) | move(0,-0.68,0.27)
+_cheek = sphere(0.075, segs=16, rings=10) | scale(0.75,2.0,0.6) | move(0,-0.40,0.45)
+_scope = revolve([(0,-0.20),(0.040,-0.20),(0.060,-0.15),(0.044,-0.04),(0.044,0.16),(0.066,0.27),(0.070,0.36),(0.054,0.36),(0.048,0.31),(0,0.31)], segs=24) | rot(-90,0,0) | move(0,0.08,0.55)
+receiver = _spine | smooth_add(_knob, 0.025, voxel_size=0.019) | smooth_add(prong(1), 0.03, voxel_size=0.019) | smooth_add(prong(-1), 0.03, voxel_size=0.019)
+  | smooth_add(_stock, 0.05, voxel_size=0.019) | smooth_add(_cheek, 0.04, voxel_size=0.019) | smooth_add(_scope, 0.01, voxel_size=0.019)
+  | smooth_add([cyl(0.024,0.16,segs=10) | move(0,-0.03,0.47), cyl(0.022,0.16,segs=10) | move(0,0.24,0.46)], 0.03, voxel_size=0.019) | smooth(60) | unwrap(angle=55, margin=0.006)
+def tendon(x, z, w) = sweep(circle2d(0.022, segs=8), [(x*0.7,-0.36,0.27),(x+w,-0.12,z),(x-w,0.12,z+0.01),(x+w,0.36,z+0.035),(x*0.7,0.58,0.29)], scales=[0.6,1.1,1.1,1.0,0.4], cap="round")
+muscle = tendon(0, 0.215, 0.012) | smooth_add(tendon(0.05, 0.235, -0.01), 0.015, voxel_size=0.013) | smooth_add(tendon(-0.05, 0.235, 0.01), 0.015, voxel_size=0.013) | smooth(60) | unwrap(angle=55, margin=0.01)
+grip = sweep(ellipse2d(0.046, 0.062, segs=14), [(0,-0.20,0.26),(0,-0.25,0.15),(0,-0.30,0.04),(0,-0.35,-0.06)], scales=[0.9,1.05,0.95,1.15], cap="round")
+  | smooth_add([torus(0.053, 0.015, segs=16, rings=6) | scale(0.9,1.15,1) | rot(-24,0,0) | move(0,-0.235-0.034*i,0.18-0.068*i) for i in range(3)], 0.015, voxel_size=0.014) | smooth(60) | unwrap(angle=55, margin=0.01)
+scope_lens = sphere(0.050, segs=20, rings=12) | scale(1,0.35,1) | move(0,0.405,0.55) | smooth(60) | unwrap(angle=60, margin=0.02)
+chamber = sphere(0.080, segs=22, rings=14) | scale(1.45,1.5,0.85) | move(0,0.08,0.365) | smooth(60) | unwrap(angle=60, margin=0.01)
