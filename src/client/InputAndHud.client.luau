@@ -102,6 +102,13 @@ local labMenuAction =
 local Assets = ReplicatedStorage:FindFirstChild("Assets")
 local vmModels: { [string]: Model } = {}
 local vmChambers: { [string]: BasePart } = {}
+-- Barrel tips, measured on the models. Measure again if a gun is resculpted or rescaled.
+local MUZZLES: { [string]: Vector3 } = {
+	Macrophage = Vector3.new(0, 0.03, -1.35),
+	Neutrophil = Vector3.new(0, -0.08, -0.87),
+	BCell = Vector3.new(0, 0.52, -1.66),
+	NKT = Vector3.new(0, 0.54, -1.37),
+}
 
 local function loadViewModel(classId: string, modelName: string)
 	local tpl = Assets and Assets:FindFirstChild(modelName)
@@ -2481,7 +2488,7 @@ RunService.RenderStepped:Connect(function(dt)
 		vmReceiver.CFrame = vmCf
 		vmChamber.CFrame = vmCf * CFrame.new(0, 0.18, -0.1)
 	end
-	vmMuzzleFlash.CFrame = vmCf * CFrame.new(0, 0.04, -1.25)
+	vmMuzzleFlash.CFrame = vmCf * CFrame.new(MUZZLES[classId] or MUZZLES.Macrophage)
 
 	if localFireCooldown > 0 then
 		localFireCooldown -= dt

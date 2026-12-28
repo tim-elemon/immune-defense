@@ -7,18 +7,18 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local S = require(Shared:WaitForChild("Tuning")).Sound
 
 local IDS = {
-	shoot = 101507635112563,
-	hit = 121142046050665,
-	weak = 113492672088595,
-	kill = 94080525531435,
-	whoosh = 125163890820630,
-	land = 114743332448782,
-	step = 121142046050665, -- the hit thud, very quiet
-	reload = 94878274375814,
-	hook = 77609314030167,
-	heart = 97709044127805,
-	lungs = 83797616565641,
-	liver = 118974067183693,
+	shoot = 90897126659080,
+	hit = 127180965396646,
+	weak = 116489201335235,
+	kill = 140307617941448,
+	whoosh = 71776495317051,
+	land = 76997835064738,
+	step = 127180965396646, -- the hit thud, very quiet
+	reload = 90510651972328,
+	hook = 131535615307511,
+	heart = 109530376956929,
+	lungs = 72234329624181,
+	liver = 73598509045899,
 }
 
 -- Roblox's own footsteps speed up with the player, which at our run speed made them a squeak. Drop its set.

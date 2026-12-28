@@ -72,7 +72,7 @@ Studio & Git notes:
 | `assets/sculta/` | `.sculta` source scripts, `.glb` exports, `.png` previews. `fx_props` holds the loose pieces used by effects (nucleoid, chunk, shred, claw) |
 | `src/shared/SceneGrade.luau`, `src/server/BioDetail.luau` | Colour grade per place; generator for villi, capillaries, tendons and beads |
 | `assets/textures/` | Tissue colour maps, baked PBR maps, light shaft, and `bake_pbr.py` that makes them (needs numpy and pillow). `bake_models.py` paints the Sculta models, `make_fx.py` draws the effect sprites (both also need scipy) |
-| `assets/audio/make_sfx.py` | Synthesises all sounds and refuses to write one with energy above 1 kHz (needs numpy and scipy) |
+| `assets/audio/make_sfx.py` | Synthesises all sounds and refuses to write one with energy above 2.2 kHz or a loudest pitch above 450 Hz (needs numpy and scipy) |
 | `assets/ui/` | Hand-drawn HUD PNGs (`abilityready.png`, `abilitydown.png`, `ammocounter.png`, `ammocounter_empty.png`, `ammocounter_bullets.png`, 6 `cell*.png`, `hud_slot*.png`) |
 | `docs/adaptation-review.html` | Self-contained adaptation feedback tool (`localStorage` + Copy Markdown); covers original Macrophage/Neutrophil pool (update if reviewing B-Cell/NKT) |
 
@@ -145,8 +145,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - Light shaft beam texture: `111117466731984` (`119431423873329` is an unused first try with the streaks across the beam). Villus mesh: `VillusModel` `135996751445444`.
 
 ### Audio (`Sfx.luau`, made by `make_sfx.py`)
-- Shoot `101507635112563`, Hit and footstep `121142046050665`, Weakpoint `113492672088595`, Kill `94080525531435`, Whoosh `125163890820630`, Land `114743332448782`, Reload `94878274375814`, Hook `77609314030167`
-- Organ damage: Heart `97709044127805`, Lungs `83797616565641`, Liver `118974067183693`
+- Shoot `90897126659080`, Hit and footstep `127180965396646`, Weakpoint `116489201335235`, Kill `140307617941448`, Whoosh `71776495317051`, Land `76997835064738`, Reload `90510651972328`, Hook `131535615307511`
+- Organ damage: Heart `109530376956929`, Lungs `72234329624181`, Liver `73598509045899`
 
 ---
 
@@ -240,6 +240,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Cap the reel speed to the distance left**, or a fast pull overshoots and swings around its goal.
 - **Pull enemies on the server and smooth them on the client.** Server steps alone look like teleporting.
 - **`Vector3.Unit` of a zero vector is NaN**, and one NaN pivot loses the enemy for good.
+- **A filter cannot bring back what a sound never had.** The first dull sounds were cut at 900 Hz when they were made, so opening the in-game filter changed nothing. Clarity comes from a quiet layer of noise up to 1.7 kHz; the tones stay low.
+- **Tracers start at the barrel tip of each gun** (`MUZZLES` in `InputAndHud`). Measure it again after a resculpt or rescale: the pivots sit in different places.
 - **Preload model textures.** A gun shown for the first time was plain white for about a second.
 - **Pale bone burns out close to the camera.** The view model tints its `SurfaceAppearance` slightly darker.
 - **Inked beams turn grey at a distance**, so strands need a `Brightness` above 1.

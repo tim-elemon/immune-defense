@@ -66,7 +66,7 @@ Tuning.Feel = {
 
 Tuning.Sound = {
 	Volume = 1,
-	CutAbove = 1600, -- nothing above this pitch (Hz) is ever heard; lower is more muffled
+	CutAbove = 2600, -- nothing above this pitch (Hz) is ever heard; lower is more muffled
 }
 
 -- The living arena. All players and the server must share these values.
