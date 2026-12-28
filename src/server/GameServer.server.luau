@@ -52,6 +52,10 @@ type EnemyEntity = {
 	burnStacks: number,
 	burnUntil: number,
 	crosslinkUntil: number,
+	hookedAt: number?,
+	hookedBy: Player?,
+	hookedUntil: number,
+	hookTargetPos: Vector3?,
 	trapStunnedBy: Player?,
 	trapShockDamage: boolean,
 	stickyTrailUntil: number,
@@ -123,6 +127,7 @@ type PlayerData = {
 	kills: number,
 	lastDamagedAt: number,
 	wpStreak: number,
+	savageUntil: number,
 	offered: { [string]: boolean },
 	offeredList: { string },
 	isDead: boolean,
@@ -292,6 +297,7 @@ local function syncAttributes()
 	Workspace:SetAttribute("ActiveEnemies", state.activeEnemies)
 	Workspace:SetAttribute("RemainingSpawns", #state.remainingSpawns)
 	Workspace:SetAttribute("AdaptationTimer", math.ceil(state.adaptationTimer))
+	Workspace:SetAttribute("ShiftWaitTimer", math.max(0, math.ceil(betweenWaveTimer)))
 	Workspace:SetAttribute("LastOrganKiller", state.lastOrganAttackerId or "")
 end
 
@@ -308,6 +314,7 @@ local function syncPlayerAmmo(player: Player, data: PlayerData)
 	player:SetAttribute("AbilityReadyAt", data.abilityReadyAt)
 	player:SetAttribute("RallyUntil", data.rallyUntil)
 	player:SetAttribute("BCellKills", data.kills)
+	player:SetAttribute("SavageUntil", data.savageUntil)
 	player:SetAttribute(
 		"BCellAbilityPct",
 		math.floor(CombatMath.getBCellAbilityFrac(data.kills) * 100 + 0.5)
@@ -457,8 +464,16 @@ local function startWaveIfReady()
 		return
 	end
 	WaveState.startNextWave(state, #squad, state.stageId)
+	betweenWaveTimer = 0
 	applyArenaVariation(state.waveIndex)
 	spawnCooldown = 0.5
+	syncAttributes()
+end
+
+local function beginShiftWait()
+	state.phase = "Waiting"
+	betweenWaveTimer = WaveState.SHIFT_WAIT_DURATION
+	applyArenaVariation(state.waveIndex + 1)
 	syncAttributes()
 end
 
@@ -919,6 +934,10 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		burnStacks = 0,
 		burnUntil = 0,
 		crosslinkUntil = 0,
+		hookedAt = nil,
+		hookedBy = nil,
+		hookedUntil = 0,
+		hookTargetPos = nil,
 		trapStunnedBy = nil,
 		trapShockDamage = false,
 		stickyTrailUntil = 0,
@@ -1082,10 +1101,52 @@ local function applyEnemyDamage(
 
 	if enemy.hp <= 0 then
 		local pos = enemy.primary.Position
+		local wasHookedBy = enemy.hookedBy
+		local wasHookedAt = enemy.hookedAt
 		destroyEnemyAt(index)
 		applyKillRewards(owner, mode, now)
 		local data = playerData[owner]
 		if data then
+			-- NKT Grappling Hook: kill within 1s refunds the hook cooldown immediately!
+			if wasHookedBy == owner and CombatMath.shouldRefundHook(wasHookedAt, now) then
+				data.abilityReadyAt = now
+				if data.owned.hook_reload then
+					data.magAmmo[data.ammoMode] = math.min(
+						mode.magSize,
+						(data.magAmmo[data.ammoMode] or 0) + CombatMath.NKT_HOOK_RELOAD_SHELLS
+					)
+				end
+				syncPlayerAmmo(owner, data)
+			end
+			-- NKT close-range aggression kills.
+			local ownerRoot = owner.Character
+				and owner.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if
+				ownerRoot
+				and (pos - ownerRoot.Position).Magnitude <= CombatMath.NKT_POINT_BLANK_DIST
+			then
+				if data.owned.perforin_shrapnel then
+					applyAreaBlast(
+						pos,
+						CombatMath.NKT_SHRAPNEL_RADIUS,
+						CombatMath.NKT_SHRAPNEL_DAMAGE,
+						Color3.fromRGB(255, 72, 96),
+						owner,
+						mode,
+						0
+					)
+				end
+				if data.owned.savage_momentum then
+					local hum = owner.Character
+						and owner.Character:FindFirstChildOfClass("Humanoid")
+					if hum then
+						hum.Health =
+							math.min(hum.MaxHealth, hum.Health + CombatMath.NKT_SAVAGE_HEAL)
+					end
+					data.savageUntil = now + CombatMath.NKT_SAVAGE_DURATION
+					syncPlayerAmmo(owner, data)
+				end
+			end
 			-- Antigen Reclaim: weakpoint kills heal the shooter directly.
 			if hit.weakpoint and data.owned.antigen_tag and owner.Character then
 				local hum = owner.Character:FindFirstChildOfClass("Humanoid")
@@ -1323,6 +1384,7 @@ local function onPlayerReady(player: Player)
 		kills = 0,
 		lastDamagedAt = 0,
 		wpStreak = 0,
+		savageUntil = 0,
 		offered = {},
 		offeredList = {},
 		isDead = false,
@@ -1406,7 +1468,7 @@ end
 Players.PlayerRemoving:Connect(function(player)
 	playerData[player] = nil
 	if state.phase == "Adaptation" and WaveState.recordPick(state, player.UserId) then
-		startWaveIfReady()
+		beginShiftWait()
 	end
 end)
 
@@ -1571,6 +1633,88 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, _origin, dir)
 			remotes.ShotFeedback:FireClient(player, "weakpoint")
 		end
 		syncPlayerAmmo(player, data)
+	elseif cDef.ability.id == "grappling_hook" then
+		if now < data.abilityReadyAt then
+			return
+		end
+		local aimDir = if typeof(dir) == "Vector3" and dir.Magnitude > 0.01
+			then dir.Unit
+			else root.CFrame.LookVector.Unit
+		local hookRange = CombatMath.getHookRange(data.owned)
+		local eye = root.Position + Vector3.new(0, 1.5, 0)
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		local ex: { Instance } = { char }
+		local fxF = Workspace:FindFirstChild("ImmuneActiveFx")
+		if fxF then
+			table.insert(ex, fxF)
+		end
+		rp.FilterDescendantsInstances = ex
+		local res = Workspace:Raycast(eye, aimDir * hookRange, rp)
+		if not res or not res.Instance then
+			return
+		end
+		data.abilityReadyAt = now + cDef.ability.cooldown
+		local hitPos = res.Position
+		spawnTracer(eye + aimDir * 1.4, hitPos, Color3.fromRGB(255, 72, 96), 0.22, 0.28)
+		spawnBlastFx(hitPos, 3.0, Color3.fromRGB(255, 72, 96))
+
+		local hitModel = findEnemyAncestor(res.Instance)
+		local ei = if hitModel and hitModel:GetAttribute("IsEnemy")
+			then findEnemyIndexByModel(hitModel)
+			else nil
+		if ei then
+			local enemy = enemies[ei]
+			local pullDest = root.Position + aimDir * 7.5 + Vector3.new(0, 0.5, 0)
+			enemy.hookedBy = player
+			enemy.hookedAt = now
+			enemy.hookedUntil = now + 0.55
+			enemy.hookTargetPos = pullDest
+			enemy.rootUntil =
+				math.max(enemy.rootUntil, now + (if data.owned.serrated_barb then 1.8 else 0.7))
+			if data.owned.serrated_barb then
+				enemy.burnStacks = math.min(5, enemy.burnStacks + 2)
+				enemy.burnUntil = now + CombatMath.BURN_DURATION
+			end
+			if data.owned.blood_tether then
+				hum.Health = math.min(hum.MaxHealth, hum.Health + CombatMath.NKT_BLOOD_TETHER_HEAL)
+			end
+			if data.owned.double_lash then
+				for oi, other in enemies do
+					if
+						oi ~= ei
+						and (other.primary.Position - enemy.primary.Position).Magnitude <= 18
+					then
+						other.hookedBy = player
+						other.hookedAt = now
+						other.hookedUntil = now + 0.55
+						other.hookTargetPos = pullDest + Vector3.new(2.5, 0, 0)
+						break
+					end
+				end
+			end
+			remotes.ShotFeedback:FireClient(player, "hit")
+		else
+			-- Terrain hook: pull the player aggressively toward the anchor point!
+			remotes.GrapplePull:FireClient(player, hitPos, data.owned.killer_slam == true)
+			if data.owned.killer_slam then
+				task.delay(0.42, function()
+					if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+						local pr = player.Character.HumanoidRootPart.Position
+						applyAreaBlast(
+							pr,
+							CombatMath.NKT_SLAM_RADIUS,
+							CombatMath.NKT_SLAM_DAMAGE,
+							Color3.fromRGB(255, 72, 96),
+							player,
+							mode,
+							0
+						)
+					end
+				end)
+			end
+		end
+		syncPlayerAmmo(player, data)
 	end
 end)
 
@@ -1720,7 +1864,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		else 1
 	local effCooldown = CombatMath.getEffectiveFireCooldown(
 		mode.fireCooldown,
-		now < data.rallyUntil,
+		(now < data.rallyUntil) or (now < data.savageUntil),
 		data.owned,
 		hpRatio
 	)
@@ -1791,6 +1935,64 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	local muzzleStart = if (endPos - origin).Magnitude > 5.0
 		then origin + unitDir * 3.0 + side * 0.45 - up * 0.32
 		else origin + unitDir * 1.2
+
+	-- Multi-pellet scatter shotgun path (NKT Perforin Shotgun).
+	local pelletCount = mode.pellets or 1
+	if pelletCount > 1 then
+		local spread = mode.spreadRad or 0.09
+		local anyKill, anyWeak, anyHit = false, false, false
+		for _ = 1, pelletCount do
+			local sx = (math.random() - 0.5) * 2 * spread
+			local sy = (math.random() - 0.5) * 2 * spread
+			local pDir = (unitDir + side * sx + up * sy).Unit
+			local pRes = Workspace:Raycast(origin, pDir * mode.range, rayParams)
+			local pEnd = if pRes then pRes.Position else origin + pDir * mode.range
+			spawnTracer(muzzleStart, pEnd, color3FromRgb(mode.color), 0.06, 0.08)
+			if pRes and pRes.Instance then
+				local pModel = findEnemyAncestor(pRes.Instance)
+				if pModel and pModel:GetAttribute("IsEnemy") then
+					local pei = findEnemyIndexByModel(pModel)
+					if pei then
+						local pEnemy = enemies[pei]
+						local pWeak = pRes.Instance.Name == "Weakpoint"
+						local pHit = CombatMath.resolveHit(mode, data.owned, {
+							kind = "enemy",
+							slowed = pEnemy.slowUntil > now,
+							tagged = pEnemy.taggedUntil > now,
+							weakpoint = pWeak,
+							shotNumber = data.shotCounter,
+						})
+						if
+							data.owned.point_blank_fury
+							and (pRes.Position - origin).Magnitude
+								<= CombatMath.NKT_POINT_BLANK_DIST
+						then
+							pHit.damage =
+								math.floor(pHit.damage * CombatMath.NKT_POINT_BLANK_MULT + 0.5)
+						end
+						local pKilled = applyEnemyDamage(pei, pHit, player, mode, false, now)
+						spawnImpactBurst(pEnd, color3FromRgb(mode.color), pWeak)
+						anyHit = true
+						if pWeak then
+							anyWeak = true
+						end
+						if pKilled then
+							anyKill = true
+						end
+					end
+				end
+			end
+		end
+		if anyKill then
+			remotes.ShotFeedback:FireClient(player, if anyWeak then "weakpoint_kill" else "kill")
+		elseif anyWeak then
+			remotes.ShotFeedback:FireClient(player, "weakpoint")
+		elseif anyHit then
+			remotes.ShotFeedback:FireClient(player, "hit")
+		end
+		return
+	end
+
 	spawnTracer(muzzleStart, endPos, color3FromRgb(mode.color))
 	if not result or not result.Instance then
 		return
@@ -1944,7 +2146,7 @@ remotes.PickAdaptation.OnServerEvent:Connect(function(player, adaptationId)
 	data.offeredList = {}
 	updateOwnedAttribute(player, data)
 	if WaveState.recordPick(state, player.UserId) then
-		startWaveIfReady()
+		beginShiftWait()
 	end
 	syncAttributes()
 end)
@@ -2120,6 +2322,7 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 			if not hit and (nextPos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
 				WaveState.damageOrgan(state, ep.organDamage, ep.enemyId)
+				remotes.OrganHit:FireAllClients(state.stageId)
 				spawnBlastFx(nextPos, 3.5, ep.part.Color)
 				hit = true
 			end
@@ -2197,6 +2400,7 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	elseif state.phase == "Waiting" and state.waveIndex > 0 then
 		betweenWaveTimer -= dt
+		Workspace:SetAttribute("ShiftWaitTimer", math.max(0, math.ceil(betweenWaveTimer)))
 		if betweenWaveTimer <= 0 then
 			startWaveIfReady()
 		end
@@ -2212,7 +2416,7 @@ RunService.Heartbeat:Connect(function(dt)
 					WaveState.recordPick(state, player.UserId)
 				end
 			end
-			startWaveIfReady()
+			beginShiftWait()
 		end
 	end
 
@@ -2346,7 +2550,16 @@ RunService.Heartbeat:Connect(function(dt)
 			local offset3D =
 				Vector3.new(targetPos.X - ePos.X, cruiseAlt - ePos.Y, targetPos.Z - ePos.Z)
 
-			if dist3D > holdRange and offset3D.Magnitude > 3.2 then
+			if enemy.hookedUntil > now and enemy.hookTargetPos then
+				local toHook = enemy.hookTargetPos - ePos
+				if toHook.Magnitude > 1.2 then
+					local yank = toHook.Unit
+						* math.min(toHook.Magnitude, CombatMath.NKT_HOOK_PULL_SPEED * dt)
+					enemy.basePos = ePos + yank
+				else
+					enemy.hookedUntil = 0
+				end
+			elseif dist3D > holdRange and offset3D.Magnitude > 3.2 then
 				local sx, sy, sz, nextSign = CombatMath.steerAroundObstacles3D(
 					ePos.X,
 					ePos.Y,
@@ -2473,6 +2686,7 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 		elseif (enemy.basePos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
 			WaveState.damageOrgan(state, enemy.organDamage, enemy.enemyId)
+			remotes.OrganHit:FireAllClients(state.stageId)
 			destroyEnemyAt(i)
 			syncAttributes()
 		end

@@ -14,6 +14,7 @@ UiStyle.AMMO_BULLETS_IMAGE = "rbxassetid://83055074920882"
 
 -- Hand-drawn Cell Integrity sprites replacing the flat player health bar.
 UiStyle.CELL_HEALTHY_IMAGE = "rbxassetid://92443945294202"
+UiStyle.CELL_SLIGHTLY_DAMAGED_IMAGE = "rbxassetid://97907492444780"
 UiStyle.CELL_DAMAGED_IMAGE = "rbxassetid://118947428105654"
 UiStyle.CELL_HURT_IMAGE = "rbxassetid://121129361061022"
 UiStyle.CELL_CRITICAL_IMAGE = "rbxassetid://103654906534015"
@@ -32,6 +33,8 @@ function UiStyle.cellImageForRatio(ratio: number): string
 		return UiStyle.CELL_HURT_IMAGE
 	elseif ratio <= 0.75 then
 		return UiStyle.CELL_DAMAGED_IMAGE
+	elseif ratio < 0.999 then
+		return UiStyle.CELL_SLIGHTLY_DAMAGED_IMAGE
 	end
 	return UiStyle.CELL_HEALTHY_IMAGE
 end

@@ -778,9 +778,9 @@ local function buildOrganicChamber(
 		makeCylinder(
 			arena,
 			`OrgWall_{i}`,
-			hVar + 18,
+			hVar + 56,
 			diam,
-			CFrame.new(x, hVar * 0.42, z),
+			CFrame.new(x, hVar * 0.56, z),
 			wColor,
 			wallMat,
 			Enum.Material.Mud,
@@ -934,17 +934,30 @@ local function buildOrganicChamber(
 		0.24
 	)
 
-	-- Outer safety cap well above the sculpted vaulted cavern ceiling.
-	makeBlob(
-		arena,
-		"DomeCapCenter",
-		Vector3.new(560, 48, 560),
-		CFrame.new(0, wallHeight + 34, 0),
-		ceilColor,
-		wallMat,
-		Enum.Material.Slate,
-		false
-	)
+	-- Solid flat outer roof slab completely sealing every arena against sky gaps.
+	local roofCap = Instance.new("Part")
+	roofCap.Name = "DomeCapCenter"
+	roofCap.Size = Vector3.new(780, 28, 780)
+	roofCap.Position = Vector3.new(0, wallHeight + 16, 0)
+	roofCap.Anchored = true
+	roofCap.CanCollide = true
+	roofCap.CanQuery = true
+	roofCap.Color = ceilColor
+	roofCap.Material = Enum.Material.Slate
+	roofCap.MaterialVariant = wallMat
+	roofCap.Parent = arena
+	-- Solid floor under-slab so no sky ever peeks beneath sloped hills or tunnel mouths.
+	local floorCap = Instance.new("Part")
+	floorCap.Name = "ArenaFloorCap"
+	floorCap.Size = Vector3.new(780, 18, 780)
+	floorCap.Position = Vector3.new(0, -24, 0)
+	floorCap.Anchored = true
+	floorCap.CanCollide = true
+	floorCap.CanQuery = false
+	floorCap.Color = ceilColor
+	floorCap.Material = Enum.Material.Slate
+	floorCap.MaterialVariant = wallMat
+	floorCap.Parent = arena
 	-- Undulating non-flat vaulted ceiling lobes, curved ribs, and organic stalactites.
 	local rngCeil =
 		Random.new(if stageId == "lungs" then 901 elseif stageId == "liver" then 919 else 887)

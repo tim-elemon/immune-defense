@@ -22,6 +22,8 @@ local NAMES = {
 	"LabSpawnDummy",
 	"ReturnToHub",
 	"OpenHubMenu",
+	"GrapplePull",
+	"OrganHit",
 }
 
 function Remotes.getFolder(): Folder

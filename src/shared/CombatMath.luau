@@ -140,6 +140,33 @@ function CombatMath.getBCellChainParams(
 	return count, radius, dmgFrac
 end
 
+-- Natural Killer T-Cell (shotgun + grappling hook) constants & helpers.
+CombatMath.NKT_HOOK_RANGE = 88
+CombatMath.NKT_RAZOR_HOOK_RANGE = 128
+CombatMath.NKT_HOOK_REFUND_WINDOW = 1.0
+CombatMath.NKT_HOOK_PULL_SPEED = 112
+CombatMath.NKT_BLOOD_TETHER_HEAL = 16
+CombatMath.NKT_POINT_BLANK_DIST = 24
+CombatMath.NKT_POINT_BLANK_MULT = 1.35
+CombatMath.NKT_HOOK_RELOAD_SHELLS = 2
+CombatMath.NKT_SLAM_RADIUS = 18
+CombatMath.NKT_SLAM_DAMAGE = 38
+CombatMath.NKT_SHRAPNEL_RADIUS = 14
+CombatMath.NKT_SHRAPNEL_DAMAGE = 26
+CombatMath.NKT_SAVAGE_HEAL = 12
+CombatMath.NKT_SAVAGE_DURATION = 2.5
+
+function CombatMath.getHookRange(owned: { [string]: boolean }): number
+	return if owned.razor_reel then CombatMath.NKT_RAZOR_HOOK_RANGE else CombatMath.NKT_HOOK_RANGE
+end
+
+function CombatMath.shouldRefundHook(hookedAt: number?, now: number): boolean
+	if not hookedAt then
+		return false
+	end
+	return (now - hookedAt) <= CombatMath.NKT_HOOK_REFUND_WINDOW and (now - hookedAt) >= 0
+end
+
 function CombatMath.resolveHit(
 	mode: Classes.AmmoMode,
 	owned: { [string]: boolean },

@@ -190,6 +190,62 @@ Adaptations.POOL = {
 		name = "Pure Line",
 		description = "Stay undamaged for 8s to extend on-kill chain bullet jump range.",
 	},
+
+	-- Natural Killer T-Cell (9 — extreme aggression & grappling hook options)
+	{
+		id = "blood_tether",
+		classId = "NKT",
+		name = "Blood Tether",
+		description = "Hooking an enemy restores +16 HP directly on impact.",
+	},
+	{
+		id = "serrated_barb",
+		classId = "NKT",
+		name = "Serrated Barb",
+		description = "Hooked enemies take bleed ticks and heavy stun while being yanked.",
+	},
+	{
+		id = "double_lash",
+		classId = "NKT",
+		name = "Double Lash",
+		description = "Hooking an enemy also yanks a nearby pathogen along with them.",
+	},
+	{
+		id = "point_blank_fury",
+		classId = "NKT",
+		name = "Point-Blank Fury",
+		description = "Shotgun pellets hitting within 24 studs deal +35% bonus damage.",
+	},
+	{
+		id = "hook_reload",
+		classId = "NKT",
+		name = "Hook Reload",
+		description = "Refunding a hook kill also reloads 2 shells straight into your shotgun.",
+	},
+	{
+		id = "killer_slam",
+		classId = "NKT",
+		name = "Killer Slam",
+		description = "Zipping to terrain unleashes a shockwave on arrival near enemies.",
+	},
+	{
+		id = "perforin_shrapnel",
+		classId = "NKT",
+		name = "Perforin Shrapnel",
+		description = "Close-range kills erupt into a crimson burst damaging nearby foes.",
+	},
+	{
+		id = "savage_momentum",
+		classId = "NKT",
+		name = "Savage Momentum",
+		description = "Close-range kills heal +12 HP and briefly boost fire rate.",
+	},
+	{
+		id = "razor_reel",
+		classId = "NKT",
+		name = "Razor Reel",
+		description = "Hook range increases greatly and yanks enemies much tighter.",
+	},
 } :: { Adaptation }
 
 local BY_ID: { [string]: Adaptation } = {}

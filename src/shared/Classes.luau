@@ -17,6 +17,8 @@ export type AmmoMode = {
 	recoilPitch: number,
 	recoilKick: number,
 	adsFov: number,
+	pellets: number?,
+	spreadRad: number?,
 }
 
 export type AbilityDef = {
@@ -200,10 +202,54 @@ Classes.BCELL = {
 	},
 } :: ClassDef
 
+-- Natural Killer T-Cell: extreme aggression close-range shotgun + Grappling Hook.
+-- Hooks you to terrain or yanks enemies to you; killing a hooked enemy within 1s refunds the hook cooldown.
+Classes.NKT = {
+	id = "NKT",
+	displayName = "NATURAL KILLER T",
+	summary = "Close-range scatter shotgun. Hook terrain to launch, hook foes to yank.",
+	unlocked = true,
+	apoptosisDrain = 0,
+	killHeal = 0,
+	aggroBonus = 0,
+	ability = {
+		id = "grappling_hook",
+		name = "GRAPPLING HOOK",
+		cooldown = 6.5,
+		duration = 0,
+		hpCost = 0,
+		description = "Hook terrain to zip toward it, or yank an enemy to you. Kill within 1s to refund cooldown.",
+	},
+	modeOrder = { "Perforin" },
+	modes = {
+		Perforin = {
+			id = "Perforin",
+			label = "PERFORIN SHOTGUN",
+			role = "Shotgun",
+			color = { 1.0, 0.28, 0.38 },
+			fireCooldown = 0.62,
+			magSize = 6,
+			reloadTime = 1.45,
+			range = 82,
+			damage = 16,
+			pellets = 7,
+			spreadRad = 0.095,
+			heal = 0,
+			slowDuration = 0,
+			slowFactor = 1,
+			splashRadius = 0,
+			recoilPitch = 0.042,
+			recoilKick = 0.30,
+			adsFov = 62,
+		},
+	},
+} :: ClassDef
+
 Classes.ROSTER = {
 	Classes.MACROPHAGE,
 	Classes.NEUTROPHIL,
 	Classes.BCELL,
+	Classes.NKT,
 } :: { ClassDef }
 
 local BY_ID: { [string]: ClassDef } = {}

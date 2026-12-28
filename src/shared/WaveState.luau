@@ -45,6 +45,7 @@ export type State = {
 local WaveState = {}
 
 WaveState.ADAPTATION_DURATION = 25
+WaveState.SHIFT_WAIT_DURATION = 10
 WaveState.ADAPTATION_EVERY_WAVES = 2
 WaveState.ORGAN_NAME = "HEART (MYOCARDIUM)"
 WaveState.ORGAN_MAX_HP = 360

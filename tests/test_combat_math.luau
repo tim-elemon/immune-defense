@@ -181,4 +181,13 @@ local slowRel = CombatMath.getReloadDuration(2.2, { evasive_reload = true }, 1.0
 local evRel = CombatMath.getReloadDuration(2.2, { evasive_reload = true }, 1.0, false, 6.0)
 assert(evRel < slowRel)
 
+-- NKT shotgun class & grappling hook refund checks.
+local perforin = Classes.getMode("NKT", "Perforin")
+assert(Classes.isUnlocked("NKT") and perforin ~= nil and (perforin.pellets or 0) > 1)
+assert(Classes.NKT.ability and Classes.NKT.ability.id == "grappling_hook")
+assert(CombatMath.shouldRefundHook(10.0, 10.8) == true)
+assert(CombatMath.shouldRefundHook(10.0, 11.2) == false)
+assert(CombatMath.shouldRefundHook(nil, 10.0) == false)
+assert(CombatMath.getHookRange({ razor_reel = true }) > CombatMath.getHookRange({}))
+
 print("test_combat_math ok")

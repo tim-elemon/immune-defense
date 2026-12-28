@@ -8,13 +8,15 @@ local function seq(values)
 	end
 end
 
--- Verify active adaptations per class (Macrophage 11, Neutrophil 9, BCell 9) and zero death-contingent cards.
+-- Verify active adaptations per class (Macrophage 11, Neutrophil 9, BCell 9, NKT 9) and zero death-contingent cards.
 local mList = Adaptations.getForClass("Macrophage")
 local nList = Adaptations.getForClass("Neutrophil")
 local bList = Adaptations.getForClass("BCell")
+local kList = Adaptations.getForClass("NKT")
 assert(#mList == 11, "expected 11 Macrophage adaptations, got " .. #mList)
 assert(#nList == 9, "expected 9 Neutrophil adaptations, got " .. #nList)
 assert(#bList == 9, "expected 9 BCell adaptations, got " .. #bList)
+assert(#kList == 9, "expected 9 NKT adaptations, got " .. #kList)
 assert(Adaptations.getById("apoptosis_bomb") == nil, "apoptosis_bomb must be removed")
 assert(Adaptations.getById("overclocked_golgi") == nil, "overclocked_golgi must be removed")
 assert(Adaptations.getById("degranulation") == nil, "degranulation must be removed")
