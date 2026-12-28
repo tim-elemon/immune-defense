@@ -32,6 +32,7 @@ lune run tests/test_adaptations.luau
 lune run tests/test_combat_math.luau
 lune run tests/test_wave_state.luau
 lune run tests/test_game_server.luau
+lune run tests/test_scene_grade.luau
 rojo build -o /tmp/immune-defense.rbxl && rm -f /tmp/immune-defense.rbxl
 ```
 
@@ -61,6 +62,8 @@ Studio & Git notes:
 | `src/client/UiStyle.luau` | Inked wine-crimson & cream palette, `FredokaOne`/`Nunito` organic fonts, uploaded UI sprite IDs, `cellImageForRatio` |
 | `tests/` | `smoke.luau`, `test_adaptations.luau`, `test_combat_math.luau`, `test_wave_state.luau`, `test_game_server.luau` (runs the real server script against stand-in Roblox services) |
 | `assets/sculta/` | `.sculta` source scripts, `.glb` exports, `.png` quad previews (incl. `bcell_sniper.*`, `nkt_shotgun.*`) |
+| `src/shared/SceneGrade.luau`, `src/server/BioDetail.luau` | Colour grade per place; generator for villi, capillaries, tendons and beads |
+| `assets/textures/` | Tissue colour maps, baked PBR maps, light shaft, and `bake_pbr.py` that makes them (needs numpy and pillow) |
 | `assets/ui/` | Hand-drawn HUD PNGs (`abilityready.png`, `abilitydown.png`, `ammocounter.png`, `ammocounter_empty.png`, `ammocounter_bullets.png`, 6 `cell*.png`, `hud_slot*.png`) |
 | `docs/adaptation-review.html` | Self-contained adaptation feedback tool (`localStorage` + Copy Markdown); covers original Macrophage/Neutrophil pool (update if reviewing B-Cell/NKT) |
 
@@ -111,12 +114,32 @@ Studio & Git notes:
 - Organ / Ammo: `OrganModel` `99873351559511`, `AmmoGlobModel` `103681237041206`
 - Enemies: `EColiModel` `119922663586838`, `StaphModel` `83985515630688`, `StrepModel` `83623304476479`, `TuberculosisModel` `83636259767956`, `SalmonellaModel` `78623024004009`, `KlebsiellaModel` `76377526611917`
 
-### PBR `MaterialVariant`s (`MaterialService`, `StudsPerTile = 22`, normal/roughness cleared)
-- `CardiacTissue` `113301048830782`, `AlveolarMembrane` `80536833070242`, `HepaticTissue` `133838195691352`, `CardiacRib` `89021098957663`, `BioLabMembrane` `99156248725966`
+### PBR `MaterialVariant`s (`MaterialService`, `StudsPerTile = 22`)
+All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps can only be set in Edit mode, and they live only in the place.
+
+| Variant | Colour | Normal | Roughness | Glow mask |
+|---|---|---|---|---|
+| `CardiacTissue` | `113301048830782` | `119413149495298` | `112540730467415` | `114686981408846` |
+| `AlveolarMembrane` | `80536833070242` | `93409670415511` | `116954707455361` | `71189809665297` |
+| `HepaticTissue` | `133838195691352` | `105972552149816` | `74869599251642` | `92271834249809` |
+| `CardiacRib` | `89021098957663` | `81137290111385` | `112844370550618` | none |
+| `BioLabMembrane` | `99156248725966` | `119430295951764` | `104260428062914` | none |
+
+- Every textured model has a `SurfaceAppearance`: its own texture as colour, plus the alveolar normal and roughness maps. Pathogens and the organ also use the alveolar glow mask at strength `0.9`; weapons do not, because it washes them out in first person.
+- Light shaft beam texture: `111117466731984` (`119431423873329` is an unused first try with the streaks across the beam). Villus mesh: `VillusModel` `135996751445444`.
 
 ### Audio (`InputAndHud.client.luau`)
 - Shoot `9113663566`, Hit `9114635920`, Weakpoint `89379271486236`, Kill `9114540316`, KillBody `132948338000932`, Reload `9114622480`, ReloadSquish `9113660936`
 - Organ damage SFX reuse pitch-shifted players (`OrganHit` remote): Heart `9114540316` @ `0.50x`, Lungs `9113660936` @ `0.68x`, Liver `132948338000932` @ `0.58x`
+
+---
+
+### Scene look (where each layer lives)
+- **Grade, fog, bloom, ambient:** `src/shared/SceneGrade.luau`, one entry per organ plus `hub` and `lab`, applied by each client from `syncCameraLock`. The server sets no lighting.
+- **Small detail:** `src/server/BioDetail.luau`, the generator of the `ProceduralModel` named `ProceduralBioVfx`. It raycasts onto arena parts that never move between waves and shares meshes and materials so the engine batches them.
+- **Light shafts:** `addVolumetricShaft` in `ArenaBuilder` (one textured beam each, no shadow-casting light).
+- **Capillary pulse:** `EnemyAnimator` drives `EmissiveStrength` on the tissue materials with the heartbeat.
+- **Strength of each layer:** `Tuning.Visuals`.
 
 ---
 
@@ -139,7 +162,8 @@ Studio & Git notes:
 - **Decided:** the cut Macrophage `Overclocked Golgi` slot stays empty for now.
 - **Decided:** B-Cell kill scaling is additive (`+5%` per `10` kills, capped at `100%`), resets every run, and ignores Testing Lab kills.
 - **Decided:** phones are a target platform. Touch controls were checked in Studio's iPhone 17 Pro simulator, not yet on a real phone.
-- **Open options for the user** (all in `Tuning.luau`): auto-fire on by default, aim as hold instead of tap, auto-sprint off, button size.
+- **Open options for the user** (all in `Tuning.luau`): auto-fire on by default, aim as hold instead of tap, auto-sprint off, button size, and the strength of each visual layer (`Tuning.Visuals`: grade, bloom, vein glow and pulse, light shafts, amount of detail).
+- **Not checked:** frame rate of the new visuals on a real phone. The arena gained about 1,000 small parts; lower `Tuning.Visuals.Detail` first if phones struggle.
 - **Performance warning:** the server moves every enemy visual every frame, which may be heavy at wave 10 with 4 players.
 - **Missing source:** `assets/sculta/nkt_shotgun.sculta` is not in the repo; only the exported `.glb` and `.png` are.
 - **Live checks still worth doing during next playtest:**
@@ -174,6 +198,13 @@ Studio & Git notes:
 - **Release touch buttons from `UserInputService.InputEnded`**, not the button, or a thumb sliding off drops the hold.
 - **Simulator clicks are shifted by the phone's safe area:** on the iPhone 17 Pro, add `(62, 20)` to a button's `AbsolutePosition`.
 - **The server resets a faked `Phase` attribute straight away.** Fake it on the client when you only need to see a screen.
+- **An `Atmosphere` always mixes in sky colour and switches off `Fog`.** Inside an organ that turned everything distant grey-blue. `SceneGrade` takes it out of `Lighting` there and uses fog.
+- **A `Beam` samples its transparency only at segment ends.** With `Segments = 1` and transparent ends the old light shafts were never visible. A beam's texture runs along image Y.
+- **Hub sun shadows linger in the light grid** after switching to an organ, as hard dark blocks. The organs use no sun (`Brightness = 0`), only ambient and point lights.
+- **`applyBioMaterial` with a real variant replaces a `Neon` fallback.** Pass `"__none__"` when a part must glow.
+- **A `MaterialVariant` does nothing on a mesh that has a `TextureID`.** Use a `SurfaceAppearance`. A mesh without UVs shows only flat colour.
+- **Place detail by raycasting the real walls**, which are about 40 studs thick; the old veins were buried inside them.
+- **Judge lighting from the player's position.** A capture from a far camera shows light-grid artefacts that players do not see, and the reverse.
 
 ---
 
@@ -184,3 +215,6 @@ Studio & Git notes:
 - **Hub against body:** the hospital is cold, clean and white-cyan; the organs are warm, wet and enclosed with no visible sky.
 - **Medical voice:** patients, procedures, diagnostics; defeat screens read like a cause of death.
 - **Touch buttons follow the same style:** dark plum discs with a fleshy rim, words instead of generic icons, and the hand-drawn ability sprite as its own button.
+- **Each organ has its own temperature:** heart arterial crimson, lungs rose and lilac, liver rust and amber. Light comes from inside the tissue, never from a sky.
+- **Glow means life:** capillaries, lipid beads, lamps and pathogen membranes glow in their own colour and flush with the heartbeat. Dead matter (mounds, ribs, tendons) stays dark.
+- **Relief stays soft and wet.** Normal maps average about 12 degrees of tilt; stronger ones read as pitted skin.

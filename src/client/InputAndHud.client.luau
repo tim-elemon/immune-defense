@@ -1803,35 +1803,12 @@ syncCameraLock = function()
 		end
 	end
 
-	-- Smooth patch-free arena lighting vs calm Hospital Hub lighting.
-	if inHub then
-		Lighting.GlobalShadows = true
-		Lighting.Ambient = Color3.fromRGB(108, 120, 132)
-		Lighting.OutdoorAmbient = Color3.fromRGB(84, 96, 108)
-		Lighting.FogEnd = 900
-		Lighting.ExposureCompensation = -0.14
-	elseif phase == "Testing" then
-		Lighting.GlobalShadows = false
-		Lighting.Ambient = Color3.fromRGB(128, 144, 156)
-		Lighting.OutdoorAmbient = Color3.fromRGB(104, 120, 132)
-		Lighting.FogEnd = 700
-		Lighting.ExposureCompensation = -0.10
-	else
-		Lighting.GlobalShadows = false
-		local sid = tostring(Workspace:GetAttribute("StageId") or "heart")
-		if sid == "lungs" then
-			Lighting.Ambient = Color3.fromRGB(142, 134, 148)
-			Lighting.OutdoorAmbient = Color3.fromRGB(118, 110, 126)
-		elseif sid == "liver" then
-			Lighting.Ambient = Color3.fromRGB(146, 124, 114)
-			Lighting.OutdoorAmbient = Color3.fromRGB(122, 102, 92)
-		else
-			Lighting.Ambient = Color3.fromRGB(148, 118, 126)
-			Lighting.OutdoorAmbient = Color3.fromRGB(124, 96, 104)
-		end
-		Lighting.FogEnd = 640
-		Lighting.ExposureCompensation = -0.06
-	end
+	require(Shared:WaitForChild("SceneGrade")).apply(
+		if inHub
+			then "hub"
+			elseif phase == "Testing" then "lab"
+			else tostring(Workspace:GetAttribute("StageId") or "heart")
+	)
 
 	modalUnlock.Visible = modalOpen
 	UiStyle.tween(modalBlur, UiStyle.FAST_TWEEN, { Size = if modalOpen then 12 else 0 })

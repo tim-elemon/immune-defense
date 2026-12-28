@@ -10,4 +10,14 @@ Tuning.Touch = {
 	ButtonScale = 1,
 }
 
+-- 1 is the intended look for each of these and 0 turns that layer off.
+Tuning.Visuals = {
+	Grade = 1, -- organ colour grade: saturation, contrast and tint
+	Bloom = 1, -- glow around veins, lipid beads, lamps and weakpoints
+	VeinGlow = 1.2, -- brightness of the capillaries inside the wall material
+	VeinPulse = 0.5, -- how far that brightness swings with the heartbeat
+	LightShafts = 1, -- opacity of the baked light shafts
+	Detail = 1, -- amount of villi, capillaries, tendons and beads; lower it if phones struggle
+}
+
 return Tuning

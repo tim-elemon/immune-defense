@@ -1,7 +1,11 @@
 --!strict
 
+local MaterialService = game:GetService("MaterialService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+
+local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning"))
 
 -- Client-side 60+ FPS fluid "swimming" enemy animator (zero extra network bandwidth).
 -- Drives buoyant vertical bob, organic S-curve yaw/roll/pitch undulation, smooth turn banking,
@@ -70,9 +74,17 @@ local function rescanArenaBio()
 		return
 	end
 	for _, d in arena:GetDescendants() do
-		if d:GetAttribute("BioPulse") ~= nil then
-			registerBio(d)
-		end
+		registerBio(d)
+	end
+	-- Generated detail arrives after the arena itself.
+	arena.DescendantAdded:Connect(registerBio)
+end
+
+local GLOWING_TISSUE: { MaterialVariant } = {}
+for _, name in { "CardiacTissue", "AlveolarMembrane", "HepaticTissue" } do
+	local tissue = MaterialService:FindFirstChild(name)
+	if tissue and tissue:IsA("MaterialVariant") then
+		table.insert(GLOWING_TISSUE, tissue)
 	end
 end
 
@@ -231,6 +243,15 @@ RunService.RenderStepped:Connect(function(dt)
 
 	-- Periodic organic terrain breathing / heartbeat / fluid sway (zero physics jitter).
 	local tNow = time()
+	-- Double lub-dub: moves the heart and flushes the capillaries in the tissue.
+	local beat = (tNow * 1.15) % 1.0
+	local lubDub = if beat < 0.14
+		then math.sin(beat / 0.14 * math.pi) * 0.65
+		elseif beat > 0.20 and beat < 0.34 then math.sin((beat - 0.20) / 0.14 * math.pi) * 0.38
+		else 0
+	for _, tissue in GLOWING_TISSUE do
+		tissue.EmissiveStrength = Tuning.Visuals.VeinGlow * (1 + lubDub * Tuning.Visuals.VeinPulse)
+	end
 	for i = #bioParts, 1, -1 do
 		local bp = bioParts[i]
 		if not bp.inst.Parent then
@@ -238,15 +259,7 @@ RunService.RenderStepped:Connect(function(dt)
 			continue
 		end
 		if bp.kind == "heartbeat" and bp.inst:IsA("Model") then
-			-- Double lub-dub cardiac pulse on the central Heart objective.
-			local beat = (tNow * 1.15) % 1.0
-			local bump = if beat < 0.14
-				then math.sin(beat / 0.14 * math.pi) * 0.65
-				elseif beat > 0.20 and beat < 0.34 then math.sin(
-					(beat - 0.20) / 0.14 * math.pi
-				) * 0.38
-				else 0
-			bp.inst:PivotTo(bp.baseCf * CFrame.new(0, bump, 0))
+			bp.inst:PivotTo(bp.baseCf * CFrame.new(0, lubDub, 0))
 		elseif bp.kind == "swell" and bp.inst:IsA("BasePart") and bp.baseSize then
 			local s = 1 + math.sin(tNow * 0.9 + bp.phase) * 0.055
 			bp.inst.Size = bp.baseSize * s

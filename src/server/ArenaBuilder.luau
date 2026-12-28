@@ -1,6 +1,5 @@
 --!strict
 
-local Lighting = game:GetService("Lighting")
 local MaterialService = game:GetService("MaterialService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Classes = require(Shared:WaitForChild("Classes"))
 local Stages = require(Shared:WaitForChild("Stages"))
+local Tuning = require(Shared:WaitForChild("Tuning"))
 
 export type CoverObstacle = {
 	pos: Vector3,
@@ -115,32 +115,6 @@ local function applyBioMaterial(part: BasePart, variantName: string, fallback: E
 	end
 end
 
--- Muted emissive bloom + desaturated wine-crimson grading easy on the eyes.
-local function tuneAtmosphere(tintColor: Color3)
-	local bloom = Lighting:FindFirstChildOfClass("BloomEffect")
-	if not bloom then
-		bloom = Instance.new("BloomEffect")
-		bloom.Parent = Lighting
-	end
-	bloom.Intensity = 0.24
-	bloom.Threshold = 1.45
-	bloom.Size = 18
-
-	local cc = Lighting:FindFirstChild("ImmuneGrade")
-	if not cc or not cc:IsA("ColorCorrectionEffect") then
-		if cc then
-			cc:Destroy()
-		end
-		cc = Instance.new("ColorCorrectionEffect")
-		cc.Name = "ImmuneGrade"
-		cc.Parent = Lighting
-	end
-	cc.Contrast = 0.04
-	cc.Saturation = -0.26
-	cc.TintColor = tintColor
-	Lighting.ExposureCompensation = -0.18
-end
-
 local function makeCylinder(
 	parent: Instance,
 	name: string,
@@ -224,7 +198,10 @@ local function makeHillDome(
 	return p
 end
 
--- Baked-style volumetric light shaft using a camera-facing tapered translucent Beam.
+-- Falloff, streaks and dust are baked into this texture (assets/textures/bake_pbr.py), so a shaft
+-- costs one quad and no shadow-casting light.
+local LIGHT_SHAFT_TEXTURE = "rbxassetid://111117466731984"
+
 local function addVolumetricShaft(
 	parent: Instance,
 	name: string,
@@ -258,11 +235,15 @@ local function addVolumetricShaft(
 	beam.Color = ColorSequence.new(color)
 	beam.Width0 = topWidth
 	beam.Width1 = bottomWidth
-	beam.LightEmission = 0.72
+	beam.Texture = LIGHT_SHAFT_TEXTURE
+	beam.TextureMode = Enum.TextureMode.Stretch
+	beam.TextureLength = 1
+	beam.TextureSpeed = 0.015
+	beam.LightEmission = 1
 	beam.LightInfluence = 0
 	beam.FaceCamera = true
-	beam.Segments = 1
-	local fade = 1 - peakAlpha
+	beam.Segments = 12 -- opacity is sampled per segment end, so one segment would be invisible
+	local fade = 1 - peakAlpha * Tuning.Visuals.LightShafts
 	beam.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 1),
 		NumberSequenceKeypoint.new(0.18, fade),
@@ -429,103 +410,32 @@ local function addSurfacePlaque(
 	lbl.Parent = sg
 end
 
--- Seeded procedural biological detail instancing (hanging tendons, lipid beads, pulsing wall veins).
--- Strictly non-colliding so players & pathogens never snag.
-local function populateProceduralDetail(
+-- Small living detail, built by the BioDetail generator from these attributes.
+local function addProceduralDetail(
 	arena: Folder,
 	stageId: string,
 	wallHeight: number,
-	ribColor: Color3,
-	ribMat: string,
-	veinColor: Color3,
-	lipidColor: Color3
+	tissueColor: Color3,
+	tissueVariant: string,
+	villusColor: Color3,
+	villusVariant: string,
+	veinColor: Color3
 )
-	local rng =
-		Random.new(if stageId == "lungs" then 2027 elseif stageId == "liver" then 3039 else 1013)
-	local detailFolder = Instance.new("Folder")
-	detailFolder.Name = "ProceduralBioVfx"
-	detailFolder.Parent = arena
-
-	-- Hanging mucous / tendon filaments from the curved dome ceiling.
-	for i = 1, 34 do
-		local a = rng:NextNumber(0, math.pi * 2)
-		local r = stagePerimeterRadius(stageId, a) * rng:NextNumber(0.24, 0.84)
-		local len = rng:NextNumber(14, 34)
-		local d = rng:NextNumber(1.8, 4.2)
-		local x, z = math.cos(a) * r, math.sin(a) * r
-		local t = makeBlob(
-			detailFolder,
-			`TendonHang_{i}`,
-			Vector3.new(d, len, d),
-			CFrame.new(x, wallHeight - len * 0.36, z)
-				* CFrame.Angles(rng:NextNumber(-0.14, 0.14), 0, rng:NextNumber(-0.14, 0.14)),
-			ribColor,
-			ribMat,
-			Enum.Material.Leather,
-			false
-		)
-		t.CanQuery = false
-		t:SetAttribute("BioPulse", "sway")
-		t:SetAttribute("BioPhase", rng:NextNumber(0, math.pi * 2))
-		-- Tiny glistening lipid droplet tip echoing hud.png.
-		if i % 3 == 0 then
-			local tip = makeBlob(
-				detailFolder,
-				`DropletTip_{i}`,
-				Vector3.new(d * 0.9, d * 1.1, d * 0.9),
-				CFrame.new(x, wallHeight - len * 0.82, z),
-				lipidColor,
-				ribMat,
-				Enum.Material.Neon,
-				false
-			)
-			tip.Transparency = 0.25
-			tip.CanQuery = false
-		end
-	end
-
-	-- Branching glowing capillary vein cords hugging perimeter walls.
-	for i = 1, 20 do
-		local a = (i / 20) * math.pi * 2 + rng:NextNumber(-0.12, 0.12)
-		local r = stagePerimeterRadius(stageId, a) - 10
-		local x, z = math.cos(a) * r, math.sin(a) * r
-		local h = rng:NextNumber(26, wallHeight * 0.78)
-		local v = makeBlob(
-			detailFolder,
-			`VeinCord_{i}`,
-			Vector3.new(2.6, h, 2.6),
-			CFrame.new(x, h * 0.45, z)
-				* CFrame.Angles(rng:NextNumber(-0.18, 0.18), a, rng:NextNumber(-0.22, 0.22)),
-			veinColor,
-			ribMat,
-			Enum.Material.Neon,
-			false
-		)
-		v.Transparency = 0.35
-		v.CanQuery = false
-		v:SetAttribute("BioPulse", "swell")
-		v:SetAttribute("BioPhase", rng:NextNumber(0, math.pi * 2))
-	end
-
-	-- Clustered cream-yellow lipid granule bumps scattered softly around the floor margin.
-	for i = 1, 30 do
-		local a = rng:NextNumber(0, math.pi * 2)
-		local r = stagePerimeterRadius(stageId, a) * rng:NextNumber(0.68, 0.86)
-		local x, z = math.cos(a) * r, math.sin(a) * r
-		local s = rng:NextNumber(2.0, 4.8)
-		local bead = makeBlob(
-			detailFolder,
-			`LipidBead_{i}`,
-			Vector3.new(s * 1.25, s * 0.75, s),
-			CFrame.new(x, s * 0.22, z),
-			lipidColor,
-			ribMat,
-			Enum.Material.Neon,
-			false
-		)
-		bead.Transparency = 0.32
-		bead.CanQuery = false
-	end
+	local detail = Instance.new("ProceduralModel")
+	detail.Name = "ProceduralBioVfx"
+	detail.Size = Vector3.new(540, wallHeight, 540)
+	detail:SetAttribute(
+		"Seed",
+		if stageId == "lungs" then 2027 elseif stageId == "liver" then 3039 else 1013
+	)
+	detail:SetAttribute("Density", Tuning.Visuals.Detail)
+	detail:SetAttribute("TissueColor", tissueColor)
+	detail:SetAttribute("TissueVariant", tissueVariant)
+	detail:SetAttribute("VillusColor", villusColor)
+	detail:SetAttribute("VillusVariant", villusVariant)
+	detail:SetAttribute("VeinColor", veinColor)
+	detail.Generator = script.Parent.BioDetail
+	detail.Parent = arena
 end
 
 -- Smooth analytical undulating terrain height mirroring organ anatomy.
@@ -829,15 +739,15 @@ local function buildOrganicChamber(
 				`BioLamp_{i}`,
 				Vector3.new(7, 4, 7),
 				CFrame.new(lx, wallHeight * 0.74, lz),
-				lightColor,
-				ribMat,
+				lightColor:Lerp(veinColor, 0.5),
+				"__none__",
 				Enum.Material.Neon,
 				false
 			)
-			lamp.Transparency = 0.42
+			lamp.Transparency = 0.2
 			local pl = Instance.new("PointLight")
 			pl.Color = lightColor
-			pl.Brightness = 0.92
+			pl.Brightness = 2.2
 			pl.Range = 210
 			pl.Shadows = false
 			pl.Parent = lamp
@@ -849,9 +759,9 @@ local function buildOrganicChamber(
 					Vector3.new(lx, wallHeight * 0.76, lz),
 					Vector3.new(lx * 0.62, 0.5, lz * 0.62),
 					lightColor,
-					8,
-					36,
-					0.14
+					10,
+					44,
+					0.55
 				)
 			end
 		end
@@ -929,9 +839,9 @@ local function buildOrganicChamber(
 		Vector3.new(0, wallHeight - 2, 0),
 		Vector3.new(0, 0.5, 0),
 		lightColor,
-		18,
-		56,
-		0.24
+		22,
+		64,
+		0.75
 	)
 
 	-- Solid flat outer roof slab completely sealing every arena against sky gaps.
@@ -943,8 +853,7 @@ local function buildOrganicChamber(
 	roofCap.CanCollide = true
 	roofCap.CanQuery = true
 	roofCap.Color = ceilColor
-	roofCap.Material = Enum.Material.Slate
-	roofCap.MaterialVariant = wallMat
+	applyBioMaterial(roofCap, wallMat, Enum.Material.Slate)
 	roofCap.Parent = arena
 	-- Solid floor under-slab so no sky ever peeks beneath sloped hills or tunnel mouths.
 	local floorCap = Instance.new("Part")
@@ -955,8 +864,7 @@ local function buildOrganicChamber(
 	floorCap.CanCollide = true
 	floorCap.CanQuery = false
 	floorCap.Color = ceilColor
-	floorCap.Material = Enum.Material.Slate
-	floorCap.MaterialVariant = wallMat
+	applyBioMaterial(floorCap, wallMat, Enum.Material.Slate)
 	floorCap.Parent = arena
 	-- Undulating non-flat vaulted ceiling lobes, curved ribs, and organic stalactites.
 	local rngCeil =
@@ -1092,14 +1000,15 @@ local function buildOrganicChamber(
 		end
 	end
 
-	populateProceduralDetail(
+	addProceduralDetail(
 		arena,
 		stageId,
 		wallHeight,
 		ribColor,
 		ribMat,
-		veinColor,
-		Color3.fromRGB(224, 210, 162)
+		ribColor:Lerp(veinColor, 0.3):Lerp(Color3.new(), 0.5),
+		wallMat,
+		veinColor
 	)
 	addAmbientMotes(arena, Vector3.new(0, 46, 0), 155, lightColor)
 	addBloodstreamBubbles(arena, stageId, lightColor)
@@ -2179,18 +2088,8 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 	local stage = Stages.getById(stageId)
 	local organPart: BasePart
 
-	Lighting.ClockTime = 12
-	Lighting.GlobalShadows = false
-	Lighting.EnvironmentDiffuseScale = 0.72
 	if stage.shape == "corridors" then
 		wallHeight = 116
-		tuneAtmosphere(Color3.fromRGB(242, 238, 244))
-		Lighting.Brightness = 1.65
-		Lighting.Ambient = Color3.fromRGB(142, 134, 148)
-		Lighting.OutdoorAmbient = Color3.fromRGB(118, 110, 126)
-		Lighting.FogColor = Color3.fromRGB(88, 78, 96)
-		Lighting.FogStart = 180
-		Lighting.FogEnd = 640
 		buildOrganicChamber(
 			arena,
 			"lungs",
@@ -2203,7 +2102,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 			"CardiacRib",
 			Color3.fromRGB(102, 92, 102),
 			Color3.fromRGB(206, 212, 232),
-			Color3.fromRGB(178, 134, 172),
+			Color3.fromRGB(236, 104, 176),
 			wallHeight,
 			obstacles,
 			shiftingTerrain,
@@ -2222,13 +2121,6 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 		)
 	elseif stage.shape == "hex_hall" then
 		wallHeight = 120
-		tuneAtmosphere(Color3.fromRGB(244, 238, 232))
-		Lighting.Brightness = 1.65
-		Lighting.Ambient = Color3.fromRGB(146, 124, 114)
-		Lighting.OutdoorAmbient = Color3.fromRGB(122, 102, 92)
-		Lighting.FogColor = Color3.fromRGB(92, 72, 64)
-		Lighting.FogStart = 180
-		Lighting.FogEnd = 640
 		buildOrganicChamber(
 			arena,
 			"liver",
@@ -2241,7 +2133,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 			"CardiacRib",
 			Color3.fromRGB(108, 82, 72),
 			Color3.fromRGB(224, 194, 152),
-			Color3.fromRGB(208, 144, 102),
+			Color3.fromRGB(255, 104, 30),
 			wallHeight,
 			obstacles,
 			shiftingTerrain,
@@ -2260,13 +2152,6 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 		)
 	else
 		wallHeight = 122
-		tuneAtmosphere(Color3.fromRGB(244, 236, 238))
-		Lighting.Brightness = 1.65
-		Lighting.Ambient = Color3.fromRGB(148, 118, 126)
-		Lighting.OutdoorAmbient = Color3.fromRGB(124, 96, 104)
-		Lighting.FogColor = Color3.fromRGB(94, 68, 76)
-		Lighting.FogStart = 180
-		Lighting.FogEnd = 640
 		buildOrganicChamber(
 			arena,
 			"heart",
@@ -2279,7 +2164,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 			"CardiacRib",
 			Color3.fromRGB(106, 74, 82),
 			Color3.fromRGB(224, 164, 176),
-			Color3.fromRGB(204, 114, 134),
+			Color3.fromRGB(255, 62, 78),
 			wallHeight,
 			obstacles,
 			shiftingTerrain,
