@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Boarding = require(Shared:WaitForChild("Boarding"))
 local Classes = require(Shared:WaitForChild("Classes"))
+local Difficulty = require(Shared:WaitForChild("Difficulty"))
 local Patients = require(Shared:WaitForChild("Patients"))
 local Stages = require(Shared:WaitForChild("Stages"))
 local T = require(Shared:WaitForChild("Tuning")).Lobby
@@ -14,6 +15,7 @@ local T = require(Shared:WaitForChild("Tuning")).Lobby
 export type Bed = {
 	kind: "match" | "lab",
 	stageId: string,
+	difficulty: string?,
 	pos: Vector3,
 	radius: number,
 	wait: number,
@@ -29,14 +31,21 @@ export type Callbacks = {
 local LobbyBuilder = {}
 
 local BED_GAP = 15
-local BAY = math.max(46, T.BedsPerOrgan * BED_GAP + 1)
-local HALF_X, HALF_Z, HEIGHT = BAY * 1.5 + 8, 60, 30
+local WARD_COUNT = #Stages.LIST
+local BAY = #Difficulty.LIST * BED_GAP + 1
+local HALF_X, HALF_Z, HEIGHT = BAY * WARD_COUNT / 2 + 8, 60, 30 -- one ward wider per organ
 LobbyBuilder.SPAWN_POS = Vector3.new(0, 4, 34)
 
 local rgb = Color3.fromRGB
 local PALE, CYAN, INK = rgb(226, 246, 248), rgb(110, 226, 236), rgb(8, 20, 26)
 local WALL, TRIM, STEEL = rgb(150, 172, 180), rgb(80, 120, 132), rgb(70, 90, 100)
 local HEADING, READOUT = Enum.Font.Michroma, Enum.Font.RobotoMono
+
+-- Middle of ward i. Half numbers are the borders between wards.
+local function wardX(i: number): number
+	return (i - (WARD_COUNT + 1) / 2) * BAY
+end
+local MID_BORDER = wardX(math.ceil(WARD_COUNT / 2) + 0.5)
 
 local WARDS = { heart = "CARDIOLOGY", lungs = "PULMONOLOGY", liver = "HEPATOLOGY" }
 
@@ -229,9 +238,29 @@ local function display(
 end
 
 -- The disc a squad waits on. Its rim takes the organ's colour.
-local function waitingPad(parent: Instance, pos: Vector3, radius: number, color: Color3)
+local function waitingPad(parent: Instance, pos: Vector3, radius: number, color: Color3): Part
 	column(parent, "PadRim", radius, 0.3, pos, color, Enum.Material.Neon)
-	column(parent, "PadTop", radius - 0.45, 0.4, pos, rgb(64, 84, 94), Enum.Material.DiamondPlate)
+	return column(
+		parent,
+		"PadTop",
+		radius - 0.45,
+		0.4,
+		pos,
+		rgb(64, 84, 94),
+		Enum.Material.DiamondPlate
+	)
+end
+
+-- A word on the pad, upright for someone walking towards the beds.
+local function padText(pad: Part, text: string, color: Color3)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Right
+	gui.CanvasSize = Vector2.new(500, 500)
+	gui.MaxDistance = 160
+	gui.LightInfluence = 0
+	gui.Parent = pad
+	local label = line(gui, text, 0.36, 0.28, color)
+	label.Rotation = 90
 end
 
 local function buildDoctor(
@@ -261,7 +290,15 @@ local function buildDoctor(
 	prompt.Triggered:Connect(onTrigger)
 end
 
-local function buildBed(parent: Folder, stage: Stages.StageDef, number: number, x: number): Bed
+local function buildBed(
+	parent: Folder,
+	stage: Stages.StageDef,
+	severity: number, -- 1 is the easiest bed
+	number: number,
+	x: number
+): Bed
+	local level = Difficulty.LIST[severity]
+	local levelColor = Color3.new(level.color[1], level.color[2], level.color[3])
 	local color = Color3.new(stage.padColor[1], stage.padColor[2], stage.padColor[3])
 	local bright = color:Lerp(PALE, 0.4)
 	local model = Instance.new("Model")
@@ -271,6 +308,7 @@ local function buildBed(parent: Folder, stage: Stages.StageDef, number: number, 
 
 	local bed = prop("bed", model, CFrame.new(at))
 	tint(bed, "bed_blanket", bright)
+	tint(bed, "bed_patient", rgb(255, 255, 255):Lerp(rgb(158, 186, 132), (severity - 1) * 0.42))
 	idle(bed:FindFirstChild("bed_blanket"), "breathe")
 	idle(bed:FindFirstChild("bed_patient"), "breathe")
 
@@ -301,7 +339,13 @@ local function buildBed(parent: Folder, stage: Stages.StageDef, number: number, 
 
 	-- What the patient has is already growing out of the wall behind them.
 	local lean = CFrame.Angles(0, 0, math.rad((number * 47) % 36 - 18))
-	prop("growth", model, CFrame.new(x, 1.5, -HALF_Z + 1.2) * lean, 1.35)
+	prop("growth", model, CFrame.new(x, 1.5, -HALF_Z + 1.2) * lean, 0.75 + severity * 0.4)
+	if level.id == "hard" then
+		for _, side in { -1, 1 } do
+			local spot = CFrame.new(x + side * 5.4, 9, -HALF_Z + 1.2)
+			prop("growth", model, spot * CFrame.Angles(0, 0, side * 0.7), 0.8)
+		end
+	end
 
 	local board = display(
 		model,
@@ -311,9 +355,11 @@ local function buildBed(parent: Folder, stage: Stages.StageDef, number: number, 
 		bright
 	)
 	local left = Enum.TextXAlignment.Left
-	line(board, `BED {string.format("%02d", number)}`, 0.06, 0.09, bright, HEADING, left)
+	line(board, `{level.label} · {level.condition}`, 0.05, 0.11, levelColor, HEADING, left).Size =
+		UDim2.fromScale(0.55, 0.11)
 	local vitals = line(board, "", 0.06, 0.09, bright, READOUT, Enum.TextXAlignment.Right)
-	local name = line(board, "", 0.19, 0.18, PALE, HEADING, left)
+	vitals.Position, vitals.Size = UDim2.fromScale(0.6, 0.06), UDim2.fromScale(0.35, 0.09)
+	local name = line(board, "", 0.2, 0.18, PALE, HEADING, left)
 	local illnesses = {
 		line(board, "", 0.42, 0.13, PALE, READOUT, left),
 		line(board, "", 0.55, 0.13, PALE, READOUT, left),
@@ -327,7 +373,7 @@ local function buildBed(parent: Folder, stage: Stages.StageDef, number: number, 
 	local status = line(board, Boarding.sign(0), 0.78, 0.14, bright)
 
 	local function admit()
-		local patient = Patients.admit(stage.id, math.random)
+		local patient = Patients.admit(stage.id, severity, math.random)
 		name.Text = string.upper(patient.name)
 		vitals.Text = `AGE {patient.age}  {patient.bpm} BPM`
 		for i, label in illnesses do
@@ -338,10 +384,11 @@ local function buildBed(parent: Folder, stage: Stages.StageDef, number: number, 
 	admit()
 
 	local pos = Vector3.new(x, 0, -HALF_Z + 25)
-	waitingPad(model, pos, 6, color)
+	padText(waitingPad(model, pos, 6, color), level.label, levelColor)
 	return {
 		kind = "match",
 		stageId = stage.id,
+		difficulty = level.id,
 		pos = pos,
 		radius = 6,
 		wait = T.Wait,
@@ -613,8 +660,8 @@ local function buildRoom(parent: Folder)
 	wall(CFrame.new(HALF_X, 0, 0) * CFrame.Angles(0, -math.pi / 2, 0), HALF_Z * 2)
 
 	-- Glazed screens between the wards.
-	for _, side in { -1, 1 } do
-		local x = side * BAY / 2
+	for i = 1, WARD_COUNT - 1 do
+		local x = wardX(i + 0.5)
 		block(
 			parent,
 			"ScreenFoot",
@@ -649,23 +696,23 @@ local function buildRoom(parent: Folder)
 			STEEL
 		)
 	end
-	for _, side in { -1, 1 } do
+	for i = 1, WARD_COUNT - 1 do
 		local duct = block(
 			parent,
 			"Duct",
 			Vector3.new(3, 3, HALF_Z * 2),
-			CFrame.new(side * BAY * 0.5, HEIGHT - 3, 0),
+			CFrame.new(wardX(i + 0.5), HEIGHT - 3, 0),
 			STEEL
 		)
 		duct.CanCollide = false
 	end
-	for x = -1, 1 do
+	for i = 1, WARD_COUNT do
 		for z = -1, 1 do
 			local lamp = block(
 				parent,
 				"Lamp",
 				Vector3.new(16, 0.4, 3),
-				CFrame.new(x * BAY, HEIGHT - 1.6, z * 36 + 6),
+				CFrame.new(wardX(i), HEIGHT - 1.6, z * 36 + 6),
 				rgb(226, 246, 250),
 				Enum.Material.Neon
 			)
@@ -723,11 +770,11 @@ function LobbyBuilder.build(arena: Folder, callbacks: Callbacks): { Bed }
 
 	local beds: { Bed } = {}
 	for i, stage in Stages.LIST do
-		local bay = (i - 2) * BAY
+		local bay = wardX(i)
 		buildWard(arena, stage, bay)
-		for n = 1, T.BedsPerOrgan do
-			local x = bay + (n - (T.BedsPerOrgan + 1) / 2) * BED_GAP
-			table.insert(beds, buildBed(arena, stage, #beds + 1, x))
+		for n = 1, #Difficulty.LIST do
+			local x = bay + (n - (#Difficulty.LIST + 1) / 2) * BED_GAP
+			table.insert(beds, buildBed(arena, stage, n, #beds + 1, x))
 		end
 	end
 	table.insert(beds, buildLabPad(arena))
@@ -761,7 +808,7 @@ function LobbyBuilder.build(arena: Folder, callbacks: Callbacks): { Bed }
 		arena,
 		"DrBernstein",
 		"DR. BERNSTEIN · DIAGNOSTICS",
-		Vector3.new(BAY / 2, 0, -30),
+		Vector3.new(MID_BORDER, 0, -30),
 		LobbyBuilder.SPAWN_POS,
 		rgb(236, 236, 240),
 		rgb(238, 118, 134),

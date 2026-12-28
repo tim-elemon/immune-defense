@@ -284,6 +284,7 @@ local function syncAttributes()
 	local stage = Stages.getById(state.stageId)
 	Workspace:SetAttribute("Phase", state.phase)
 	Workspace:SetAttribute("StageId", state.stageId)
+	Workspace:SetAttribute("Difficulty", state.level.label)
 	Workspace:SetAttribute("WaveIndex", state.waveIndex)
 	Workspace:SetAttribute("TotalWaves", state.totalWaves)
 	Workspace:SetAttribute("OrganName", stage.organName)
@@ -474,6 +475,9 @@ local function offerAdaptationsToAll()
 end
 
 local function applyArenaVariation(waveIndex: number)
+	if Workspace:GetAttribute("ArenaStill") then
+		return
+	end
 	local layout = ArenaBuilder.getVariationIndex(waveIndex)
 	if layout ~= (Workspace:GetAttribute("LayoutTo") or 1) then
 		Flesh.setLayout(layout, Workspace:GetServerTimeNow())
@@ -485,7 +489,7 @@ local function startWaveIfReady()
 	if #squad == 0 then
 		return
 	end
-	WaveState.startNextWave(state, #squad, state.stageId)
+	WaveState.startNextWave(state, #squad)
 	betweenWaveTimer = 0
 	applyArenaVariation(state.waveIndex)
 	spawnCooldown = 0.5
@@ -640,6 +644,8 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	if not def then
 		return
 	end
+	local level = state.level
+	local hp = if isDummy then def.hp * 2 else math.round(def.hp * level.health)
 	local scale = def.sizeScale or 2.2
 	local spawnPos = customPos
 	if not spawnPos then
@@ -785,16 +791,16 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		color = color3FromRgb(def.color),
 		attackKind = def.attackKind,
 		rangedRange = def.rangedRange,
-		rangedDamage = def.rangedDamage,
-		rangedOrganDamage = def.rangedOrganDamage,
+		rangedDamage = def.rangedDamage * level.harm,
+		rangedOrganDamage = def.rangedOrganDamage * level.harm,
 		basePos = spawnPos,
 		baseRot = baseCf.Rotation,
 		swimAltBias = if isDummy then 0 else math.random(0, 18),
-		hp = if isDummy then def.hp * 2 else def.hp,
-		maxHp = if isDummy then def.hp * 2 else def.hp,
-		baseSpeed = def.speed,
-		organDamage = def.organDamage,
-		playerDamage = def.playerDamage,
+		hp = hp,
+		maxHp = hp,
+		baseSpeed = def.speed * level.speed,
+		organDamage = def.organDamage * level.harm,
+		playerDamage = def.playerDamage * level.harm,
 		attackCooldown = def.attackCooldown,
 		lastAttackTime = 0,
 		slowUntil = 0,
@@ -1207,7 +1213,7 @@ local function beginReload(player: Player, data: PlayerData)
 	syncPlayerAmmo(player, data)
 end
 
-local function travel(group: { Player }, kind: Travel.Kind, stageId: string)
+local function travel(group: { Player }, kind: Travel.Kind, stageId: string, difficulty: string?)
 	for _, player in group do
 		remotes.Travel:FireClient(
 			player,
@@ -1217,7 +1223,7 @@ local function travel(group: { Player }, kind: Travel.Kind, stageId: string)
 				else "Returning to the lobby…"
 		)
 	end
-	task.spawn(Travel.send, group, kind, stageId)
+	task.spawn(Travel.send, group, kind, stageId, difficulty)
 end
 Travel.onFailed = function(player)
 	remotes.Travel:FireClient(player, "The way is blocked. Please try again.", true)
@@ -1227,7 +1233,8 @@ end
 local function openServer(first: Player)
 	local this = Travel.read(first)
 	session = this
-	WaveState.setStage(state, this.stageId)
+	WaveState.setStage(state, this.stageId, this.difficulty)
+	Workspace:SetAttribute("ArenaStill", this.still)
 	Workspace:SetAttribute("LayoutFrom", 1)
 	Workspace:SetAttribute("LayoutTo", 1)
 	world = ArenaBuilder.buildWorld(this.kind, this.stageId, {
@@ -1285,6 +1292,9 @@ local function onPlayerReady(player: Player)
 		respawnAt = 0,
 	}
 	playerData[player] = data
+	for name, on in Travel.comfortOf(player) :: any do
+		player:SetAttribute(name, on)
+	end
 	player:SetAttribute("ClassId", data.classId)
 	syncPlayerAmmo(player, data)
 	syncPlayerLife(player, data)
@@ -1586,6 +1596,12 @@ end)
 remotes.SelectClass.OnServerEvent:Connect(function(player, classId)
 	if state.phase == "Hub" and typeof(classId) == "string" then
 		setPlayerClass(player, classId)
+	end
+end)
+
+remotes.SetComfort.OnServerEvent:Connect(function(player, name, on)
+	if (name == "ComfortStill" or name == "ComfortSmooth") and typeof(on) == "boolean" then
+		player:SetAttribute(name, on)
 	end
 end)
 
@@ -1952,6 +1968,7 @@ end)
 -- Beds in the lobby: who stands on the pad, the countdown on the chart, and the trip.
 local waiting: { [any]: { group: { Player }, left: number? } } = {}
 local function updateBeds(dt: number)
+	local onBed: { [Player]: string } = {} -- who sees the comfort switches
 	for _, bed in world.beds do
 		local onPad: { Player } = {}
 		for _, player in getConnectedPlayers() do
@@ -1972,14 +1989,26 @@ local function updateBeds(dt: number)
 		line.group = Boarding.roster(line.group, onPad)
 		line.left = Boarding.tick(line.left, #line.group, dt, bed.wait, Lobby.FullWait)
 		if line.left == 0 then
-			travel(line.group, bed.kind, bed.stageId)
+			travel(line.group, bed.kind, bed.stageId, bed.difficulty)
 			task.delay(2, bed.admit)
 			line.group, line.left = {}, nil
+		end
+		if bed.kind == "match" then
+			local still = false
+			for _, p in line.group do
+				still = still or p:GetAttribute("ComfortStill") == true
+			end
+			for _, p in line.group do
+				onBed[p] = if still then "still" else "moving"
+			end
 		end
 		local text = Boarding.sign(#line.group, line.left)
 		if bed.sign.Text ~= text then
 			bed.sign.Text = text
 		end
+	end
+	for _, player in getConnectedPlayers() do
+		player:SetAttribute("OnBed", onBed[player])
 	end
 end
 
@@ -2057,8 +2086,8 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
-	-- Passive 1 HP/s Organ regeneration across active rounds (no full reset between waves).
-	if state.phase == "Wave" or state.phase == "Waiting" or state.phase == "Adaptation" then
+	-- The organ mends 1 HP a second during a wave. What it regains between waves is up to the difficulty.
+	if state.phase == "Wave" then
 		organRegenAcc += dt
 		if organRegenAcc >= 1.0 then
 			local healAmt = math.floor(organRegenAcc)

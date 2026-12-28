@@ -20,6 +20,7 @@ local NAMES = {
 	"ReturnToHub",
 	"OpenHubMenu",
 	"Travel",
+	"SetComfort",
 	"Fx",
 	"OrganHit",
 }

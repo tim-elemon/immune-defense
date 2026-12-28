@@ -248,8 +248,13 @@ RunService.RenderStepped:Connect(function(dt)
 	-- The same pulse that moves the arena also moves the heart and flushes the capillaries.
 	local tNow = time()
 	local stageId = tostring(Workspace:GetAttribute("StageId") or "heart")
-	local pulse = 0.65
-		* OrganMotion.pulse(stageId, Workspace:GetServerTimeNow() * Tuning.Arena.Speed)
+	local still = Workspace:GetAttribute("ArenaStill") == true
+	local pulse = if still
+		then 0
+		else 0.65 * OrganMotion.pulse(
+			stageId,
+			Workspace:GetServerTimeNow() * Tuning.Arena.Speed
+		)
 	for _, tissue in GLOWING_TISSUE do
 		tissue.EmissiveStrength = Tuning.Visuals.VeinGlow * (1 + pulse * Tuning.Visuals.VeinPulse)
 	end
@@ -261,7 +266,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 		if bp.kind == "heartbeat" and bp.inst:IsA("Model") then
 			bp.inst:PivotTo(bp.baseCf * CFrame.new(0, pulse, 0))
-		elseif bp.kind == "sway" and bp.inst:IsA("BasePart") then
+		elseif bp.kind == "sway" and not still and bp.inst:IsA("BasePart") then
 			local sx = math.sin(tNow * 0.72 + bp.phase) * 0.06
 			local sz = math.cos(tNow * 0.58 + bp.phase) * 0.06
 			bp.inst.CFrame = bp.baseCf * CFrame.Angles(sx, 0, sz)

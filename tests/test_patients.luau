@@ -10,12 +10,15 @@ for _, stage in Stages.LIST do
 		assert(known[enemy], `{enemy} causes nothing in the {stage.id}`)
 	end
 	local names, seenTwo = {}, false
-	for _ = 1, 300 do
-		local p = Patients.admit(stage.id, math.random)
+	for i = 1, 300 do
+		local severity = i % 3 + 1
+		local p = Patients.admit(stage.id, severity, math.random)
+		assert(severity ~= 1 or #p.illnesses == 1)
+		assert(severity ~= 3 or #p.illnesses == 2)
 		assert(string.match(p.name, "^%a+ %a+$"), p.name)
 		assert(#p.illnesses == 1 or #p.illnesses == 2)
 		assert(p.illnesses[1] ~= p.illnesses[2], "the same illness twice")
-		assert(p.bpm >= 60 and p.bpm <= 130, tostring(p.bpm))
+		assert(p.bpm >= 60 and p.bpm <= 134, tostring(p.bpm))
 		names[p.name] = true
 		seenTwo = seenTwo or #p.illnesses == 2
 	end

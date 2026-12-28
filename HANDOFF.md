@@ -38,6 +38,7 @@ lune run tests/test_move_math.luau
 lune run tests/test_organ_motion.luau
 lune run tests/test_boarding.luau
 lune run tests/test_patients.luau
+lune run tests/test_difficulty.luau
 rojo build -o /tmp/immune-defense.rbxl && rm -f /tmp/immune-defense.rbxl
 ```
 
@@ -56,6 +57,8 @@ Studio & Git notes:
 | `src/shared/Adaptations.luau` | **38** active behavioral adaptations (`Macrophage`: 11, `Neutrophil`: 9, `BCell`: 9, `NKT`: 9) — zero flat stat filler, zero death-contingent cards |
 | `src/shared/CombatMath.luau` | Pure math helpers (no `Vector3` global so Lune runs cleanly): hit resolution, weakpoint mult, reload/fire-rate scaling, B-Cell kill scaling & chain params, NKT hook range & 1s refund check, fire-rate check (`acceptShot`), 3D swim pose & obstacle steering |
 | `src/shared/Stages.luau` | 3 stages (`heart`, `lungs`, `liver`), 4 pathogen species per stage, organ max HP & spawn radii |
+| `src/shared/Difficulty.luau` | Easy, Medium and Hard, multiplied by each organ's `tough` numbers in `Stages`: health, harm, speed, how much the organ regains between waves, DNA |
+| `src/client/Comfort.client.luau` | The two comfort switches shown at a bed: still arena (whole squad) and no clustered textures (this device only) |
 | `src/shared/WaveState.luau` | 10-wave progression, `ADAPTATION_EVERY_WAVES = 2`, `ADAPTATION_DURATION = 25`, `SHIFT_WAIT_DURATION = 10`, passive organ regen (`1 HP/s`), pathogen-specific medical fatality reports |
 | `src/shared/Tuning.luau` | Every open look-and-feel choice in one table (touch, movement speeds, gun and camera feel, arena motion, visuals) |
 | `src/shared/MoveMath.luau`, `src/client/Movement.luau` | Movement: pure maths (tested in Lune) and the controller that owns the player's velocity |
@@ -94,14 +97,17 @@ Studio & Git notes:
 | **Natural Killer T (`NKT`)** | **Perforin Shotgun** (`7` pellets × `16` dmg, `82` range, `0.62s` CD, `6` shells) | **Grappling Hook** (`6.5s` CD) — pulls you all the way to the terrain it hits, or pulls the enemy all the way to your face | Killing a hooked enemy within **`1.0s`** refunds hook cooldown immediately |
 
 ### Stages & Pathogens
+- **Order, easiest first:** lungs, liver, heart (`Stages.LIST`; the lobby shows the wards in that order). The lobby widens by one ward per entry.
+- **Difficulty is the bed:** each ward has an Easy, a Medium and a Hard bed. Harder means tougher and faster enemies, not more of them. Between waves the organ regains 50%, 25% or 0% of what it lost.
 - **Heart (`heart`):** `Staphylococcus`, `Streptococcus`, `Salmonella`, `EColi` (`360` organ HP)
 - **Lungs (`lungs`):** `Streptococcus`, `Staphylococcus`, `Klebsiella`, `Tuberculosis` (`380` organ HP)
 - **Liver (`liver`):** `Salmonella`, `Staphylococcus`, `Streptococcus`, `Klebsiella` (`400` organ HP)
-- Passive organ regen: `1 HP/s` during active play. Medical defeat screen reports the killing-blow pathogen.
+- Passive organ regen: `1 HP/s` during a wave. Medical defeat screen reports the killing-blow pathogen.
 
 ### Core UX, HUD & Controls
 - **Servers:** one Roblox place, three kinds of server. The public **lobby**, a private **match** per squad, and a private **lab**. The first player to arrive decides the kind from their teleport data (`Travel.read`), which is only trusted on a reserved server or in Studio. `Workspace.Phase` starts as `Hub`, `Waiting` or `Testing` accordingly.
-- **Lobby:** three wards at the far wall, each with `Tuning.Lobby.BedsPerOrgan` beds. Every bed has a random patient (name, age, pulse, one or two illnesses); when a squad leaves with a patient the next one is admitted. Stepping on a bed's pad starts a countdown (15 s, 5 s when four are on), then that group travels together. Left wall: four tubes with the playable cells, `E` at a tube takes that class. Right wall: six enemy tubes. Back wall: the Testing Lab door with its own pad, and two sealed doors (Wing B, Wing C) kept free for later features. `Dr. Ryan` opens the class comparison, `Dr. Bernstein` shows what lives in each organ. The match waits up to 20 s for the squad, and everyone returns to a lobby 12 s after the final report.
+- **Lobby:** three wards at the far wall, each with one bed per difficulty. The harder the bed, the sicker its patient. Every bed has a random patient (name, age, pulse, one or two illnesses); when a squad leaves with a patient the next one is admitted. Stepping on a bed's pad starts a countdown (15 s, 5 s when four are on), then that group travels together. Left wall: four tubes with the playable cells, `E` at a tube takes that class. Right wall: six enemy tubes. Back wall: the Testing Lab door with its own pad, and two sealed doors (Wing B, Wing C) kept free for later features. `Dr. Ryan` opens the class comparison, `Dr. Bernstein` shows what lives in each organ. The match waits up to 20 s for the squad, and everyone returns to a lobby 12 s after the final report.
+- **Comfort switches:** `ComfortStill` and `ComfortSmooth` are player attributes that travel with the player. If anyone in the squad wants stillness, `Workspace.ArenaStill` is set and `Flesh` leaves everything at rest. The smooth look swaps `HepaticTissue` for a rust-tinted `AlveolarMembrane` and hides villi, beads and bubbles.
 - **Illnesses are flavour only.** Every match in an organ uses all of that organ's enemies.
 - **Living HUD:** `UiStyle.squirm` leans and squeezes the hand-drawn pieces by 1 to 2 degrees and about 2 percent, more when the cell is hurt. `Tuning.Feel.Squirm` scales it, and Roblox's Reduce Motion setting turns it off. The ammo belt only sways, because rotated parts are not clipped.
 - **Next drawings:** `docs/ui-art-list.md` lists every UI piece the user will draw, with file names and canvas sizes. Wire them in as they arrive.
@@ -264,6 +270,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Inked beams turn grey at a distance**, so strands need a `Brightness` above 1.
 - **The Character Controller Library is still a Studio beta** (December 2026) that the owner must switch on, so the game does not depend on it. Look again when it leaves beta.
 
+- **An optional argument can hide a reset.** `startNextWave(…, stageId)` called `setStage`, which refilled the organ at every wave, while the test passed because it left the argument out. The argument is gone.
+- **Do not leave a test player on a pad.** Studio really teleports after 15 s, into the version last saved to Roblox, and then you are looking at old code.
 - **A scrolling picture is the cheapest live trace.** Each heart monitor is one tiled image that slides sideways, one property per frame. The beep fires when the drawn spike reaches the edge of the screen.
 - **Streaming delivers a model before its children.** Anything a client changes inside a tagged model must run again on `DescendantAdded`.
 - **`smooth_add` makes dense meshes.** Its `voxel_size` decides the triangle count: 0.09 gave a blanket 33,000 triangles, 0.19 gave 7,500 and looks the same. Check the counts that `bake_models.py` prints.
@@ -286,6 +294,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Relief stays soft and wet.** Normal maps average about 12 degrees of tilt; stronger ones read as pitted skin.
 - **The arena is a living body, not a room with moving props.** Floor, walls and ceiling are one continuous surface, and everything growing on it moves with it.
 - **Each organ moves by its own rhythm:** the heart thumps, the lungs breathe, the liver crawls. Glow and motion share the same beat.
+- **Comfort is part of the ward:** the switches sit at the bed, in the lobby's medical style, and never cost DNA or difficulty.
 - **Movement is momentum:** the player keeps speed by chaining slide, jump and wall. No slam, no stamina bar.
 - **Sound is low and dull:** thuds, booms, breaths and rustles heard through tissue. Nothing squeaky, squelchy, wet-rubbery or high-pitched, ever. The sound generator and the filter in `Sfx.luau` both enforce it.
 - **Guns are grown, not built:** muscle, bone ribs and tendon around a glowing chamber. No metal, no straight edges.

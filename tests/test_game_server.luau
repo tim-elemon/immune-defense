@@ -126,7 +126,9 @@ function Inst:TakeDamage(amount)
 	self.Health = math.max(0, self.Health - amount)
 end
 function Inst.Emit() end
-function Inst.SetTeleportData() end
+function Inst:SetTeleportData(data)
+	self.data = data
+end
 
 -- The client's time() never matches the server's in a live game, so keep the two clocks far apart.
 local SERVER_EPOCH = 1e9
@@ -210,6 +212,7 @@ local function boot(joinData, count, forged)
 					{
 						kind = "match",
 						stageId = "liver",
+						difficulty = "hard",
 						pos = Vector3.zero,
 						radius = 6,
 						wait = 15,
@@ -488,7 +491,9 @@ local baseReload = Classes.getMode("BCell", "Antibody").reloadTime
 assert(reloadDuration() < baseReload, "evasive reload should be active while undamaged")
 spawnPos = char:FindFirstChild("HumanoidRootPart").Position + Vector3.new(4, 0, 0)
 local hpBefore = hum.Health
-step(1)
+for _ = 1, 10 do
+	step(0.1)
+end
 assert(hum.Health < hpBefore, "expected a melee hit")
 step(1)
 assert(reloadDuration() == baseReload, "a melee hit must cancel Evasive Reload")
@@ -567,18 +572,25 @@ assert(#trips == 0, "the countdown must start again from the top")
 step(1)
 assert(#trips == 1 and #trips[1].group == 1 and trips[1].group[1] == player)
 assert(trips[1].options.ReservedServerId == "new-server")
+assert(trips[1].options.data.difficulty == "hard")
+assert(trips[1].options.data.still == false)
 step(20)
 assert(#trips == 1, "a player on their way out must not board again")
 squad[1]._p.Parent = nil
 
--- Six want in, four fit, and a full pad leaves sooner.
+-- Six want in, four fit, and a full pad leaves sooner. One of them wants the arena still, so it is for all.
 boot(nil, 6)
 for _, plr in squad do
 	stand(plr, Vector3.zero)
 end
+remotes.SetComfort.OnServerEvent.fire(squad[1], "ComfortStill", true)
+remotes.SetComfort.OnServerEvent.fire(squad[1], "ClassId", true)
+assert(player:GetAttribute("ClassId") == "Macrophage", "only the comfort switches may be set")
 step(1)
 step(5)
 assert(#trips == 1 and #trips[1].group == 4)
+local carried = trips[1].options.data
+assert(carried.still == (table.find(trips[1].group, squad[1]) ~= nil))
 
 -- A failed trip gives the players back their place in the lobby.
 boot(nil, 1)
@@ -604,6 +616,34 @@ boot(two, 2)
 step(0.1)
 step(3)
 assert(phase() == "Wave", "a full squad must not wait")
+
+-- The bed decides how tough the enemies are, and the comfort switches arrive with the players.
+local function firstEnemy(difficulty)
+	boot({
+		kind = "match",
+		stageId = "lungs",
+		squad = 1,
+		difficulty = difficulty,
+		still = true,
+		comfort = { ["1"] = { ComfortStill = true, ComfortSmooth = true } },
+	})
+	step(0.1)
+	step(3)
+	step(1)
+	assert(workspace:GetAttribute("ArenaStill") and player:GetAttribute("ComfortSmooth"))
+	local shots = 0
+	local target = liveEnemies()[1]
+	while target.Parent do
+		step(0.2)
+		shoot(target:FindFirstChild("Body"))
+		shots += 1
+	end
+	return shots
+end
+assert(firstEnemy("hard") > firstEnemy("easy"), "a hard bed must have tougher enemies")
+boot(two, 2)
+step(0.1)
+step(3)
 
 -- After a lost match everyone goes home together, without pressing anything.
 spawnPos = Vector3.new(-480, 0, -500) -- next to the organ

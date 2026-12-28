@@ -1,5 +1,6 @@
 --!strict
 
+local Difficulty = require("./Difficulty")
 local Stages = require("./Stages")
 
 export type Phase = "Hub" | "Testing" | "Waiting" | "Wave" | "Adaptation" | "Victory" | "Defeat"
@@ -40,6 +41,7 @@ export type State = {
 	pendingPicks: { [number]: boolean },
 	adaptationTimer: number,
 	lastOrganAttackerId: string?,
+	level: Difficulty.Level,
 }
 
 local WaveState = {}
@@ -272,12 +274,14 @@ function WaveState.new(squadSize: number): State
 		pendingPicks = {},
 		adaptationTimer = 0,
 		lastOrganAttackerId = nil,
+		level = Difficulty.of("heart"),
 	}
 end
 
-function WaveState.setStage(state: State, stageId: string)
+function WaveState.setStage(state: State, stageId: string, difficulty: string?)
 	local def = Stages.getById(stageId)
 	state.stageId = def.id
+	state.level = Difficulty.of(def.id, difficulty)
 	state.organMaxHp = def.organMaxHp
 	state.organHp = def.organMaxHp
 	state.lastOrganAttackerId = nil
@@ -292,12 +296,9 @@ function WaveState.enterTesting(state: State)
 	state.adaptationTimer = 0
 end
 
-function WaveState.startNextWave(state: State, squadSize: number, stageId: string?): boolean
+function WaveState.startNextWave(state: State, squadSize: number): boolean
 	if state.phase == "Victory" or state.phase == "Defeat" then
 		return false
-	end
-	if stageId then
-		WaveState.setStage(state, stageId)
 	end
 	local waves = buildWavesForStage(state.stageId)
 	state.totalWaves = #waves
@@ -307,6 +308,9 @@ function WaveState.startNextWave(state: State, squadSize: number, stageId: strin
 		return false
 	end
 
+	if state.waveIndex > 0 then
+		WaveState.healOrgan(state, (state.organMaxHp - state.organHp) * state.level.regain)
+	end
 	state.squadSize = math.clamp(squadSize, 1, 4)
 	state.waveIndex = nextIndex
 	state.phase = "Wave"

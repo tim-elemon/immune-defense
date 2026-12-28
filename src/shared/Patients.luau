@@ -41,20 +41,25 @@ Patients.ILLNESSES = {
 } :: { [string]: { [string]: string } }
 
 -- `roll(a, b)` gives a whole number from a to b.
-function Patients.admit(stageId: string, roll: (number, number) -> number): Patient
+-- `severity` is 1 for the easiest bed and 3 for the hardest.
+function Patients.admit(
+	stageId: string,
+	severity: number,
+	roll: (number, number) -> number
+): Patient
 	local pool: { string } = {}
 	for _, illness in Patients.ILLNESSES[stageId] do
 		table.insert(pool, illness)
 	end
 	table.sort(pool)
 	local illnesses: { string } = {}
-	for _ = 1, roll(1, 2) do
+	for _ = 1, roll(math.max(1, severity - 1), math.min(2, severity)) do
 		table.insert(illnesses, table.remove(pool, roll(1, #pool)) :: string)
 	end
 	return {
 		name = `{FIRST[roll(1, #FIRST)]} {LAST[roll(1, #LAST)]}`,
 		age = roll(19, 88),
-		bpm = roll(58, 82) + 18 * #illnesses, -- the sicker, the faster
+		bpm = roll(56, 68) + 22 * severity, -- the sicker, the faster
 		illnesses = illnesses,
 	}
 end

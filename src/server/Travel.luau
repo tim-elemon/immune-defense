@@ -6,7 +6,15 @@ local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
 
 export type Kind = "lobby" | "match" | "lab"
-export type Session = { kind: Kind, stageId: string, squad: number }
+export type Session = {
+	kind: Kind,
+	stageId: string,
+	difficulty: string?,
+	still: boolean, -- somebody in the squad wants the arena to hold still
+	squad: number,
+}
+-- Each player's own comfort switches, kept as player attributes with these names.
+export type Comfort = { ComfortStill: boolean, ComfortSmooth: boolean }
 
 local ATTEMPTS = 3
 local Travel = {}
@@ -32,11 +40,24 @@ function Travel.read(player: Player): Session
 			return {
 				kind = data.kind,
 				stageId = tostring(data.stageId),
+				difficulty = tostring(data.difficulty),
+				still = data.still == true,
 				squad = math.clamp(tonumber(data.squad) or 1, 1, 4),
 			}
 		end
 	end
-	return { kind = "lobby", stageId = "heart", squad = 1 }
+	return { kind = "lobby", stageId = "heart", still = false, squad = 1 }
+end
+
+function Travel.comfortOf(player: Player): Comfort
+	local data = dataOf(player)
+	local all = data and data.comfort
+	local mine = if typeof(all) == "table" then all[tostring(player.UserId)] else nil
+	local known = typeof(mine) == "table"
+	return {
+		ComfortStill = known and mine.ComfortStill == true,
+		ComfortSmooth = known and mine.ComfortSmooth == true,
+	}
 end
 
 function Travel.classOf(player: Player): string?
@@ -70,12 +91,19 @@ local function go(group: { Player }, options: TeleportOptions)
 end
 
 -- Sends the group to one server together. Yields until the trip has started or failed.
-function Travel.send(group: { Player }, kind: Kind, stageId: string)
+function Travel.send(group: { Player }, kind: Kind, stageId: string, difficulty: string?)
 	local classes: { [string]: string } = {}
+	local comfort: { [string]: Comfort } = {}
+	local still = false
 	for _, player in group do
 		Travel.leaving[player] = true
 		triesLeft[player] = ATTEMPTS
 		classes[tostring(player.UserId)] = tostring(player:GetAttribute("ClassId"))
+		comfort[tostring(player.UserId)] = {
+			ComfortStill = player:GetAttribute("ComfortStill") == true,
+			ComfortSmooth = player:GetAttribute("ComfortSmooth") == true,
+		}
+		still = still or player:GetAttribute("ComfortStill") == true
 	end
 	local from = group[1] and dataOf(group[1])
 	-- A lobby can be somebody's own private server; remember it so the group comes back to it.
@@ -84,8 +112,11 @@ function Travel.send(group: { Player }, kind: Kind, stageId: string)
 	options:SetTeleportData({
 		kind = kind,
 		stageId = stageId,
+		difficulty = difficulty,
+		still = still,
 		squad = #group,
 		classes = classes,
+		comfort = comfort,
 		vip = vip,
 	})
 	if kind ~= "lobby" then

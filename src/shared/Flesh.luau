@@ -66,6 +66,9 @@ end
 
 -- How far the floor at (x, z) is above its resting height right now.
 function Flesh.floorOffset(stageId: string, x: number, z: number, now: number): number
+	if Workspace:GetAttribute("ArenaStill") then
+		return 0
+	end
 	local from, to, u = layoutBlend(now)
 	return OrganMotion.floorHeight(stageId, x, z, now * A.Speed) * A.Motion
 		+ OrganMotion.relief(from, x, z) * (1 - u)
@@ -84,6 +87,10 @@ function Flesh.pose(
 	now: number,
 	viewer: Vector3?
 )
+	-- Somebody in the squad turned the movement off: everything stays at its resting place.
+	if Workspace:GetAttribute("ArenaStill") then
+		return
+	end
 	local from, to, u = layoutBlend(now)
 	local t = now * A.Speed
 	local parts, frames = {}, {}

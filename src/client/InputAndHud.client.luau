@@ -1865,7 +1865,9 @@ local function refreshHud()
 		local wt = (Workspace:GetAttribute("ShiftWaitTimer") or 0) :: number
 		topTitle.Text = if wave == 0
 			then "WAITING FOR THE SQUAD"
-			else `SHIFTING ARENA · {UiStyle.keyHint("[V]", "TAP FOR")} ADAPTATIONS`
+			else `{if Workspace:GetAttribute("ArenaStill")
+				then "NEXT WAVE"
+				else "SHIFTING ARENA"} · {UiStyle.keyHint("[V]", "TAP FOR")} ADAPTATIONS`
 		enemyBadge.Visible = true
 		enemyBadge.Text = `{wt}s`
 		enemyBadge.BackgroundColor3 = C.Accent
@@ -1884,7 +1886,8 @@ local function refreshHud()
 		topPill.Position = UDim2.new(0.5, -220, 0, 18)
 		adaptSub.Text = `{timer}s · Select 1`
 	else
-		topTitle.Text = `{organName} · {wave}/{total}`
+		topTitle.Text =
+			`{organName} · {Workspace:GetAttribute("Difficulty") or ""} · {wave}/{total}`
 		enemyBadge.Visible = true
 		enemyBadge.Text = `{activeE + remSpawns}`
 		enemyBadge.BackgroundColor3 = C.Danger

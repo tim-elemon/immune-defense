@@ -36,7 +36,7 @@ WaveState.setStage(st, "lungs")
 assert(st.stageId == "lungs" and st.organHp == Stages.getById("lungs").organMaxHp)
 local adaptCount = 0
 for w = 1, 10 do
-	assert(WaveState.startNextWave(st, 2, if w == 1 then "lungs" else nil))
+	assert(WaveState.startNextWave(st, 2))
 	if w == 1 then
 		assert(st.remainingSpawns[1] == "Streptococcus")
 		WaveState.damageOrgan(st, 40)
@@ -62,7 +62,8 @@ assert(adaptCount == 4, "expected 4 adaptation picks across 10 waves, got " .. a
 
 -- Killing-blow pathogen tracking and medical fatality reports.
 local stFail = WaveState.new(1)
-assert(WaveState.startNextWave(stFail, 1, "lungs"))
+WaveState.setStage(stFail, "lungs")
+assert(WaveState.startNextWave(stFail, 1))
 WaveState.damageOrgan(stFail, 20, "Streptococcus")
 assert(stFail.lastOrganAttackerId == "Streptococcus")
 WaveState.damageOrgan(stFail, 999, "Tuberculosis")

@@ -67,7 +67,6 @@ Tuning.Feel = {
 
 -- The lobby and the trip to a patient. Times are in seconds.
 Tuning.Lobby = {
-	BedsPerOrgan = 3,
 	Wait = 15, -- from the first player on a bed's pad until the trip
 	FullWait = 5, -- the same once the pad is full
 	LabWait = 5,
