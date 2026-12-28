@@ -43,7 +43,9 @@ local function total(stageId, id, squad)
 	local n, most = 0, 0
 	for _ = 1, 10 do
 		assert(WaveState.startNextWave(st, squad))
-		n += #st.remainingSpawns
+		for _, id in st.remainingSpawns do
+			n += 1 / (WaveState.ENEMIES[id].pack or 1)
+		end
 		most = math.max(most, st.maxAlive)
 	end
 	return n, most

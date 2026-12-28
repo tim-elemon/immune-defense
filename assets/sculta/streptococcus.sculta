@@ -5,4 +5,6 @@ _lip = [sphere(0.10, segs=12, rings=8) | scale(1,1.4,1) | move(0.24*cos(i*pi/3.5
 body = coccus(0.46, 0.38, 6) | smooth_add(coccus(-0.10, 0.36, -8), 0.05, voxel_size=0.04)
   | smooth_add(coccus(-0.62, 0.31, 10), 0.05, voxel_size=0.04) | smooth_add(coccus(-1.02, 0.22, -6), 0.05, voxel_size=0.04)
   | smooth_add(_lip, 0.06, voxel_size=0.04) | smooth_cut(sphere(0.20, segs=20, rings=14) | move(0,0.93,0.55), 0.05, voxel_size=0.04)
-  | smooth(60) | unwrap(angle=55, margin=0.008)
+# Low poly: how much of each part's mesh stays, flat facets like the arena's.
+def facet(m, keep) = m | decimate(keep) | flat() | unwrap(angle=40, margin=0.01)
+body = facet(body, 0.0195)

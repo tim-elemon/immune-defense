@@ -462,12 +462,13 @@ function CombatMath.pickEnemyTarget(
 	enemyX: number,
 	enemyZ: number,
 	players: { { x: number, z: number, aggroRange: number? } },
-	defaultAggroRange: number
+	defaultAggroRange: number,
+	sees: number? -- studs this enemy notices players from further away than others
 ): ("player" | "organ", number?)
 	local bestIdx: number? = nil
 	local bestDistSq = math.huge
 	for i, p in players do
-		local range = p.aggroRange or defaultAggroRange
+		local range = (p.aggroRange or defaultAggroRange) + (sees or 0)
 		local dx = p.x - enemyX
 		local dz = p.z - enemyZ
 		local dSq = dx * dx + dz * dz

@@ -108,6 +108,7 @@ Tuning.Hurt = {
 
 -- How many enemies come and from how far. One "share" is the wave list in WaveState, multiplied by the difficulty.
 Tuning.Waves = {
+	Ranged = 0.08, -- share of a wave that shoots; it was about 0.15
 	Solo = 0.6, -- share of the wave list one player faces
 	PerExtraPlayer = 0.5, -- added for each teammate
 	AliveSolo = 20, -- the most enemies alive at once; the others wait until some have died
@@ -117,6 +118,20 @@ Tuning.Waves = {
 	PlayerDistance = 70, -- holes closer than this to a player stay shut
 	FarFrom = 125, -- enemies further than this from their target swim FarSpeed times as fast
 	FarSpeed = 1.6,
+}
+
+-- What the special enemies do. Distances in studs, times in seconds.
+Tuning.Enemies = {
+	BurstReach = 13, -- Aspergillus starts to swell this close to a player
+	BurstFuse = 0.7, -- time to get away
+	BurstRadius = 17,
+	BurstHarm = 45, -- to other enemies, when a player shoots it
+	ChargeReach = 60, -- Trypanosoma
+	ChargeAim = 0.55, -- stands still and stares before it charges
+	ChargeTime = 0.8,
+	ChargeSpeed = 85,
+	ChargeWait = 3.5,
+	Buds = 2, -- that a dead Candida leaves behind
 }
 
 -- The living arena. All players and the server must share these values.

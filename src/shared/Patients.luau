@@ -27,18 +27,24 @@ Patients.ILLNESSES = {
 		Streptococcus = "Rheumatic fever",
 		Salmonella = "Salmonella aortitis",
 		EColi = "E. coli sepsis",
+		Trypanosoma = "Chagas disease",
+		Candida = "Candida endocarditis",
 	},
 	lungs = {
 		Streptococcus = "Pneumococcal pneumonia",
 		Staphylococcus = "Staphylococcal lung abscess",
 		Klebsiella = "Klebsiella pneumonia",
 		Tuberculosis = "Tuberculosis",
+		Influenza = "Influenza",
+		Aspergillus = "Invasive aspergillosis",
 	},
 	liver = {
 		Salmonella = "Typhoid hepatitis",
 		Staphylococcus = "Staphylococcal liver abscess",
 		Streptococcus = "Streptococcal cholangitis",
 		Klebsiella = "Klebsiella liver abscess",
+		Candida = "Hepatic candidiasis",
+		Entamoeba = "Amoebic liver abscess",
 	},
 } :: { [string]: { [string]: string } }
 

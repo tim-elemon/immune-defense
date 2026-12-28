@@ -93,6 +93,36 @@ local SPECIMENS: { { model: string, name: string, line: string, tint: Color3 } }
 		line = "Thick capsule",
 		tint = rgb(168, 228, 118),
 	},
+	{
+		model = "InfluenzaModel",
+		name = "INFLUENZA",
+		line = "Hunts in packs",
+		tint = rgb(96, 226, 212),
+	},
+	{
+		model = "AspergillusModel",
+		name = "ASPERGILLUS",
+		line = "Bursts near you",
+		tint = rgb(255, 164, 92),
+	},
+	{
+		model = "EntamoebaModel",
+		name = "ENTAMOEBA",
+		line = "Slow and huge",
+		tint = rgb(156, 148, 250),
+	},
+	{
+		model = "CandidaModel",
+		name = "CANDIDA",
+		line = "Splits when killed",
+		tint = rgb(246, 224, 188),
+	},
+	{
+		model = "TrypanosomaModel",
+		name = "TRYPANOSOMA",
+		line = "Charges at you",
+		tint = rgb(108, 236, 152),
+	},
 }
 
 local function block(
@@ -548,14 +578,17 @@ local function buildCellTube(
 end
 
 local function buildSpecimenTube(parent: Folder, specimen: typeof(SPECIMENS[1]), cf: CFrame)
-	local tube = buildTube(parent, `Specimen_{specimen.name}`, cf, 1, 11, specimen.tint)
+	local tube = buildTube(parent, `Specimen_{specimen.name}`, cf, 0.84, 11, specimen.tint)
 	local source = assets and assets:FindFirstChild(specimen.model)
 	-- Rods stand upright in the glass, or they would poke through it.
 	local long = source and source:IsA("Model") and source:GetExtentsSize().Z > 5
 	local pose = if long then CFrame.Angles(math.rad(72), 0, 0) else CFrame.identity
-	idle(place(source, specimen.model, tube.model, tube.middle * pose, 1.05), "float")
+	-- The amoeba is wider than the glass.
+	local size = if source and source:IsA("Model") then source:GetExtentsSize() else Vector3.one
+	local fit = math.min(1.05, 5 / math.max(size.X, size.Y))
+	idle(place(source, specimen.model, tube.model, tube.middle * pose, fit), "float")
 	local plate =
-		display(tube.model, "Plate", Vector3.new(6.4, 2.8, 0.25), tube.front, specimen.tint)
+		display(tube.model, "Plate", Vector3.new(5.8, 2.5, 0.25), tube.front, specimen.tint)
 	line(plate, specimen.name, 0.14, 0.4, PALE)
 	line(plate, specimen.line, 0.56, 0.3, specimen.tint:Lerp(PALE, 0.4), READOUT)
 end
@@ -796,7 +829,7 @@ function LobbyBuilder.build(arena: Folder, callbacks: Callbacks): { Bed }
 		buildCellTube(arena, cell, cf, callbacks)
 	end
 	for i, specimen in SPECIMENS do
-		local cf = CFrame.new(HALF_X - 7, 0, -25 + (i - 1) * 11) * CFrame.Angles(0, -math.pi / 2, 0)
+		local cf = CFrame.new(HALF_X - 7, 0, -29 + (i - 1) * 7) * CFrame.Angles(0, -math.pi / 2, 0)
 		buildSpecimenTube(arena, specimen, cf)
 	end
 

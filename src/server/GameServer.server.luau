@@ -85,6 +85,10 @@ type EnemyEntity = {
 	lastCheckPos: Vector3,
 	lastProgressTime: number,
 	stuckCount: number,
+	def: WaveState.EnemyDef,
+	burstAt: number?, -- Aspergillus goes off then
+	chargeAt: number, -- Trypanosoma's last charge
+	chargeDir: Vector3,
 }
 
 type PuddleEntity = {
@@ -374,7 +378,7 @@ local function syncPlayerAmmo(player: Player, data: PlayerData)
 	player:SetAttribute("RallyUntil", data.rallyUntil)
 	player:SetAttribute("UltReadyAt", data.ultReadyAt)
 	player:SetAttribute("UltUntil", data.ultUntil)
-	player:SetAttribute("BCellKills", data.kills)
+	player:SetAttribute("BCellKills", math.floor(data.kills))
 	player:SetAttribute("SavageUntil", data.savageUntil)
 	player:SetAttribute(
 		"BCellAbilityPct",
@@ -561,14 +565,14 @@ local function syncLevel(player: Player, data: PlayerData)
 end
 
 -- Every kill feeds the class that made it, and a share feeds the classes of the rest of the squad.
-local function grantDna(killer: Player)
+local function grantDna(killer: Player, worth: number)
 	if state.phase == "Testing" then
 		return
 	end
 	for player, data in playerData do
 		if player.Parent == Players then
 			local share = if player == killer then 1 else Progression.TEAM_SHARE
-			Progress.add(player, data.classId, share * state.level.dna)
+			Progress.add(player, data.classId, share * worth * state.level.dna)
 			syncLevel(player, data)
 		end
 	end
@@ -838,23 +842,6 @@ local function deployTrapAt(owner: Player, dropPos: Vector3)
 	})
 end
 
-local function destroyEnemyAt(index: number)
-	local enemy = enemies[index]
-	table.remove(enemies, index)
-	local wasDummy = enemy.isDummy
-	fx("death", enemy.primary.Position, enemy.color, enemy.scale)
-	enemy.model:Destroy()
-	if not wasDummy then
-		WaveState.onEnemyRemoved(state, getConnectedIds())
-		if state.phase == "Adaptation" then
-			offerAdaptationsToAll()
-		elseif state.phase == "Waiting" then
-			betweenWaveTimer = BETWEEN_WAVE_DELAY
-		end
-	end
-	syncAttributes()
-end
-
 local function playerSpots(): { Vector3 }
 	local spots = {}
 	for _, player in getConnectedPlayers() do
@@ -888,46 +875,15 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	body.Material = Enum.Material.SmoothPlastic
 	body.Color = color3FromRgb(def.color)
 
-	-- Exposed front-facing weakpoints (-Z forward) so aiming at an approaching enemy always has a clean shot.
-	local weakOffset = Vector3.new(0, 0.10, -1.75)
-	local weakSize = Vector3.new(1.85, 1.85, 1.85)
-	local tplName: string? = nil
-	if def.id == "EColi" then
-		body.Size = Vector3.new(2.2, 2.2, 4.4)
-		weakOffset = Vector3.new(0, 0.08, -1.85)
-		weakSize = Vector3.new(1.85, 1.85, 1.85)
-		tplName = "EColiModel"
-	elseif def.id == "Staphylococcus" then
+	local size = def.body
+	if #size == 1 then
 		body.Shape = Enum.PartType.Ball
-		body.Size = Vector3.new(3.2, 3.2, 3.2)
-		weakOffset = Vector3.new(0, 0.12, -1.35)
-		weakSize = Vector3.new(1.95, 1.95, 1.95)
-		tplName = "StaphModel"
-	elseif def.id == "Streptococcus" then
-		body.Size = Vector3.new(2.0, 2.0, 3.8)
-		weakOffset = Vector3.new(0, 0.08, -1.65)
-		weakSize = Vector3.new(1.70, 1.70, 1.70)
-		tplName = "StrepModel"
-	elseif def.id == "Tuberculosis" then
-		body.Size = Vector3.new(1.6, 1.6, 5.2)
-		weakOffset = Vector3.new(0, 0.08, -2.20)
-		weakSize = Vector3.new(1.55, 1.55, 1.55)
-		tplName = "TuberculosisModel"
-	elseif def.id == "Salmonella" then
-		body.Size = Vector3.new(2.0, 2.0, 4.2)
-		weakOffset = Vector3.new(0, 0.08, -1.78)
-		weakSize = Vector3.new(1.70, 1.70, 1.70)
-		tplName = "SalmonellaModel"
-	elseif def.id == "Klebsiella" then
-		body.Size = Vector3.new(2.8, 2.8, 4.8)
-		weakOffset = Vector3.new(0, 0.10, -2.05)
-		weakSize = Vector3.new(1.95, 1.95, 1.95)
-		tplName = "KlebsiellaModel"
 	end
+	body.Size = Vector3.new(size[1], size[2] or size[1], size[3] or size[1]) * scale
 
-	body.Size = body.Size * scale
-	weakSize = weakSize * scale
-	weakOffset = weakOffset * scale
+	-- Exposed front-facing weakpoints (-Z forward) so aiming at an approaching enemy always has a clean shot.
+	local weakOffset = Vector3.new(0, def.weak[1], -def.weak[2]) * scale
+	local weakSize = Vector3.one * def.weak[3] * scale
 
 	local lookTarget = if isDummy then world.spawnPos else world.organPart.Position
 	local baseCf = CFrame.lookAt(spawnPos, lookTarget)
@@ -935,7 +891,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	body.Parent = model
 
 	local visualClone: Model? = nil
-	local tpl = tplName and Assets and Assets:FindFirstChild(tplName)
+	local tpl = Assets and Assets:FindFirstChild(def.asset)
 	if tpl and tpl:IsA("Model") then
 		body.Transparency = 1
 		local clone = tpl:Clone()
@@ -952,7 +908,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		clone.Parent = model
 		visualClone = clone
 		-- Add generous rear tail hitbox for flagellated species so wagging tails always register hits.
-		if def.id == "EColi" or def.id == "Salmonella" then
+		if def.tail then
 			local tailHit = Instance.new("Part")
 			tailHit.Name = "TailHitbox"
 			tailHit.Size = Vector3.new(2.2 * scale, 1.8 * scale, 4.4 * scale)
@@ -993,7 +949,6 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	weakpoint:SetAttribute("OffsetY", weakOffset.Y)
 	weakpoint:SetAttribute("OffsetZ", weakOffset.Z)
 
-	local isRod = def.id == "EColi" or def.id == "Salmonella" or def.id == "Tuberculosis"
 	local swimPhase = math.random() * math.pi * 2
 	model.PrimaryPart = body
 	model:SetAttribute("IsEnemy", true)
@@ -1012,7 +967,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		weakpoint = weakpoint,
 		weakOffset = weakOffset,
 		enemyId = def.id,
-		isRod = isRod,
+		isRod = def.rod == true,
 		scale = scale,
 		color = color3FromRgb(def.color),
 		attackKind = def.attackKind,
@@ -1056,7 +1011,40 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		lastCheckPos = spawnPos,
 		lastProgressTime = now,
 		stuckCount = 0,
+		def = def,
+		burstAt = nil,
+		chargeAt = 0,
+		chargeDir = Vector3.zero,
 	})
+end
+
+-- `spent`: it did what it came for, so nothing is left of it to split.
+local function destroyEnemyAt(index: number, spent: boolean?)
+	local enemy = enemies[index]
+	table.remove(enemies, index)
+	local wasDummy = enemy.isDummy
+	fx("death", enemy.primary.Position, enemy.color, enemy.scale)
+	enemy.model:Destroy()
+	if enemy.def.trait == "split" and not spent then
+		local side = enemy.baseRot.RightVector * 4
+		WaveState.onEnemySplit(state, Tuning.Enemies.Buds)
+		for i = 1, Tuning.Enemies.Buds do
+			spawnEnemy(
+				"CandidaBud",
+				enemy.basePos + side * (i % 2 * 2 - 1) * math.ceil(i / 2),
+				wasDummy
+			)
+		end
+	end
+	if not wasDummy then
+		WaveState.onEnemyRemoved(state, getConnectedIds())
+		if state.phase == "Adaptation" then
+			offerAdaptationsToAll()
+		elseif state.phase == "Waiting" then
+			betweenWaveTimer = BETWEEN_WAVE_DELAY
+		end
+	end
+	syncAttributes()
 end
 
 -- 3D lingering circular slow net for Macrophage Mucus Trap (works mid-air & on terrain!).
@@ -1137,15 +1125,17 @@ local function putBack(player: Player, data: PlayerData, rounds: number)
 	end
 end
 
+local applyAreaBlast: (Vector3, number, number, Color3, Player, number?) -> ()
+
 local function applyKillRewards(owner: Player, enemy: EnemyEntity, now: number, weak: boolean?)
 	local data = playerData[owner]
 	if not data then
 		return
 	end
 	if state.phase ~= "Testing" then
-		data.kills += 1
+		data.kills += enemy.def.worth or 1
 	end
-	grantDna(owner)
+	grantDna(owner, enemy.def.worth or 1)
 	local cDef = Classes.getClass(data.classId)
 	if cDef and cDef.killHeal > 0 then
 		heal(owner, cDef.killHeal)
@@ -1180,6 +1170,10 @@ local function applyKillRewards(owner: Player, enemy: EnemyEntity, now: number, 
 		end
 	end
 	call(owner, data, "kill", enemy, now, weak)
+	if enemy.def.trait == "burst" then
+		local E = Tuning.Enemies
+		applyAreaBlast(enemy.basePos, E.BurstRadius, E.BurstHarm, enemy.color, owner)
+	end
 end
 
 -- Damage from anything but a shot. True if it killed: the enemy is then gone from the list.
@@ -1200,7 +1194,7 @@ local function hurtEnemy(enemy: EnemyEntity, damage: number, by: Player?, now: n
 	return true
 end
 
-local function applyAreaBlast(
+function applyAreaBlast(
 	center: Vector3,
 	radius: number,
 	damage: number,
@@ -1556,6 +1550,24 @@ local function hurtPlayer(player: Player, hum: Humanoid, amount: number, now: nu
 	end
 	hum:TakeDamage(amount)
 	remotes.Fx:FireClient(player, "hurt", amount)
+end
+
+-- Aspergillus goes off next to a player. Nobody gets the kill.
+local function burst(index: number, now: number)
+	local enemy = enemies[index]
+	local at = enemy.basePos
+	destroyEnemyAt(index, true)
+	fx("blast", at, Tuning.Enemies.BurstRadius, enemy.color)
+	for _, player in getConnectedPlayers() do
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if root and hum and hum.Health > 0 then
+			if (root.Position - at).Magnitude <= Tuning.Enemies.BurstRadius then
+				hurtPlayer(player, hum, enemy.playerDamage, now)
+			end
+		end
+	end
 end
 
 -- One direct hit on an enemy. Returns the word the shooter's hit marker needs.
@@ -2943,7 +2955,17 @@ RunService.Heartbeat:Connect(function(dt)
 		if spawnCooldown <= 0 and #state.remainingSpawns > 0 then
 			local enemyId = WaveState.popSpawn(state)
 			if enemyId then
-				spawnEnemy(enemyId)
+				local pack = WaveState.ENEMIES[enemyId].pack or 1
+				local hole = ArenaBuilder.sampleSpawn(world.spawnPoints, playerSpots())
+				spawnEnemy(enemyId, hole)
+				for i = 2, pack do
+					-- The rest follow while there is room. Those that had to wait come later on their own.
+					if state.remainingSpawns[1] ~= enemyId or not WaveState.popSpawn(state) then
+						break
+					end
+					local around = CFrame.Angles(0, i / pack * math.pi * 2, 0).LookVector * 5
+					spawnEnemy(enemyId, hole + around + Vector3.new(0, i % 2 * 4, 0))
+				end
 				spawnCooldown = state.spawnInterval
 				syncAttributes()
 			end
@@ -3002,6 +3024,9 @@ RunService.Heartbeat:Connect(function(dt)
 
 	for i = #enemies, 1, -1 do
 		local enemy = enemies[i]
+		if not enemy then
+			continue -- a burst has taken several at once
+		end
 		if enemy.burnStacks > 0 and now < enemy.burnUntil then
 			local burn = enemy.burnStacks * CombatMath.BURN_DPS_PER_STACK * dt
 			if hurtEnemy(enemy, burn, enemy.burnBy, now) then
@@ -3038,8 +3063,13 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 
 		local ePos = enemy.basePos
-		local targetKind, targetIdx =
-			CombatMath.pickEnemyTarget(ePos.X, ePos.Z, aliveCoords, CombatMath.AGGRO_RANGE)
+		local targetKind, targetIdx = CombatMath.pickEnemyTarget(
+			ePos.X,
+			ePos.Z,
+			aliveCoords,
+			CombatMath.AGGRO_RANGE,
+			enemy.def.sees
+		)
 		local targetPos = world.organPart.Position
 		local targetPlayer: Player? = nil
 		if targetKind == "player" and targetIdx then
@@ -3053,6 +3083,33 @@ RunService.Heartbeat:Connect(function(dt)
 
 		local rooted = enemy.rootUntil > now
 		local slowed = enemy.slowUntil > now
+		local E = Tuning.Enemies
+		local near = targetPlayer and (targetPos - ePos).Magnitude or math.huge
+		if enemy.def.trait == "burst" then
+			if not enemy.burstAt and near <= E.BurstReach then
+				enemy.burstAt = now + E.BurstFuse
+				enemy.model:SetAttribute("BurstAt", enemy.burstAt)
+			elseif enemy.burstAt and now >= enemy.burstAt then
+				burst(i, now)
+				continue
+			end
+		elseif enemy.def.trait == "charge" then
+			if not rooted and near <= E.ChargeReach and now - enemy.chargeAt >= E.ChargeWait then
+				enemy.chargeAt = now
+				enemy.model:SetAttribute("AttackKind", "ranged") -- it draws back first
+				enemy.model:SetAttribute("AttackPulseAt", now)
+			end
+			if now - enemy.chargeAt < E.ChargeAim and near < math.huge then
+				enemy.chargeDir = (targetPos - ePos).Unit
+			end
+		end
+		local sinceCharge = now - enemy.chargeAt
+		local aiming = enemy.burstAt ~= nil or sinceCharge < E.ChargeAim
+		local charging = not aiming and sinceCharge < E.ChargeAim + E.ChargeTime
+		if aiming then
+			enemy.lastProgressTime = now -- standing still on purpose is not being stuck
+			enemy.lastCheckPos = ePos
+		end
 		enemy.swimPhase += dt * (if enemy.isRod then 4.2 else 2.6) * (if rooted
 			then 2.8
 			elseif slowed then 0.5
@@ -3061,7 +3118,7 @@ RunService.Heartbeat:Connect(function(dt)
 		if not rooted then
 			-- Subtle propulsion surge simulating fluid swimming bursts.
 			local surge = 0.86 + 0.22 * math.sin(now * 3.8 + enemy.swimPhase)
-			local speed = enemy.baseSpeed * surge
+			local speed = if charging then E.ChargeSpeed else enemy.baseSpeed * surge
 			if slowed then
 				speed *= enemy.slowFactor
 			else
@@ -3090,7 +3147,11 @@ RunService.Heartbeat:Connect(function(dt)
 			local offset3D =
 				Vector3.new(targetPos.X - ePos.X, cruiseAlt - ePos.Y, targetPos.Z - ePos.Z)
 
-			if dist3D > holdRange and offset3D.Magnitude > 3.2 then
+			if charging then
+				offset3D = enemy.chargeDir * 40 -- straight on, even past the player
+			end
+
+			if not aiming and (charging or (dist3D > holdRange and offset3D.Magnitude > 3.2)) then
 				local sx, sy, sz, nextSign = CombatMath.steerAroundObstacles3D(
 					ePos.X,
 					ePos.Y,
@@ -3189,7 +3250,7 @@ RunService.Heartbeat:Connect(function(dt)
 		elseif (enemy.basePos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
 			WaveState.damageOrgan(state, enemy.organDamage, enemy.enemyId)
 			remotes.OrganHit:FireAllClients(state.stageId)
-			destroyEnemyAt(i)
+			destroyEnemyAt(i, true)
 			syncAttributes()
 		end
 	end

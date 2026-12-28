@@ -10,8 +10,8 @@ local Workspace = game:GetService("Workspace")
 
 local V = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning")).Visuals
 
-local RING = "rbxassetid://86882403365805"
-local SPLAT = "rbxassetid://114981447455165"
+local RING = "rbxassetid://72592224779438"
+local SPLAT = "rbxassetid://88165432230275"
 local STRAND = "rbxassetid://96830915674614"
 local MAX_GIBS = 140
 

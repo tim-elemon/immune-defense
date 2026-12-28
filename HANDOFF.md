@@ -57,7 +57,7 @@ Studio & Git notes:
 | `src/shared/Classes.luau` | 4 unlocked classes (`Macrophage`, `Neutrophil`, `BCell`, `NKT`), weapon modes, ADS FOV, shotgun pellets/spread, active abilities |
 | `src/shared/Adaptations.luau` | **46** active behavioral adaptations (`Macrophage`: 13, the others 11), each **common**, **uncommon**, **rare** or, from level 7, a **mutation** (`Adaptations.WEIGHT` sets how often each is drawn; `team` cards never show up solo). No flat stat filler, no cards that trigger on your death |
 | `src/shared/CombatMath.luau` | Pure math helpers (no `Vector3` global so Lune runs cleanly): hit resolution, weakpoint mult, reload/fire-rate scaling, B-Cell kill scaling & chain params, NKT hook range & 1s refund check, fire-rate check (`acceptShot`), 3D swim pose & obstacle steering |
-| `src/shared/Stages.luau` | 3 stages (`heart`, `lungs`, `liver`), 4 pathogen species per stage, organ max HP, `tough` multipliers |
+| `src/shared/Stages.luau` | 3 stages (`heart`, `lungs`, `liver`), organ max HP, `tough` multipliers, and `mix`: which pathogens come from which wave on, and how many of each |
 | `src/shared/Difficulty.luau` | Easy, Medium and Hard, multiplied by each organ's `tough` numbers in `Stages`: health, harm, speed, how much the organ regains between waves, DNA |
 | `src/client/Comfort.client.luau` | The two comfort switches shown at a bed: still arena (whole squad) and no clustered textures (this device only) |
 | `src/shared/Progression.luau` | DNA costs, the ten levels, and every class's perks, gun and ultimates as data (`TRACKS`). `BUILT` says which levels work in the game yet; the others read "In development" |
@@ -68,7 +68,7 @@ Studio & Git notes:
 | `src/client/Patient.client.luau` | The patient's monitor in the top pill (organ health as a live heart trace), the alarm, and the doctors with their defibrillator. Numbers in `Tuning.Patient` |
 | `src/client/Hurt.client.luau` | Red flash for each hit, and the beating flesh edge at low health. Numbers in `Tuning.Hurt` |
 | `src/client/Ultimate.client.luau` | The ultimate's key (`Q` / gamepad `R3`) and its disc beside the ability; on phones the disc sits on a thumb button |
-| `src/shared/WaveState.luau` | 10-wave progression, `ADAPTATION_EVERY_WAVES = 2`, `ADAPTATION_DURATION = 25`, `SHIFT_WAIT_DURATION = 10`, passive organ regen (`1 HP/s`), pathogen-specific medical fatality reports |
+| `src/shared/WaveState.luau` | Every enemy's numbers, model, hitbox and special trait (`ENEMIES`), 10-wave progression (`wavesFor`), `ADAPTATION_EVERY_WAVES = 2`, `ADAPTATION_DURATION = 25`, `SHIFT_WAIT_DURATION = 10`, passive organ regen (`1 HP/s`), pathogen-specific medical fatality reports |
 | `src/shared/Tuning.luau` | Every open look-and-feel choice in one table (touch, movement speeds, gun and camera feel, arena motion, visuals) |
 | `src/shared/MoveMath.luau`, `src/client/Movement.luau` | Movement: pure maths (tested in Lune) and the controller that owns the player's velocity |
 | `src/client/GunFeel.luau` | Recoil, gun kick and sway, camera lean, speed field of view, instant local tracers, dash dots |
@@ -88,7 +88,7 @@ Studio & Git notes:
 | `tests/` | `smoke.luau`, `test_adaptations.luau`, `test_combat_math.luau`, `test_wave_state.luau`, `test_game_server.luau` (runs the real server script against stand-in Roblox services) |
 | `assets/sculta/` | `.sculta` source scripts, `.glb` exports, `.png` previews. `fx_props` holds the loose pieces used by effects (nucleoid, chunk, shred, claw) |
 | `src/shared/SceneGrade.luau`, `src/server/BioDetail.luau` | Colour grade per place; generator for villi, capillaries, tendons and beads |
-| `assets/textures/` | Tissue colour maps, baked PBR maps, light shaft, and `bake_pbr.py` that makes them (needs numpy and pillow). `bake_models.py` paints the Sculta models, `make_fx.py` draws the effect sprites (both also need scipy) |
+| `assets/textures/` | Tissue colour maps, baked PBR maps, light shaft, and `bake_pbr.py` that makes them (needs numpy and pillow). `bake_models.py` paints the Sculta models (after `assets/sculta/facet.py` made them low poly), `make_fx.py` draws the effect sprites (both also need scipy) |
 | `assets/audio/make_sfx.py` | Synthesises all sounds and refuses to write one with a high pitch in it, a combat sound that starts slowly or a muffled one (needs numpy and scipy) |
 | `assets/ui/` | Hand-drawn HUD PNGs (`abilityready.png`, `abilitydown.png`, `ammocounter.png`, `ammocounter_empty.png`, `ammocounter_bullets.png`, 6 `cell*.png`, `hud_slot*.png`) |
 | `docs/adaptation-review.html` | Self-contained adaptation feedback tool (`localStorage` + Copy Markdown); covers original Macrophage/Neutrophil pool (update if reviewing B-Cell/NKT) |
@@ -108,16 +108,24 @@ Studio & Git notes:
 ### Stages & Pathogens
 - **Order, easiest first:** lungs, liver, heart (`Stages.LIST`; the lobby shows the wards in that order). The lobby widens by one ward per entry.
 - **Difficulty is the bed:** each ward has an Easy, a Medium and a Hard bed. Harder means more enemies first (×1, 1.3, 1.7; liver ×1.1, heart ×1.2 on top) and slightly tougher, faster ones second. Between waves the organ regains 50%, 25% or 0% of what it lost.
-- **Squad size** (`Tuning.Waves`): one player faces 0.6 of the wave list, and each teammate adds 0.5. A whole match is 170 enemies solo on Easy lungs, 349 solo on Hard heart. Bigger waves come in faster, not for longer. At most 20 are alive at once solo on Easy, never more than 60; the others wait.
+- **Squad size** (`Tuning.Waves`): one player faces 0.6 of the wave list, and each teammate adds 0.5. A whole match is about 170 enemies solo on Easy lungs, 349 solo on Hard heart (an influenza pack counts as one). Bigger waves come in faster, not for longer. At most 20 are alive at once solo on Easy, never more than 60; the others wait.
 - **Spawns:** every hole is at least 135 studs from the organ, twice the longest enemy shot, and holes within 70 studs of a player stay shut. Far from their target enemies swim 1.6 times as fast, so waves do not drag. No wall is closer than about 190 studs.
-- **Heart (`heart`):** `Staphylococcus`, `Streptococcus`, `Salmonella`, `EColi` (`360` organ HP)
-- **Lungs (`lungs`):** `Streptococcus`, `Staphylococcus`, `Klebsiella`, `Tuberculosis` (`380` organ HP)
-- **Liver (`liver`):** `Salmonella`, `Staphylococcus`, `Streptococcus`, `Klebsiella` (`400` organ HP)
+- **Who comes when** is each stage's `mix`: first wave and weight. Melee and ranged weights are separate. `Tuning.Waves.Ranged` (0.08) is the share of a wave that shoots, half of what it was, and nobody shoots in wave 1.
+- **Heart** (360 HP): Staph, Strep, Salmonella (2), Trypanosoma (3), Candida (4); shooter E. coli
+- **Lungs** (380 HP): Strep, Staph, Influenza (2), Aspergillus (4); shooters Klebsiella (2), Tuberculosis (5)
+- **Liver** (400 HP): Salmonella, Staph, Strep, Candida (3), Entamoeba (4); shooter Klebsiella
+- **Special enemies** (numbers in `Tuning.Enemies`):
+  - **Influenza**, a pack of 4 tiny fast ones out of one hole. Each is worth a quarter of a kill.
+  - **Aspergillus** hunts players, swells for 0.7 s next to one and bursts. Shoot it first and the burst hurts the enemies around it instead, never players.
+  - **Entamoeba**, a slow giant with 300 HP that takes 60 HP off the organ. Worth two kills.
+  - **Candida** leaves two buds when killed. All three together are worth one kill. It does not split when it reaches the organ.
+  - **Trypanosoma** hunts players, stands still and stares for 0.55 s, then charges in a straight line. Dash sideways.
+- **A new enemy** needs: an entry in `WaveState.ENEMIES` and a fatality report, a line in a stage's `mix`, an illness in `Patients.ILLNESSES`, a tube in `LobbyBuilder.SPECIMENS`, and its model. The lab buttons and the stage menu follow by themselves.
 - Passive organ regen: `1 HP/s` during a wave. Medical defeat screen reports the killing-blow pathogen.
 
 ### Core UX, HUD & Controls
 - **Servers:** one Roblox place, three kinds of server. The public **lobby**, a private **match** per squad, and a private **lab**. The first player to arrive decides the kind from their teleport data (`Travel.read`), which is only trusted on a reserved server or in Studio. `Workspace.Phase` starts as `Hub`, `Waiting` or `Testing` accordingly.
-- **Lobby:** three wards at the far wall, each with one bed per difficulty. The harder the bed, the sicker its patient. Every bed has a random patient (name, age, pulse, one or two illnesses); when a squad leaves with a patient the next one is admitted. Stepping on a bed's pad starts a countdown (15 s, 5 s when four are on), then that group travels together. Left wall: four tubes with the playable cells, `E` at a tube takes that class. Right wall: six enemy tubes. Back wall: the Testing Lab door with its own pad, and two sealed doors (Wing B, Wing C) kept free for later features. `Dr. Ryan` opens the class comparison, `Dr. Bernstein` shows what lives in each organ. The match waits up to 20 s for the squad, and everyone returns to a lobby 12 s after the final report.
+- **Lobby:** three wards at the far wall, each with one bed per difficulty. The harder the bed, the sicker its patient. Every bed has a random patient (name, age, pulse, one or two illnesses); when a squad leaves with a patient the next one is admitted. Stepping on a bed's pad starts a countdown (15 s, 5 s when four are on), then that group travels together. Left wall: four tubes with the playable cells, `E` at a tube takes that class. Right wall: a tube for each kind of enemy. Back wall: the Testing Lab door with its own pad, and two sealed doors (Wing B, Wing C) kept free for later features. `Dr. Ryan` opens the class comparison, `Dr. Bernstein` shows what lives in each organ. The match waits up to 20 s for the squad, and everyone returns to a lobby 12 s after the final report.
 - **Comfort switches:** `ComfortStill` and `ComfortSmooth` are player attributes that travel with the player. If anyone in the squad wants stillness, `Workspace.ArenaStill` is set and `Flesh` leaves everything at rest. The smooth look swaps `HepaticTissue` for a rust-tinted `AlveolarMembrane` and hides villi, beads and bubbles.
 - **DNA and levels:** each class has its own DNA. A kill gives its killer 1 × the difficulty's DNA number (1.65 on Easy lungs, 2.44 on Hard heart; harder beds also have more to kill, so a whole solo match is about 280 against 850) and everyone else in the squad a third. It is kept after a defeat; the lab gives none. Burn kills count for whoever lit the fire. Ten levels cost 8,100 DNA in total.
 - **All ten levels work:** 2 and 4 are boosts, 3 and 5 perks, 6 and 8 one reroll each per match, 7 adds mutations to the cards, 9 is a second gun, 10 an ultimate. Everybody counts as level 10 in the lab.
@@ -156,18 +164,15 @@ Studio & Git notes:
 - Cell Integrity: `Healthy` `92443945294202`, `SlightlyDamaged` `97907492444780`, `Damaged` `118947428105654`, `Hurt` `121129361061022`, `Critical` `103654906534015`, `Dead` `102329620900248`
 
 ### 3D Sculta Models (`ReplicatedStorage.Assets`)
-- Weapons: `MacrophageGunModel` `71521381766170`, `NeutrophilSmgModel` `125621561445096`, `BCellSniperModel` `93376662114353` (scaled down 15% in the place), `NktShotgunModel` `80522111263654`
-- Level 9 guns: `MacrophageMortarModel` `74314971966484` (scale 1.7), `NeutrophilSprayModel` `70794496562801` (1.9), `BCellRepeaterModel` `86685669018796` (1.6), `NktDoubleModel` `93107580605984` (1.65). Glow masks: mortar chamber `83581829059011` / muscle `133413521507996`, spray chamber `97267107412766` / muscle `82444529820693`, repeater chamber `119943128244894` / muscle `77132446673900`, double chamber `132841660602585` / receiver `134010364326181`
+- **Everything is low poly since the facet pass.** Three uploads hold all the models: `LowEnemies` `131079763906391` (11 enemies and the effect pieces), `LowGuns` `131393230343798` (8 guns), `LowLobby` `75072394100656` with newer textures from `LowLobby2` `83307706980399`. A part is called `model__part` in there and plain `part` in the place.
+- **Glow masks** come as the colour of a helper upload with one triangle per mask: `LowGlow` `88113355603239`, lobby cells `LowGlow2` `99695578688243`. Read the ids off its `SurfaceAppearance`s. Parts that glow all over use plain white `84113290846909`.
+- In the place: `MacrophageGunModel`, `NeutrophilSmgModel`, `BCellSniperModel`, `NktShotgunModel`, `MacrophageMortarModel`, `NeutrophilSprayModel`, `BCellRepeaterModel`, `NktDoubleModel`; `EColiModel`, `StaphModel`, `StrepModel`, `TuberculosisModel`, `SalmonellaModel`, `KlebsiellaModel`, `InfluenzaModel`, `AspergillusModel`, `EntamoebaModel`, `CandidaModel`, `TrypanosomaModel`; `FxProps`; and `Lobby` with one model per prop (pivot at the origin on the floor, front towards +Z, solid parts use box collision).
 - Organ / Ammo: `OrganModel` `99873351559511`, `AmmoGlobModel` `103681237041206`
-- Enemies: `EColiModel` `85637401087970`, `StaphModel` `96228710618223`, `StrepModel` `94073430958462`, `TuberculosisModel` `74481022994255`, `SalmonellaModel` `89027170731735`, `KlebsiellaModel` `137334273403079`
-- Effect pieces: `FxProps` `72481587785120`
-- Lobby props (`ReplicatedStorage.Assets.Lobby`, one model per prop): `LobbyWard` `124530849628435` (bed, monitor, iv, vent), `LobbyLab` `133085389889138` (bench, scope, centrifuge, cabinet, lamp, door, tube, growth), `LobbyPeople` `105628545758392` (doctor, mac, neutro, b, nkt). Each upload holds many parts named `prop_part`; split them by the word before the underscore, keep the pivot at the origin on the floor, front towards +Z. Solid parts use box collision, the rest collide with nothing.
-- Lobby glow masks: plain white `84113290846909` (lamps, vials, jars, cores, fluid), growth `102920675278729`, Macrophage `82738116069975`, Neutrophil `123120774575848`, B-Cell `118535398954938`, NKT `139878507832378`
 - Monitor traces: heartbeat `95404096532107`, breath `132813666037566`
-- The previous models are in `ServerStorage.OldModels`; delete the folder once the user is happy.
-- **Colour, normal and roughness come inside the GLB. Glow does not:** set `SurfaceAppearance.EmissiveMaskContent` by hand in Edit mode. Masks: E. coli `117368625823452`, Staph `92703705668540`, Strep `86435124201052`, TB `76411658241621`, Salmonella `104757881468735`, Klebsiella `109956588008180`, Macrophage chamber `78793092268892` / muscle `94032152491873`, SMG chamber `103095106817984` / muscle `110957977928622`, Sniper chamber `137297831939047` / muscle `71703780813275` / lens `117181924999095`, NKT chamber `110728365457232` / receiver `103468589113034`, nucleoid `96463146096047`.
+- The smooth models from before are in `ServerStorage.SmoothModels`, even older ones in `ServerStorage.OldModels`; both can go once the user is happy.
+- **Colour, normal and roughness come inside the GLB. Glow does not:** set `SurfaceAppearance.EmissiveMaskContent` by hand in Edit mode.
 - Gun parts named `chamber` have no colour map, so code can recolour them per ammo type.
-- Effect sprites: ring `86882403365805`, splat `114981447455165`, strand `96830915674614`. Hurt edge `80945638270378`
+- Effect sprites: ring `72592224779438`, splat `88165432230275`, strand `96830915674614`. Hurt edge `80945638270378`
 
 ### PBR `MaterialVariant`s (`MaterialService`, `StudsPerTile = 22`)
 All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps can only be set in Edit mode, and they live only in the place.
@@ -219,11 +224,11 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Decided:** the cut Macrophage `Overclocked Golgi` slot stays empty for now.
 - **Decided:** B-Cell kill scaling is additive (`+5%` per `10` kills, capped at `100%`), resets every run, and ignores Testing Lab kills.
 - **Decided:** phones are a target platform. Touch controls were checked in Studio's iPhone 17 Pro simulator, not yet on a real phone.
-- **Being worked on (asked by the user):** enemy and gun models, enemy deaths and the hub in the low-poly look of the arenas; more kinds of enemies; fewer ranged ones per round.
-- **After that (asked by the user):** movement based on velocity. The player keeps inertia and built-up speed, and a dash flows into what follows instead of dropping back to the old speed. Today `Movement.luau` leaves a dash with `dashExitSpeed` (run speed or the speed before it), and `GroundDrag` bleeds extra speed while running.
+- **Next (asked by the user):** movement based on velocity. The player keeps inertia and built-up speed, and a dash flows into what follows instead of dropping back to the old speed. Today `Movement.luau` leaves a dash with `dashExitSpeed` (run speed or the speed before it), and `GroundDrag` bleeds extra speed while running.
 - **Not checked:** the reworked adaptation cards, the 24 perks, the 8 mutations, the 4 level 9 guns and the 12 ultimates in a real wave or with a second player. Tests play each one against lab dummies.
 - **First guesses to test:** every perk and mutation number (`Tuning.Perks`), the card numbers in `CombatMath`, `Adaptations.WEIGHT`, everything in `Tuning.Climb` (wall pairs, gap, heights, shelves), `Tuning.Waves`, `Tuning.Sound.Guns`, level costs, `TEAM_SHARE`, `SMALL` and `LARGE` (`Progression.luau`), the three difficulties (`Difficulty.luau`) and each organ's `tough` (`Stages.luau`).
 - **Open options for the user** (all in `Tuning.luau`): auto-fire on by default, aim or slide as hold instead of tap, button size, everything in `Tuning.Movement`, `Tuning.Feel` (set parts to 0 for motion sickness) and `Tuning.Arena`, and the strength of each visual layer (`Tuning.Visuals`: grade, bloom, vein glow and pulse, light shafts, amount of detail).
+- **Not checked:** the five new enemies in a full match or with a second player; their numbers are first guesses (`WaveState.ENEMIES`, `Tuning.Enemies`, each stage's `mix`).
 - **Not checked:** frame rate of the new visuals on a real phone. The arena gained about 1,000 small parts; lower `Tuning.Visuals.Detail` first if phones struggle.
 - **Balance to watch:** players are much faster than before, so enemies hit them less often. Enemy numbers have not been changed for this.
 - **Not checked for the movement and arena work:** a real phone, a gamepad, two or more players, and how fair hits feel against moving walls with high ping.
@@ -248,7 +253,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
    - **Bots:** fire scriptable `InputBinding`s on the actions in `ReplicatedStorage.ImmuneDefenseControls` (`Jump`, `Slide`, `Dash`, `Fire`, `Ability`) and `PlayerModule.InputContexts.CharacterContext.MoveAction`. This runs the real controls.
    - **Movement changes need a stuck survey:** drop the bot at random spots, count those it cannot leave, then let it play randomly and measure the longest standstill. Do it in all three organs. Keep the bot alive, and count only while `Phase` is `Wave` (Defeat locks movement). `ReturnToHub` is ignored during a wave, so restart Play to change organ and confirm `Workspace.StageId`.
    - **Look at effects** by firing the `Fx` remote from the server in a loop while capturing the screen.
-   - **Model pass:** sculpt in `assets/sculta`, export GLB, run `bake_models.py`, upload through Open Cloud, set the glow masks, match the old model's size and pivot, then judge it in first person in an arena, not only in the bright lab.
+   - **Model pass:** sculpt in `assets/sculta`, run `facet.py` (triangles per part), then `bake_models.py`, upload through Open Cloud, set the glow masks, match the old model's size and pivot, then judge it in first person in an arena, not only in the bright lab.
 4. For phones, set a device with `StudioDeviceSimulatorService:SetDeviceAsync("iphone_17_pro")` in Edit mode before pressing Play.
 5. **Several players:** from Edit, `StudioTestService:ExecuteMultiplayerTestAsync(n)` opens a server and `n` clients as extra Studio instances (`list_roblox_studios` shows their ids). End it with `EndTest` on that server. These clients cannot teleport.
 6. **Trips:** a normal Play session does teleport, but the destination runs the version last **saved to Roblox**, not the open edit. To test a match or the lab without saving, let `Travel.read` return that kind for a moment, and put it back.
@@ -323,6 +328,12 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Do not leave a test player on a pad.** Studio really teleports after 15 s, into the version last saved to Roblox, and then you are looking at old code.
 - **A scrolling picture is the cheapest live trace.** Each heart monitor is one tiled image that slides sideways, one property per frame. The beep fires when the drawn spike reaches the edge of the screen.
 - **Streaming delivers a model before its children.** Anything a client changes inside a tagged model must run again on `DescendantAdded`.
+- **The importer turns a GLB half a circle**, so a part's own axes point backwards. Work out offsets from one part whose old and new places are both known, not from the sculpt's numbers alone.
+- **Pack many models into one GLB.** Three uploads instead of thirty, and masks can travel as colours of a dummy mesh. Fresh textures stay white in Studio for some minutes and fill the console with "No asset content representation"; that is not an error in the game.
+- **A tissue pattern on furniture reads as stone.** Only living things get tissue; man-made props are plain facets.
+- **Give every facet its own tone, from its direction.** Light alone is too even in the arenas to show facets, and a tone per triangle would split flat sides in two.
+- **Removing several enemies in one step breaks loops over the list.** The enemy loop checks for nil, because a burst can take its neighbours along.
+- **Enemies notice players from only 24 studs.** One that hunts needs `sees` in its definition, or it never gets to use its trick.
 - **`smooth_add` makes dense meshes.** Its `voxel_size` decides the triangle count: 0.09 gave a blanket 33,000 triangles, 0.19 gave 7,500 and looks the same. Check the counts that `bake_models.py` prints.
 - **White props burn out under a light of their own.** The lobby gets its brightness from ambient and nine ceiling lamps; the surgical lamps only add a hint.
 
@@ -353,5 +364,6 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Movement is momentum:** the player keeps speed by chaining slide, jump and wall. No slam, no stamina bar.
 - **Guns crack, flesh bursts, the ward stays soft.** Combat sounds are close to real guns: instant, bright noise over a low thump, one voice per class. Lobby sounds stay below 1.8 kHz. Nothing squeaky, squelchy or with a high pitch, ever; the generator enforces it.
 - **Guns are grown, not built:** muscle, bone ribs and tendon around a glowing chamber. No metal, no straight edges.
-- **Each pathogen has one colour and one silhouette**, with inked creases and lit ridges like the walls. The glowing knot of DNA inside is the weak point.
-- **Effects are drawn matter, not light:** inked splats, torn membrane, chunks and DNA strands. A kill bursts the cell and throws its nucleoid out. No neon lines or plain spheres.
+- **Everything is faceted** (the user's wish): arenas, enemies, guns, props in the hub, and the pieces and sprites of every hit, blast and death. No round, airbrushed shapes. An enemy has 330 to 870 triangles, a gun 1,000 to 2,000.
+- **Each pathogen has one colour, one silhouette and one trick.** You should know from afar what to do about it: thin out, keep away, sidestep, finish both halves. The glowing knot of DNA inside is the weak point.
+- **Effects are matter, not light:** flat shards, angular rings, chunks and DNA strands. A kill bursts the cell and throws its nucleoid out. No neon lines or plain spheres.

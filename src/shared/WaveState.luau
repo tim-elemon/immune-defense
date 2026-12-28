@@ -21,10 +21,20 @@ export type EnemyDef = {
 	rangedOrganDamage: number,
 	sizeScale: number,
 	color: { number },
+	asset: string, -- its model in ReplicatedStorage.Assets
+	body: { number }, -- hitbox before sizeScale; one number is a ball
+	weak: { number }, -- weak point: height, how far forward, size
+	rod: boolean?, -- swims like a rod
+	tail: boolean?, -- long enough to be shot at
+	-- What it does besides swimming and biting. Numbers in Tuning.Enemies.
+	trait: ("burst" | "charge" | "split")?,
+	sees: number?, -- hunts players: notices them from this many studs further away
+	pack: number?, -- this many come out of a hole together and take one place in the wave
+	worth: number?, -- of a whole kill, for DNA and kill counts
 }
 
 export type WaveDef = {
-	spawns: { { enemyId: string, count: number } },
+	spawns: { { enemyId: string, count: number } }, -- a pack counts as one
 	spawnInterval: number,
 }
 
@@ -71,6 +81,11 @@ WaveState.ENEMIES = {
 		rangedOrganDamage = 7,
 		sizeScale = 2.2,
 		color = { 0.54, 0.24, 0.68 },
+		asset = "EColiModel",
+		body = { 2.2, 2.2, 4.4 },
+		weak = { 0.08, 1.85, 1.85 },
+		rod = true,
+		tail = true,
 	},
 	Staphylococcus = {
 		id = "Staphylococcus",
@@ -87,6 +102,9 @@ WaveState.ENEMIES = {
 		rangedOrganDamage = 0,
 		sizeScale = 2.35,
 		color = { 0.88, 0.70, 0.18 },
+		asset = "StaphModel",
+		body = { 3.2 },
+		weak = { 0.12, 1.35, 1.95 },
 	},
 	Streptococcus = {
 		id = "Streptococcus",
@@ -103,6 +121,9 @@ WaveState.ENEMIES = {
 		rangedOrganDamage = 0,
 		sizeScale = 2.2,
 		color = { 0.36, 0.68, 0.86 },
+		asset = "StrepModel",
+		body = { 2.0, 2.0, 3.8 },
+		weak = { 0.08, 1.65, 1.70 },
 	},
 	Tuberculosis = {
 		id = "Tuberculosis",
@@ -119,6 +140,10 @@ WaveState.ENEMIES = {
 		rangedOrganDamage = 9,
 		sizeScale = 2.3,
 		color = { 0.72, 0.84, 0.76 },
+		asset = "TuberculosisModel",
+		body = { 1.6, 1.6, 5.2 },
+		weak = { 0.08, 2.20, 1.55 },
+		rod = true,
 	},
 	Salmonella = {
 		id = "Salmonella",
@@ -135,6 +160,11 @@ WaveState.ENEMIES = {
 		rangedOrganDamage = 0,
 		sizeScale = 2.2,
 		color = { 0.88, 0.42, 0.24 },
+		asset = "SalmonellaModel",
+		body = { 2.0, 2.0, 4.2 },
+		weak = { 0.08, 1.78, 1.70 },
+		rod = true,
+		tail = true,
 	},
 	Klebsiella = {
 		id = "Klebsiella",
@@ -151,107 +181,174 @@ WaveState.ENEMIES = {
 		rangedOrganDamage = 8,
 		sizeScale = 2.35,
 		color = { 0.62, 0.76, 0.32 },
+		asset = "KlebsiellaModel",
+		body = { 2.8, 2.8, 4.8 },
+		weak = { 0.10, 2.05, 1.95 },
+	},
+	Influenza = {
+		id = "Influenza",
+		label = "INFLUENZA",
+		species = "Influenza A virus (swarm)",
+		hp = 16,
+		speed = 15,
+		organDamage = 5,
+		playerDamage = 5,
+		attackCooldown = 1.0,
+		attackKind = "melee",
+		rangedRange = 0,
+		rangedDamage = 0,
+		rangedOrganDamage = 0,
+		sizeScale = 1.15,
+		color = { 0.12, 0.68, 0.64 },
+		asset = "InfluenzaModel",
+		body = { 3.2 },
+		weak = { 0.05, 1.20, 1.90 },
+		pack = 4,
+		worth = 0.25,
+	},
+	Aspergillus = {
+		id = "Aspergillus",
+		label = "ASPERGILLUS",
+		species = "Aspergillus fumigatus (bursts into spores)",
+		hp = 58,
+		speed = 12.5,
+		organDamage = 26,
+		playerDamage = 24,
+		attackCooldown = 1.0,
+		attackKind = "melee",
+		rangedRange = 0,
+		rangedDamage = 0,
+		rangedOrganDamage = 0,
+		sizeScale = 2.1,
+		color = { 0.36, 0.58, 0.44 },
+		asset = "AspergillusModel",
+		body = { 3.4, 3.4, 4.0 },
+		weak = { 0.05, 1.65, 1.90 },
+		trait = "burst",
+		sees = 36,
+	},
+	Entamoeba = {
+		id = "Entamoeba",
+		label = "ENTAMOEBA",
+		species = "Entamoeba histolytica (giant)",
+		hp = 300,
+		speed = 4.8,
+		organDamage = 60,
+		playerDamage = 30,
+		attackCooldown = 1.6,
+		attackKind = "melee",
+		rangedRange = 0,
+		rangedDamage = 0,
+		rangedOrganDamage = 0,
+		sizeScale = 2.7,
+		color = { 0.40, 0.36, 0.78 },
+		asset = "EntamoebaModel",
+		body = { 5.6, 3.4, 5.0 },
+		weak = { 0.10, 2.20, 2.10 },
+		worth = 2,
+	},
+	Candida = {
+		id = "Candida",
+		label = "CANDIDA",
+		species = "Candida albicans (splits into buds)",
+		hp = 70,
+		speed = 7.6,
+		organDamage = 18,
+		playerDamage = 12,
+		attackCooldown = 1.1,
+		attackKind = "melee",
+		rangedRange = 0,
+		rangedDamage = 0,
+		rangedOrganDamage = 0,
+		sizeScale = 2.2,
+		color = { 0.94, 0.84, 0.68 },
+		asset = "CandidaModel",
+		body = { 3.0, 3.0, 4.0 },
+		weak = { 0.05, 1.80, 1.80 },
+		trait = "split",
+		worth = 0.5,
+	},
+	CandidaBud = {
+		id = "CandidaBud",
+		label = "BUD",
+		species = "Candida albicans (bud)",
+		hp = 18,
+		speed = 11.5,
+		organDamage = 6,
+		playerDamage = 6,
+		attackCooldown = 1.0,
+		attackKind = "melee",
+		rangedRange = 0,
+		rangedDamage = 0,
+		rangedOrganDamage = 0,
+		sizeScale = 1.1,
+		color = { 0.94, 0.84, 0.68 },
+		asset = "CandidaModel",
+		body = { 3.0, 3.0, 4.0 },
+		weak = { 0.05, 1.80, 1.80 },
+		worth = 0.25,
+	},
+	Trypanosoma = {
+		id = "Trypanosoma",
+		label = "TRYPANOSOMA",
+		species = "Trypanosoma cruzi (charges)",
+		hp = 64,
+		speed = 8.4,
+		organDamage = 20,
+		playerDamage = 18,
+		attackCooldown = 1.4,
+		attackKind = "melee",
+		rangedRange = 0,
+		rangedDamage = 0,
+		rangedOrganDamage = 0,
+		sizeScale = 2.0,
+		color = { 0.20, 0.72, 0.42 },
+		asset = "TrypanosomaModel",
+		body = { 2.2, 2.2, 6.0 },
+		weak = { 0.05, 2.70, 1.60 },
+		rod = true,
+		trait = "charge",
+		sees = 56,
 	},
 } :: { [string]: EnemyDef }
 
--- 4 species per organ stage, weighted heavily toward aggressive melee (~75% melee / ~25% ranged).
-local function buildWavesForStage(stageId: string): { WaveDef }
-	local st = Stages.getById(stageId)
-	local e1 = st.enemies[1]
-	local e2 = st.enemies[2]
-	local e3 = st.enemies[3] or e1
-	local e4 = st.enemies[4] or e2
-	return {
-		{
-			spawns = {
-				{ enemyId = e1, count = 4 },
-				{ enemyId = e2, count = 3 },
-				{ enemyId = e4, count = 1 },
-			},
-			spawnInterval = 0.90,
-		},
-		{
-			spawns = {
-				{ enemyId = e1, count = 4 },
-				{ enemyId = e2, count = 4 },
-				{ enemyId = e3, count = 3 },
-				{ enemyId = e4, count = 2 },
-			},
-			spawnInterval = 0.78,
-		},
-		{
-			spawns = {
-				{ enemyId = e1, count = 6 },
-				{ enemyId = e2, count = 5 },
-				{ enemyId = e3, count = 5 },
-				{ enemyId = e4, count = 2 },
-			},
-			spawnInterval = 0.68,
-		},
-		{
-			spawns = {
-				{ enemyId = e1, count = 7 },
-				{ enemyId = e2, count = 6 },
-				{ enemyId = e3, count = 6 },
-				{ enemyId = e4, count = 3 },
-			},
-			spawnInterval = 0.60,
-		},
-		{
-			spawns = {
-				{ enemyId = e1, count = 8 },
-				{ enemyId = e2, count = 7 },
-				{ enemyId = e3, count = 7 },
-				{ enemyId = e4, count = 4 },
-			},
-			spawnInterval = 0.54,
-		},
-		{
-			spawns = {
-				{ enemyId = e1, count = 9 },
-				{ enemyId = e2, count = 8 },
-				{ enemyId = e3, count = 8 },
-				{ enemyId = e4, count = 5 },
-			},
-			spawnInterval = 0.48,
-		},
-		{
-			spawns = {
-				{ enemyId = e1, count = 10 },
-				{ enemyId = e2, count = 9 },
-				{ enemyId = e3, count = 10 },
-				{ enemyId = e4, count = 5 },
-			},
-			spawnInterval = 0.44,
-		},
-		{
-			spawns = {
-				{ enemyId = e1, count = 12 },
-				{ enemyId = e2, count = 10 },
-				{ enemyId = e3, count = 10 },
-				{ enemyId = e4, count = 6 },
-			},
-			spawnInterval = 0.40,
-		},
-		{
-			spawns = {
-				{ enemyId = e1, count = 14 },
-				{ enemyId = e2, count = 12 },
-				{ enemyId = e3, count = 12 },
-				{ enemyId = e4, count = 6 },
-			},
-			spawnInterval = 0.36,
-		},
-		{
-			spawns = {
-				{ enemyId = e1, count = 16 },
-				{ enemyId = e2, count = 14 },
-				{ enemyId = e3, count = 14 },
-				{ enemyId = e4, count = 8 },
-			},
-			spawnInterval = 0.32,
-		},
-	}
+-- How many come in each wave and how fast. Which ones is up to the organ's `mix`.
+local TOTALS = { 8, 13, 18, 22, 26, 30, 34, 38, 44, 52 }
+local INTERVALS = { 0.90, 0.78, 0.68, 0.60, 0.54, 0.48, 0.44, 0.40, 0.36, 0.32 }
+
+-- Shares `total` out by weight, in whole enemies.
+local function deal(total: number, pool: { Stages.Mix }): { { enemyId: string, count: number } }
+	local weight, given, sofar = 0, 0, 0
+	for _, m in pool do
+		weight += m.share
+	end
+	local out = {}
+	for _, m in pool do
+		sofar += m.share
+		local upto = math.round(total * sofar / weight)
+		if upto > given then
+			table.insert(out, { enemyId = m.id, count = upto - given })
+			given = upto
+		end
+	end
+	return out
+end
+
+function WaveState.wavesFor(stageId: string): { WaveDef }
+	local waves = {}
+	for n, total in TOTALS do
+		local pools: { [string]: { Stages.Mix } } = { melee = {}, ranged = {} }
+		for _, m in Stages.getById(stageId).mix do
+			if n >= m.from then
+				table.insert(pools[WaveState.ENEMIES[m.id].attackKind], m)
+			end
+		end
+		local shooters = if #pools.ranged > 0 then math.round(total * W.Ranged) else 0
+		local spawns = deal(total - shooters, pools.melee)
+		table.move(deal(shooters, pools.ranged), 1, #pools.ranged, #spawns + 1, spawns)
+		waves[n] = { spawns = spawns, spawnInterval = INTERVALS[n] }
+	end
+	return waves
 end
 
 -- How many times the wave list a squad faces.
@@ -301,7 +398,7 @@ function WaveState.startNextWave(state: State, squadSize: number): boolean
 	if state.phase == "Victory" or state.phase == "Defeat" then
 		return false
 	end
-	local waves = buildWavesForStage(state.stageId)
+	local waves = WaveState.wavesFor(state.stageId)
 	state.totalWaves = #waves
 	local nextIndex = state.waveIndex + 1
 	local waveDef = waves[nextIndex]
@@ -338,7 +435,9 @@ function WaveState.startNextWave(state: State, squadSize: number): boolean
 	while total > 0 do
 		for _, c in counts do
 			if c.left > 0 then
-				table.insert(state.remainingSpawns, c.enemyId)
+				for _ = 1, WaveState.ENEMIES[c.enemyId].pack or 1 do
+					table.insert(state.remainingSpawns, c.enemyId)
+				end
 				c.left -= 1
 				total -= 1
 			end
@@ -358,6 +457,11 @@ function WaveState.popSpawn(state: State): string?
 	local enemyId = table.remove(state.remainingSpawns, 1)
 	state.activeEnemies += 1
 	return enemyId
+end
+
+-- Enemies that came from another one. Call this before the parent is removed, or the wave may end too early.
+function WaveState.onEnemySplit(state: State, count: number)
+	state.activeEnemies += count
 end
 
 function WaveState.damageOrgan(state: State, amount: number, attackerEnemyId: string?)
@@ -399,7 +503,28 @@ local FATALITY_REPORTS: { [string]: { headline: string, detail: string } } = {
 		headline = "The patient has died of Klebsiella infection",
 		detail = "Klebsiella pneumoniae caused rapid necrotizing tissue collapse.",
 	},
+	Influenza = {
+		headline = "The patient has died of influenza",
+		detail = "Influenza A virus destroyed the airway lining, leading to respiratory failure.",
+	},
+	Aspergillus = {
+		headline = "The patient has died of invasive aspergillosis",
+		detail = "Aspergillus fumigatus grew into the blood vessels and caused fatal hemorrhage.",
+	},
+	Entamoeba = {
+		headline = "The patient has died of an amoebic abscess",
+		detail = "Entamoeba histolytica dissolved the surrounding tissue until the abscess ruptured.",
+	},
+	Candida = {
+		headline = "The patient has died of invasive candidiasis",
+		detail = "Candida albicans entered the bloodstream and seeded abscesses in several organs.",
+	},
+	Trypanosoma = {
+		headline = "The patient has died of Chagas disease",
+		detail = "Trypanosoma cruzi destroyed the muscle fibers and caused fatal organ failure.",
+	},
 }
+FATALITY_REPORTS.CandidaBud = FATALITY_REPORTS.Candida
 
 function WaveState.getFatalityReport(_stageId: string, enemyId: string?): (string, string)
 	local report = if enemyId then FATALITY_REPORTS[enemyId] else nil

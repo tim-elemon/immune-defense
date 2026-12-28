@@ -7,6 +7,7 @@ local Workspace = game:GetService("Workspace")
 
 local OrganMotion = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("OrganMotion"))
 local Tuning = require(ReplicatedStorage.Shared:WaitForChild("Tuning"))
+local WaveState = require(ReplicatedStorage.Shared:WaitForChild("WaveState"))
 
 -- Client-side 60+ FPS fluid "swimming" enemy animator (zero extra network bandwidth).
 -- Drives buoyant vertical bob, organic S-curve yaw/roll/pitch undulation, smooth turn banking,
@@ -24,6 +25,7 @@ type TrackedEnemy = {
 	visual: Model,
 	enemyId: string,
 	isRod: boolean,
+	size: number,
 	phase: number,
 	tails: { TailJoint },
 	lastPos: Vector3,
@@ -94,10 +96,6 @@ Workspace.ChildAdded:Connect(function(ch)
 	end
 end)
 
-local function isRodSpecies(id: string): boolean
-	return id == "EColi" or id == "Salmonella" or id == "Tuberculosis"
-end
-
 local function extractYaw(look: Vector3): number
 	return math.atan2(-look.X, -look.Z)
 end
@@ -149,7 +147,8 @@ local function registerEnemy(inst: Instance)
 		primary = primary,
 		visual = visual,
 		enemyId = inst.Name,
-		isRod = isRodSpecies(inst.Name),
+		isRod = (WaveState.ENEMIES :: any)[inst.Name].rod == true,
+		size = visual:GetScale(),
 		phase = seed,
 		tails = tails,
 		lastPos = primary.Position,
@@ -224,6 +223,14 @@ RunService.RenderStepped:Connect(function(dt)
 			then e.shown:Lerp(baseCf, 1 - math.exp(-dt * 22))
 			else baseCf
 		local animPivot = e.shown * atkOffset * VIS_FLIP
+		local burstAt = model:GetAttribute("BurstAt")
+		if burstAt then
+			-- Swells and trembles until it goes off.
+			local left = (burstAt - Workspace:GetServerTimeNow()) / Tuning.Enemies.BurstFuse
+			local full = 1 - math.clamp(left, 0, 1)
+			e.visual:ScaleTo(e.size * (1 + 0.45 * full))
+			animPivot *= CFrame.Angles(0, 0, math.sin(time() * 60) * 0.12 * full)
+		end
 		e.visual:PivotTo(animPivot)
 
 		-- Articulated local wag on flagella / twin tails (modest amplitude to stay inside TailHitbox).

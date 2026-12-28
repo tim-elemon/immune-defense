@@ -1,7 +1,7 @@
 """Paints the Sculta models: bakes colour, normal, roughness and glow maps, and writes textured GLBs.
 
 The arena's own tissue textures are projected onto each sculpt and recoloured, so models and
-walls share one hand. Creases are inked dark, raised edges are lit.
+walls share one hand. The sculpts are low poly like the arena: every facet gets one flat tone of its own.
 
     python assets/textures/bake_models.py <sculpt folder> <output folder> [model ...]
 
@@ -28,10 +28,11 @@ def rgb(h):
 
 
 # dark, mid, light: colour ramp. skin: which tissue texture, and its repeats per model length.
+# facet: how different neighbouring facets are.
 # soft: how much of the tissue pattern shows (low for man-made things). relief: normal strength. glow: "veins", "pits" (creases), "all" or None. tint: colour of the veins.
-def paint(dark, mid, light, skin="cardiac", repeat=2.2, relief=1.0, glow=None, tint=None, wet=0.32, size=1024, soft=1.0):
+def paint(dark, mid, light, skin="cardiac", repeat=2.2, relief=1.0, glow=None, tint=None, wet=0.32, size=1024, soft=1.0, facet=0.40):
     return dict(dark=rgb(dark), mid=rgb(mid), light=rgb(light), skin=skin, repeat=repeat, relief=relief,
-                glow=glow, tint=rgb(tint or light), wet=wet, size=size, soft=soft)
+                glow=glow, tint=rgb(tint or light), wet=wet, size=size, soft=soft, facet=facet)
 
 
 BONE = paint("5c3a34", "c9a78c", "f3e2c4", "rib", 1.6, 0.9, wet=0.40)
@@ -39,7 +40,7 @@ TENDON = paint("2c0f16", "7a2f3a", "c4705e", "cardiac", 2.4, 1.2, wet=0.42, size
 
 
 def made(dark, mid, light, glow=None, tint=None, wet=0.34, size=512, soft=0.22):
-    return paint(dark, mid, light, "biolab", 1.3, 0.25, glow, tint, wet, size, soft)
+    return paint(dark, mid, light, "biolab", 1.3, 0.25, glow, tint, wet, size, soft, 0.16)
 
 
 ENAMEL = made("4a6068", "bccdd2", "f6fdfd")
@@ -92,6 +93,26 @@ MODELS = {
         "body": paint("3f0c06", "d4502a", "ffc27c", "hepatic", 2.2, 1.0, "veins", "ffb060"),
         "tail_l": paint("38100a", "b03a20", "f09a60", "cardiac", 2.0, 1.0, size=512),
         "tail_r": paint("38100a", "b03a20", "f09a60", "cardiac", 2.0, 1.0, size=512),
+    },
+    "influenza": {
+        "body": paint("063a3c", "1fa79c", "a8f6e0", "alveolar", 1.4, 1.0, "veins", "7cffe4", size=512),
+        "spikes": paint("4a2a3c", "d8a0b0", "fff0ec", "rib", 1.2, 0.8, wet=0.36, size=512),
+    },
+    "aspergillus": {
+        "body": paint("2a1206", "c85a18", "ffd070", "hepatic", 1.2, 1.0, "all", "ff9a30", size=512),
+        "spores": paint("0c1c1a", "3c6458", "a4d0a8", "hepatic", 1.4, 1.1, wet=0.5, size=1024),
+        "tail": paint("1a1c10", "6c7048", "ccd09a", "rib", 1.6, 1.0, wet=0.5, size=256),
+    },
+    "entamoeba": {"body": paint("120e3c", "4c46a8", "b8b4f4", "alveolar", 1.7, 1.1, "veins", "a8a0ff", wet=0.18)},
+    "candida": {
+        "body": paint("5c3c34", "e0c8a8", "fffaea", "alveolar", 1.5, 0.9, "veins", "fff0b0", wet=0.4),
+        "buds": paint("6a3a3a", "e8b8a0", "fff0dc", "alveolar", 1.5, 0.9, wet=0.4, size=512),
+        "tail": paint("6a3a3a", "e8b8a0", "fff0dc", "alveolar", 1.5, 0.9, wet=0.4, size=512),
+    },
+    "trypanosoma": {
+        "body": paint("06301c", "24a860", "b4f8b0", "cardiac", 1.8, 1.2, "veins", "90ffb0", wet=0.2, size=512),
+        "fin": paint("0a3c30", "4cd0a0", "dcffe4", "cardiac", 1.6, 1.0, "veins", "b0ffd8", wet=0.2, size=512),
+        "tail": paint("06301c", "24a860", "b4f8b0", "cardiac", 1.8, 1.0, size=256),
     },
     "klebsiella": {
         "capsule": paint("1c2f0a", "86a62c", "ecf49a", "alveolar", 1.6, 1.0, "veins", "d4ff5c", wet=0.18),
@@ -155,6 +176,26 @@ MODELS = {
         "claw": paint("4a1014", "d09a80", "fbe8c8", "rib", 0.8, 1.0, wet=0.3, size=512),
     },
 }
+
+# What goes up to Roblox together. Inside a pack a part is called model__part.
+PACKS = {
+    "enemies": ["bacterium", "staph", "streptococcus", "tuberculosis", "salmonella", "klebsiella", "influenza",
+                "aspergillus", "entamoeba", "candida", "trypanosoma", "fx_props"],
+    "guns": ["macrophage_gun", "neutrophil_smg", "bcell_sniper", "nkt_shotgun", "macrophage_mortar",
+             "neutrophil_spray", "bcell_repeater", "nkt_double"],
+    "lobby": ["lobby_ward", "lobby_lab", "lobby_people"],
+}
+# Seen from afar and always moving, so they need big plain facets and a calm skin.
+for _name in PACKS["enemies"]:
+    for _look in MODELS[_name].values():
+        _look.update(facet=0.62, soft=0.55, repeat=_look["repeat"] * 0.6)
+# In the hub only living things have tissue; the rest is plain facets, or it looks like stone.
+for _name in PACKS["lobby"]:
+    for _part, _look in MODELS[_name].items():
+        if _part.split("_")[0] in ("mac", "neutro", "b", "nkt", "growth"):
+            _look.update(facet=0.62, soft=0.55, repeat=_look["repeat"] * 0.6)
+        else:
+            _look.update(facet=0.34, soft=0.05, relief=0.1)
 
 COMP = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
@@ -251,7 +292,8 @@ def bake(name, part_name, part, parts, look, seed):
     grid = (grid - grid.min()) / np.ptp(grid)
 
     # Crease and edge maps: how close other surface is, a little outside and a little inside the skin.
-    half = (slice(None, None, 2), slice(None, None, 2))
+    step = max(2, size // 256)
+    half = (slice(None, None, step), slice(None, None, step))
     tree = cKDTree(surface_points(parts, 160000, rng))
     open_, edge = np.zeros(pos[half].shape[:2]), np.zeros(pos[half].shape[:2])
     steps = np.array([0.012, 0.028, 0.06, 0.11]) * length
@@ -273,10 +315,13 @@ def bake(name, part_name, part, parts, look, seed):
                  mode="grid-wrap").reshape(size, size) for k in range(3))
     blot = noise3(grid, p * 0.55 + 7) * 0.6 + noise3(grid, p * 1.7) * 0.4
 
-    crease = 1 - smooth(open_, 0.38, 0.82)
+    crease = 0.6 * (1 - smooth(open_, 0.2, 0.7))
     lit = smooth(edge, 0.30, 0.75)
+    # Facets that face the same way share a tone, so the two halves of a flat side stay one side.
+    turn = np.round(nor * 5) @ np.array([12.9898, 78.233, 37.719])
+    facet = np.modf(np.abs(np.sin(turn) * 43758.5453))[0] - 0.5
     up = nor[..., 1] * 0.5 + 0.5  # glTF is Y up
-    tone = np.clip(0.60 * detail + 0.34 * (blot - 0.5) + 0.22 * (up - 0.5) + 0.30 * lit + 0.18, 0, 1)
+    tone = np.clip(0.50 * detail + 0.10 * (blot - 0.5) + 0.26 * (up - 0.5) + 0.12 * lit + look["facet"] * facet + 0.25, 0, 1)
     ramp = np.where(tone[..., None] < 0.5, look["dark"] + (look["mid"] - look["dark"]) * tone[..., None] * 2,
                     look["mid"] + (look["light"] - look["mid"]) * (tone[..., None] - 0.5) * 2)
 
@@ -299,14 +344,14 @@ def bake(name, part_name, part, parts, look, seed):
     n /= np.linalg.norm(n, axis=2, keepdims=True)
     rough = np.clip(look["wet"] + 0.30 * (1 - detail) + 0.25 * crease, 0.05, 1)
 
-    def image(a):
+    def image(a, kind="JPEG"):
         buf = io.BytesIO()
-        Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)).save(buf, "PNG")
+        Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)).save(buf, kind, quality=90)
         return buf.getvalue()
 
     return part_name, dict(colour=image(colour), normal=image(n * 0.5 + 0.5),
                            rough=image(np.dstack([np.zeros_like(rough), rough, np.zeros_like(rough)])),
-                           glow=image(glow) if look["glow"] else None)
+                           glow=image(glow, "PNG") if look["glow"] else None)
 
 
 def write_glb(path, parts, maps):
@@ -327,14 +372,17 @@ def write_glb(path, parts, maps):
         return len(accessors) - 1
 
     def texture(png):
-        doc["images"].append(dict(bufferView=view(png), mimeType="image/png"))
+        doc["images"].append(dict(bufferView=view(png), mimeType="image/png" if png[:4] == b"\x89PNG" else "image/jpeg"))
         doc["textures"].append(dict(sampler=0, source=len(doc["images"]) - 1))
         return dict(index=len(doc["textures"]) - 1)
 
     for i, (name, part) in enumerate(parts.items()):
         m = maps[name]
-        doc["materials"].append(dict(name=f"{name}_mat", normalTexture=texture(m["normal"]), pbrMetallicRoughness=dict(
-            baseColorTexture=texture(m["colour"]), metallicRoughnessTexture=texture(m["rough"]), metallicFactor=0)))
+        look = dict(name=f"{name}_mat", pbrMetallicRoughness=dict(baseColorTexture=texture(m["colour"]), metallicFactor=0))
+        if m["normal"]:
+            look["normalTexture"] = texture(m["normal"])
+            look["pbrMetallicRoughness"]["metallicRoughnessTexture"] = texture(m["rough"])
+        doc["materials"].append(look)
         doc["meshes"].append(dict(name=name, primitives=[dict(material=i, indices=accessor(
             part["tri"].astype(np.uint32).reshape(-1), "SCALAR", 5125), attributes=dict(
                 POSITION=accessor(part["pos"].astype(np.float32), "VEC3", 5126),
@@ -362,7 +410,7 @@ def neighbours(name, part, parts):
 def main():
     source, out = Path(sys.argv[1]), Path(sys.argv[2])
     names = sys.argv[3:] or list(MODELS)
-    with Pool(8) as pool:
+    with Pool(14) as pool:
         jobs = {}
         for name in names:
             parts = {k: v for k, v in read_glb(source / f"{name}.glb").items() if k in MODELS[name]}
@@ -370,14 +418,21 @@ def main():
             assert not missing, f"{name}: no mesh called {missing}"
             jobs[name] = parts, [pool.apply_async(bake, (name, k, v, neighbours(name, k, parts), MODELS[name][k], i + 5))
                                  for i, (k, v) in enumerate(parts.items())]
+        done = {}
         for name, (parts, waiting) in jobs.items():
             maps = dict(w.get() for w in waiting)
-            write_glb(out / f"{name}.glb", parts, maps)
-            for k, m in maps.items():
-                (out / f"{name}_{k}_colour.png").write_bytes(m["colour"])
-                if m["glow"]:
-                    (out / f"{name}_{k}_glow.png").write_bytes(m["glow"])
-            print(name, {k: len(p["tri"]) for k, p in parts.items()}, (out / f"{name}.glb").stat().st_size // 1024, "KB")
+            done |= {f"{name}__{k}": (parts[k], maps[k]) for k in parts}
+            print(name, {k: len(p["tri"]) for k, p in parts.items()})
+        # Roblox drops the glow of a GLB, so the masks travel as the colour of a second file, on one triangle each.
+        # Parts that glow all over need none: they use the plain white mask.
+        chip = dict(pos=np.eye(3), nor=np.ones((3, 3)) / 3**0.5, uv=np.eye(3)[:, :2], tri=np.array([[0, 1, 2]]))
+        glow = {k: v[1]["glow"] for k, v in done.items() if MODELS[k.split("__")[0]][k.split("__")[1]]["glow"] == "veins"}
+        write_glb(out / "glow.glb", {k: chip for k in glow}, {k: dict(colour=v, normal=None, rough=None) for k, v in glow.items()})
+        for pack, models in PACKS.items():
+            keys = [k for k in done if k.split("__")[0] in models]
+            if keys:
+                write_glb(out / f"{pack}.glb", {k: done[k][0] for k in keys}, {k: done[k][1] for k in keys})
+                print(pack, len(keys), "parts", (out / f"{pack}.glb").stat().st_size // 1024, "KB")
 
 
 if __name__ == "__main__":

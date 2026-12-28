@@ -25,6 +25,47 @@ for _, stage in Stages.LIST do
 	end
 end
 
+-- Few enemies shoot, everybody in the mix turns up on time, and packs stay together.
+for _, stage in Stages.LIST do
+	local seen = {}
+	for n, wave in WaveState.wavesFor(stage.id) do
+		local all, shooters = 0, 0
+		for _, s in wave.spawns do
+			seen[s.enemyId] = seen[s.enemyId] or n
+			all += s.count
+			shooters += if WaveState.ENEMIES[s.enemyId].attackKind == "ranged" then s.count else 0
+		end
+		assert(n > 1 or shooters == 0, "nobody shoots in the first wave")
+		assert(shooters / all <= 0.1, `{stage.id} wave {n}: {shooters} of {all} shoot`)
+		assert(n < 3 or shooters > 0, `{stage.id} wave {n} has no shooter`)
+	end
+	for _, m in stage.mix do
+		assert(
+			seen[m.id] == m.from,
+			`{m.id} should first be in wave {m.from} of the {stage.id}, not {seen[m.id]}`
+		)
+	end
+end
+local flu = WaveState.new(2)
+WaveState.setStage(flu, "lungs")
+WaveState.startNextWave(flu, 2)
+WaveState.startNextWave(flu, 2)
+local first = table.find(flu.remainingSpawns, "Influenza") :: number
+for i = first, first + WaveState.ENEMIES.Influenza.pack - 1 do
+	assert(flu.remainingSpawns[i] == "Influenza", "a pack must come out together")
+end
+
+-- A wave goes on while the buds of its last enemy live.
+local split = WaveState.new(1)
+WaveState.startNextWave(split, 1)
+split.remainingSpawns, split.activeEnemies = {}, 1
+WaveState.onEnemySplit(split, 2)
+WaveState.onEnemyRemoved(split, { 1 })
+WaveState.onEnemyRemoved(split, { 1 })
+assert(split.phase == "Wave")
+WaveState.onEnemyRemoved(split, { 1 })
+assert(split.phase == "Waiting")
+
 -- Testing phase ignores organ damage.
 WaveState.enterTesting(st)
 assert(st.phase == "Testing")

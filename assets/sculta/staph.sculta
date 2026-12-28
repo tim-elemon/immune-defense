@@ -10,4 +10,6 @@ cluster = coccus(0.31, 0.0, 0.02, 0.55, 80)
   | smooth_add(coccus(0.24, 0.27, -0.12, 0.80, 10), 0.035, voxel_size=0.044)
   | smooth_add(coccus(0.20, -0.33, -0.04, 0.84, 70), 0.035, voxel_size=0.044)
   | smooth_add(coccus(0.18, 0.24, 0.02, 0.22, 110), 0.035, voxel_size=0.044)
-  | smooth(60) | unwrap(angle=55, margin=0.008)
+# Low poly: how much of each part's mesh stays, flat facets like the arena's.
+def facet(m, keep) = m | decimate(keep) | flat() | unwrap(angle=40, margin=0.01)
+cluster = facet(cluster, 0.0499)

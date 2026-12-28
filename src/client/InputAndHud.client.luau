@@ -966,7 +966,7 @@ labCountBadge.Parent = labFrame
 UiStyle.corner(labCountBadge, 10)
 
 local spawnRow = Instance.new("Frame")
-spawnRow.Size = UDim2.new(1, -40, 0, 32)
+spawnRow.Size = UDim2.new(1, -40, 0, 66)
 spawnRow.Position = UDim2.fromOffset(20, 96)
 spawnRow.BackgroundTransparency = 1
 spawnRow.ZIndex = 5
@@ -977,34 +977,31 @@ spawnLayout.FillDirection = Enum.FillDirection.Horizontal
 spawnLayout.Padding = UDim.new(0, 6)
 spawnLayout.Parent = spawnRow
 
-local spawnSpecs = {
-	{ id = "EColi", label = "+ E.COLI" },
-	{ id = "Staphylococcus", label = "+ STAPH" },
-	{ id = "Streptococcus", label = "+ STREP" },
-	{ id = "Tuberculosis", label = "+ TB" },
-	{ id = "Salmonella", label = "+ SALM" },
-	{ id = "Klebsiella", label = "+ KLEB" },
-}
-for _, sp in spawnSpecs do
+spawnLayout.Wraps = true
+spawnLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+for id, def in SharedWaves.ENEMIES do
 	local sb = Instance.new("TextButton")
+	sb.LayoutOrder = string.byte(id) * 256 + string.byte(id, 2) -- a table has no order of its own
 	sb.Size = UDim2.fromOffset(86, 30)
 	sb.BackgroundColor3 = C.FleshShadow
 	sb.TextColor3 = C.Text
 	sb.Font = UiStyle.FONT_TITLE
 	sb.TextSize = 10
-	sb.Text = sp.label
+	sb.TextTruncate = Enum.TextTruncate.AtEnd
+	sb.Text = def.label
 	sb.ZIndex = 5
 	sb.Parent = spawnRow
 	UiStyle.corner(sb, 8)
 	UiStyle.stroke(sb, C.RoseSheen, 1.2, 0.35)
 	sb.Activated:Connect(function()
-		labDummyRemote:FireServer(sp.id)
+		labDummyRemote:FireServer(id)
 	end)
 end
 
 local labScroll = Instance.new("ScrollingFrame")
-labScroll.Size = UDim2.new(1, -40, 1, -198)
-labScroll.Position = UDim2.fromOffset(20, 138)
+labScroll.Size = UDim2.new(1, -40, 1, -232)
+labScroll.Position = UDim2.fromOffset(20, 172)
 labScroll.BackgroundColor3 = Color3.fromRGB(16, 10, 14)
 labScroll.BackgroundTransparency = 0.2
 labScroll.BorderSizePixel = 0
@@ -1505,14 +1502,6 @@ smClose.ZIndex = 6
 smClose.Parent = stageMenu
 UiStyle.corner(smClose, 12)
 
-local enemyAssetMap = {
-	EColi = "EColiModel",
-	Staphylococcus = "StaphModel",
-	Streptococcus = "StrepModel",
-	Tuberculosis = "TuberculosisModel",
-	Salmonella = "SalmonellaModel",
-	Klebsiella = "KlebsiellaModel",
-}
 local stageBgMap = {
 	heart = Color3.fromRGB(78, 30, 42),
 	lungs = Color3.fromRGB(56, 48, 66),
@@ -1611,13 +1600,13 @@ for idx, stDef in SharedStages.LIST do
 	header.ZIndex = 7
 	header.Parent = card
 
-	-- 4 pathogen rows with miniature 3D ViewportFrame previews + MELEE/RANGED badge.
+	-- A row per pathogen with a miniature 3D preview and what it does.
 	for ei, eid in stDef.enemies do
 		local eDef = SharedWaves.ENEMIES[eid]
 		if eDef then
 			local row = Instance.new("Frame")
-			row.Size = UDim2.new(1, -24, 0, 34)
-			row.Position = UDim2.fromOffset(12, 128 + (ei - 1) * 38)
+			row.Size = UDim2.new(1, -24, 0, 30)
+			row.Position = UDim2.fromOffset(12, 128 + (ei - 1) * 34)
 			row.BackgroundColor3 = Color3.fromRGB(28, 18, 24)
 			row.BorderSizePixel = 0
 			row.ZIndex = 7
@@ -1625,9 +1614,9 @@ for idx, stDef in SharedStages.LIST do
 			UiStyle.corner(row, 8)
 			local eVp = makeModelViewport(
 				row,
-				UDim2.fromOffset(30, 30),
+				UDim2.fromOffset(26, 26),
 				UDim2.fromOffset(2, 2),
-				enemyAssetMap[eid],
+				eDef.asset,
 				1.3,
 				Color3.fromRGB(20, 14, 18)
 			)
@@ -1651,7 +1640,10 @@ for idx, stDef in SharedStages.LIST do
 			badge.TextColor3 = C.Text
 			badge.Font = UiStyle.FONT_BODY
 			badge.TextSize = 9
-			badge.Text = string.upper(eDef.attackKind)
+			badge.Text = if eDef.pack
+				then "SWARM"
+				elseif eDef.trait then string.upper(eDef.trait)
+				else string.upper(eDef.attackKind)
 			badge.ZIndex = 8
 			badge.Parent = row
 			UiStyle.corner(badge, 6)

@@ -1554,8 +1554,12 @@ end
 assert(hum.Health < 100 and flashed)
 
 -- Enemy bolts become ammo while the shield is up.
-local shooter = matchAs("Macrophage", 5, "opsonin_shield")
-assert(shooter)
+matchAs("Macrophage", 5, "opsonin_shield")
+Tuning.Waves.Ranged = 1 -- nobody shoots in the first wave, everybody in the second
+clearWave()
+step(3)
+step(1)
+assert(liveEnemies()[1].Name == "EColi")
 send("SwitchAmmo", "Repair")
 for _ = 1, 5 do
 	step(0.3)
@@ -1581,6 +1585,76 @@ for _ = 1, 400 do
 	end
 end
 assert(caught, "the shield must turn a bolt into rounds")
+Tuning.Waves.Ranged = 0.08
+
+-- The special enemies, each alone in a heart.
+local heart = Stages.getById("heart")
+local mix = heart.mix
+local E = Tuning.Enemies
+local function only(id)
+	heart.mix = { { id = id, from = 1, share = 1 } }
+	store, spawnPos = {}, Vector3.new(300, 0, 300)
+	startMatch("Macrophage")
+	step(1)
+	return liveEnemies()
+end
+
+-- A dead Candida leaves buds, buds leave nothing.
+local candida = only("Candida")[1]
+local count = #liveEnemies()
+killWith(body(candida))
+local buds = 0
+for _, enemy in liveEnemies() do
+	buds += if enemy.Name == "CandidaBud" then 1 else 0
+end
+assert(buds == E.Buds and #liveEnemies() >= count - 1 + E.Buds, `{buds} buds`)
+clearWave()
+assert(phase() == "Waiting", "the wave ends once the buds are gone")
+
+-- Aspergillus swells before it goes off: whoever leaves in time is safe, whoever stays is not.
+for _, stays in { false, true } do
+	local bomber = only("Aspergillus")[1]
+	hum.Health = 100
+	for _ = 1, 10 do
+		if bomber:GetAttribute("BurstAt") then
+			break
+		end
+		root().Position = body(bomber).Position + Vector3.new(0, 0, E.BurstReach - 3)
+		step(0.05)
+	end
+	assert(bomber:GetAttribute("BurstAt") and hum.Health == 100)
+	if not stays then
+		root().Position += Vector3.new(0, 0, 60)
+	end
+	for _ = 1, 20 do
+		step(0.05)
+	end
+	assert(not bomber.Parent and (hum.Health < 100) == stays)
+end
+
+-- Shot in time, it takes its neighbours along.
+list = lab("Macrophage", "sticky_pseudopods", "Aspergillus", "Staphylococcus")
+assert(apart(list[4], list[5]) < E.BurstRadius, "this test needs neighbours")
+killWith(body(list[4]))
+assert(hpBar(list[5]) < 1 and hum.Health == 100, "its burst hurts its own kind, not the players")
+
+-- Trypanosoma stares first, then comes much faster than it swims, in a straight line.
+local tryp = only("Trypanosoma")[1]
+root().Position = body(tryp).Position + Vector3.new(0, 0, E.ChargeReach - 10)
+step(0.05)
+local still = body(tryp).Position
+step(0.2)
+assert((body(tryp).Position - still).Magnitude < 3, "it aims before it charges")
+for _ = 1, 12 do
+	step(0.05)
+end
+local from = body(tryp).Position
+for _ = 1, 5 do
+	step(0.05)
+end
+local speed = (body(tryp).Position - from).Magnitude / 0.25
+assert(speed > E.ChargeSpeed * 0.7, `charges at {speed} studs a second`)
+heart.mix = mix
 
 -- Overdrive takes the bites but never the last point of health.
 matchAs("Neutrophil", 10, "overdrive")
