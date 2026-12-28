@@ -474,10 +474,10 @@ local function spawnTracer(a: Vector3, b: Vector3, color: Color3, thick: number?
 	if dist < 0.1 then
 		return
 	end
-	local w = thick or 0.24
+	local w = thick or 0.08
 	local life = dur or 0.10
 	local cf = CFrame.lookAt((a + b) / 2, b)
-	-- Outer colored plasma halo for high visibility across the organ.
+	-- Sleek outer plasma halo so shots read clearly downrange without filling the camera.
 	local halo = Instance.new("Part")
 	halo.Name = "TracerHalo"
 	halo.Anchored = true
@@ -485,8 +485,8 @@ local function spawnTracer(a: Vector3, b: Vector3, color: Color3, thick: number?
 	halo.CanQuery = false
 	halo.Material = Enum.Material.Neon
 	halo.Color = color
-	halo.Transparency = 0.52
-	halo.Size = Vector3.new(w * 2.4, w * 2.4, dist)
+	halo.Transparency = 0.62
+	halo.Size = Vector3.new(w * 1.75, w * 1.75, dist)
 	halo.CFrame = cf
 	halo.Parent = getActiveFxFolder()
 	table.insert(fxParts, { part = halo, expiresAt = time() + life })
@@ -1117,8 +1117,8 @@ local function applyEnemyDamage(
 								pos,
 								other.primary.Position,
 								Color3.fromRGB(92, 238, 255),
-								0.44,
-								0.28
+								0.20,
+								0.26
 							)
 							spawnBlastFx(other.primary.Position, 3.8, Color3.fromRGB(92, 238, 255))
 							local cHit = CombatMath.resolveHit(mode, data.owned, {
@@ -1656,7 +1656,13 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 
 	local result = Workspace:Raycast(origin, unitDir * mode.range, rayParams)
 	local endPos = if result then result.Position else origin + unitDir * mode.range
-	spawnTracer(origin + unitDir * 1.4, endPos, color3FromRgb(mode.color))
+	local right = unitDir:Cross(Vector3.yAxis)
+	local side = if right.Magnitude > 0.01 then right.Unit else Vector3.xAxis
+	local up = side:Cross(unitDir).Unit
+	local muzzleStart = if (endPos - origin).Magnitude > 5.0
+		then origin + unitDir * 3.0 + side * 0.45 - up * 0.32
+		else origin + unitDir * 1.2
+	spawnTracer(muzzleStart, endPos, color3FromRgb(mode.color))
 	if not result or not result.Instance then
 		return
 	end

@@ -281,15 +281,15 @@ local SharedWaves = require(Shared:WaitForChild("WaveState"))
 
 -- BOTTOM LEFT: Borderless, numberless, barless floating "Cell Integrity:" sprite + [F] Ability.
 local combatLeft = Instance.new("Frame")
-combatLeft.Size = UDim2.fromOffset(292, 170)
-combatLeft.Position = UDim2.new(0, 22, 1, -184)
+combatLeft.Size = UDim2.fromOffset(316, 176)
+combatLeft.Position = UDim2.new(0, 22, 1, -188)
 combatLeft.BackgroundTransparency = 1
 combatLeft.Visible = false
 combatLeft.Parent = screenGui
 
 local integrityTitle = Instance.new("TextLabel")
 integrityTitle.Size = UDim2.fromOffset(118, 20)
-integrityTitle.Position = UDim2.fromOffset(0, 48)
+integrityTitle.Position = UDim2.fromOffset(5, 26)
 integrityTitle.BackgroundTransparency = 1
 integrityTitle.TextColor3 = C.Text
 integrityTitle.TextStrokeColor3 = C.Ink
@@ -300,9 +300,9 @@ integrityTitle.Text = "Cell Integrity:"
 integrityTitle.Parent = combatLeft
 
 local cellIcon = Instance.new("ImageLabel")
-cellIcon.Size = UDim2.fromOffset(88, 88)
+cellIcon.Size = UDim2.fromOffset(118, 118)
 cellIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-cellIcon.Position = UDim2.fromOffset(59, 116)
+cellIcon.Position = UDim2.fromOffset(64, 108)
 cellIcon.BackgroundTransparency = 1
 cellIcon.ScaleType = Enum.ScaleType.Fit
 cellIcon.Image = UiStyle.CELL_HEALTHY_IMAGE
@@ -311,7 +311,7 @@ cellIcon.Parent = combatLeft
 -- Hand-drawn organic sphincter ability indicator (abilityready.png / abilitydown.png).
 local abilityCard = Instance.new("Frame")
 abilityCard.Size = UDim2.fromOffset(156, 156)
-abilityCard.Position = UDim2.fromOffset(114, 14)
+abilityCard.Position = UDim2.fromOffset(134, 14)
 abilityCard.BackgroundTransparency = 1
 abilityCard.Parent = combatLeft
 
@@ -2162,7 +2162,7 @@ RunService.RenderStepped:Connect(function(dt)
 		local r = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
 		cellIcon.Image = UiStyle.cellImageForRatio(r)
 		local pulse = if r <= 0.25 then 1 + math.sin(now * 10) * 0.08 else 1
-		cellIcon.Size = UDim2.fromOffset(88 * pulse, 88 * pulse)
+		cellIcon.Size = UDim2.fromOffset(118 * pulse, 118 * pulse)
 	end
 
 	-- Update [F] Ability graphic (hand-drawn organic sphincter: open ready vs closed cooldown).
