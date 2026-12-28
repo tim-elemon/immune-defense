@@ -23,7 +23,6 @@ local mOwned = {
 	triage_splash = true,
 	phagocytic_chain = true,
 	cross_presentation = true,
-	overclocked_golgi = true,
 	mucus_trap = true,
 	cytokine_echo = true,
 	repair_conduit = true,
@@ -32,7 +31,8 @@ local mOwned = {
 }
 
 local c3 = CombatMath.resolveHit(cytokine, mOwned, { kind = "enemy", shotNumber = 3 })
-assert(c3.echoRipple == true and c3.rootDuration == CombatMath.ROOT_DURATION)
+assert(c3.echoRipple == true and c3.echoDamage == CombatMath.ECHO_RIPPLE_DAMAGE)
+assert(c3.rootDuration == CombatMath.ROOT_DURATION)
 assert(c3.puddleDuration == CombatMath.PUDDLE_DURATION)
 
 local pTag = CombatMath.resolveHit(
@@ -41,7 +41,7 @@ local pTag = CombatMath.resolveHit(
 	{ kind = "enemy", weakpoint = true, slowed = true, killed = true }
 )
 assert(
-	pTag.appliedTag == true
+	pTag.weakpointKillHeal == CombatMath.WEAKPOINT_KILL_HEAL
 		and pTag.cascadeBlast == true
 		and pTag.chainCount == CombatMath.CHAIN_COUNT
 )
@@ -60,27 +60,31 @@ assert(
 assert(CombatMath.resolveHit(repair, mOwned, { kind = "organ" }).heal == 0)
 assert(CombatMath.resolveHit(repair, mOwned, { kind = "enemy" }).damage == 0)
 
--- Neutrophil behavioral adaptations (no death cards).
+-- Neutrophil behavioral adaptations (no death cards, cut cards removed).
 local nOwned = {
 	oxidative_burst = true,
 	rapid_phagocytosis = true,
-	chloride_lance = true,
 	myeloperoxidase = true,
 	adrenal_siphon = true,
 	catalytic_reload = true,
 }
+-- Myeloperoxidase applies burn on body hits anywhere (not only weakpoint).
+local nBody = CombatMath.resolveHit(burst, nOwned, { kind = "enemy", weakpoint = false })
+assert(nBody.burnStacks == 1)
 local n5 = CombatMath.resolveHit(
 	burst,
 	nOwned,
 	{ kind = "enemy", weakpoint = true, killed = true, shotNumber = 5 }
 )
-assert(n5.pierce == true and n5.burnStacks == 1 and n5.selfHealSip == CombatMath.ADRENAL_SIP_HP)
+assert(n5.burnStacks == 1 and n5.selfHealSip == CombatMath.ADRENAL_SIP_HP)
 assert(n5.oxidativeBurst == true and n5.ammoRefund == CombatMath.AMMO_REFUND)
 
+-- Catalytic Reload scales smoothly with missing HP for both reload and fire rate.
 local fastReload, triggered = CombatMath.getReloadDuration(1.0, nOwned, 0.3)
-assert(triggered == true and fastReload < 1.0)
-local normReload, notTrig = CombatMath.getReloadDuration(1.0, nOwned, 0.8)
-assert(notTrig == false and normReload == 1.0)
+local midReload = CombatMath.getReloadDuration(1.0, nOwned, 0.7)
+local fullReload = CombatMath.getReloadDuration(1.0, nOwned, 1.0)
+assert(triggered == true and fastReload < midReload and midReload < fullReload)
+assert(CombatMath.getEffectiveFireCooldown(0.11, false, nOwned, 0.2) < 0.11)
 
 -- Pull cone, aggro passive, spawn ring, apoptosis.
 assert(CombatMath.inPullCone(0, -25, 0, -1) == true)

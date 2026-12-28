@@ -28,8 +28,10 @@ export type HitResult = {
 	pierce: boolean,
 	burnStacks: number,
 	selfHealSip: number,
+	weakpointKillHeal: number,
 	pullCdTrim: number,
 	echoRipple: boolean,
+	echoDamage: number,
 	cascadeBlast: boolean,
 	chainCount: number,
 	oxidativeBurst: boolean,
@@ -64,26 +66,29 @@ CombatMath.PULL_RANGE = 42
 CombatMath.PULL_HALF_ANGLE_COS = 0.65
 CombatMath.PULL_VORTEX_DAMAGE = 22
 CombatMath.PULL_VORTEX_REFUND = 4
-CombatMath.PUDDLE_DURATION = 4.0
+CombatMath.PUDDLE_DURATION = 6.0
+CombatMath.MUCUS_NET_RADIUS = 11
 CombatMath.TRIAGE_HEAL = 10
 CombatMath.MARK_BONUS_DAMAGE = 22
-CombatMath.TAG_BONUS_DAMAGE = 18
+CombatMath.ECHO_RIPPLE_DAMAGE = 18
+CombatMath.WEAKPOINT_KILL_HEAL = 14
 CombatMath.OXIDATIVE_DAMAGE = 28
 CombatMath.OXIDATIVE_RADIUS = 13
-CombatMath.CASCADE_DAMAGE = 24
-CombatMath.CASCADE_RADIUS = 12
-CombatMath.DEGRANULATION_DAMAGE = 24
-CombatMath.DEGRANULATION_RADIUS = 14
+CombatMath.CASCADE_DAMAGE = 26
+CombatMath.CASCADE_RADIUS = 22
+CombatMath.CASCADE_MAX_DEPTH = 3
 CombatMath.CHAIN_COUNT = 2
+CombatMath.CHAIN_SLOW_DURATION = 3.0
+CombatMath.CHAIN_SLOW_FACTOR = 0.55
 CombatMath.AMMO_REFUND = 6
-CombatMath.GOLGI_COOLDOWN = 3.0
 CombatMath.BURN_DPS_PER_STACK = 4
 CombatMath.BURN_DURATION = 3.5
 CombatMath.ADRENAL_SIP_HP = 2
 CombatMath.PULL_CD_TRIM = 3.0
 CombatMath.BLOODLUST_WINDOW = 4.0
 CombatMath.BLOODLUST_DURATION = 2.5
-CombatMath.CATALYTIC_RELOAD_MULT = 0.55
+CombatMath.CATALYTIC_MAX_FIRE_BONUS = 0.75
+CombatMath.CATALYTIC_MAX_RELOAD_BONUS = 0.85
 
 function CombatMath.resolveHit(
 	mode: Classes.AmmoMode,
@@ -105,8 +110,10 @@ function CombatMath.resolveHit(
 		pierce = false,
 		burnStacks = 0,
 		selfHealSip = 0,
+		weakpointKillHeal = 0,
 		pullCdTrim = 0,
 		echoRipple = false,
+		echoDamage = 0,
 		cascadeBlast = false,
 		chainCount = 0,
 		oxidativeBurst = false,
@@ -118,22 +125,15 @@ function CombatMath.resolveHit(
 			return result
 		end
 		local dmg = mode.damage
+		if owned.myeloperoxidase then
+			result.burnStacks = 1
+		end
 		if target.weakpoint then
 			dmg = math.floor(dmg * CombatMath.WEAKPOINT_MULT + 0.5)
 			result.weakpoint = true
 			if owned.adrenal_siphon then
 				result.selfHealSip = CombatMath.ADRENAL_SIP_HP
 			end
-			if owned.myeloperoxidase then
-				result.burnStacks = 1
-			end
-			if mode.id == "Phagocyte" and owned.antigen_tag then
-				result.appliedTag = true
-			end
-		end
-		if target.tagged then
-			dmg += CombatMath.TAG_BONUS_DAMAGE
-			result.detonatedMark = true
 		end
 		result.damage = dmg
 		if mode.slowDuration > 0 then
@@ -152,6 +152,7 @@ function CombatMath.resolveHit(
 				and (target.shotNumber % 3 == 0)
 			then
 				result.echoRipple = true
+				result.echoDamage = CombatMath.ECHO_RIPPLE_DAMAGE
 			end
 		end
 		if mode.id == "Phagocyte" then
@@ -163,15 +164,10 @@ function CombatMath.resolveHit(
 				result.chainCount = CombatMath.CHAIN_COUNT
 			end
 		end
-		if
-			mode.id == "Burst"
-			and owned.chloride_lance
-			and target.shotNumber
-			and (target.shotNumber % 5 == 0)
-		then
-			result.pierce = true
-		end
 		if target.killed then
+			if target.weakpoint and owned.antigen_tag then
+				result.weakpointKillHeal = CombatMath.WEAKPOINT_KILL_HEAL
+			end
 			if owned.rapid_phagocytosis then
 				result.ammoRefund = CombatMath.AMMO_REFUND
 			end
@@ -197,20 +193,6 @@ function CombatMath.resolveHit(
 	return result
 end
 
-function CombatMath.canFireSwitchPulse(
-	owned: { [string]: boolean },
-	lastPulseTime: number?,
-	now: number
-): boolean
-	if not owned.overclocked_golgi then
-		return false
-	end
-	if lastPulseTime == nil then
-		return true
-	end
-	return (now - lastPulseTime) >= CombatMath.GOLGI_COOLDOWN
-end
-
 function CombatMath.getReloadDuration(
 	baseReload: number,
 	owned: { [string]: boolean },
@@ -219,9 +201,12 @@ function CombatMath.getReloadDuration(
 ): (number, boolean)
 	local dur = baseReload
 	local catalytic = false
-	if owned.catalytic_reload and hpRatio < 0.5 then
-		dur *= CombatMath.CATALYTIC_RELOAD_MULT
-		catalytic = true
+	if owned.catalytic_reload then
+		local missing = math.clamp(1 - hpRatio, 0, 1)
+		if missing > 0 then
+			dur /= (1 + missing * CombatMath.CATALYTIC_MAX_RELOAD_BONUS)
+			catalytic = true
+		end
 	end
 	if rallyActive then
 		dur /= CombatMath.RALLY_RELOAD_MULT
@@ -229,11 +214,21 @@ function CombatMath.getReloadDuration(
 	return dur, catalytic
 end
 
-function CombatMath.getEffectiveFireCooldown(baseCooldown: number, rallyActive: boolean?): number
+function CombatMath.getEffectiveFireCooldown(
+	baseCooldown: number,
+	rallyActive: boolean?,
+	owned: { [string]: boolean }?,
+	hpRatio: number?
+): number
+	local cd = baseCooldown
 	if rallyActive then
-		return baseCooldown / CombatMath.RALLY_FIRE_MULT
+		cd /= CombatMath.RALLY_FIRE_MULT
 	end
-	return baseCooldown
+	if owned and owned.catalytic_reload and hpRatio then
+		local missing = math.clamp(1 - hpRatio, 0, 1)
+		cd /= (1 + missing * CombatMath.CATALYTIC_MAX_FIRE_BONUS)
+	end
+	return cd
 end
 
 function CombatMath.canPayAbilityHp(hp: number, hpCost: number): boolean

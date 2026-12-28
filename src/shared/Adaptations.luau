@@ -28,7 +28,7 @@ Adaptations.POOL = {
 		id = "phagocytic_chain",
 		classId = "Macrophage",
 		name = "Phagocytic Chain",
-		description = "Phagocyte kills split into 2 mini-globs hitting nearby foes.",
+		description = "Phagocyte kills split into 2 clear slowing mini-globs hitting nearby foes.",
 	},
 	{
 		id = "cross_presentation",
@@ -37,16 +37,10 @@ Adaptations.POOL = {
 		description = "Phagocyte detonates a burst mark on Cytokine-slowed enemies.",
 	},
 	{
-		id = "overclocked_golgi",
-		classId = "Macrophage",
-		name = "Overclocked Golgi",
-		description = "Switching ammo fires a free pulse of the previous mode (3s CD).",
-	},
-	{
 		id = "mucus_trap",
 		classId = "Macrophage",
 		name = "Mucus Trap",
-		description = "Cytokine splashes leave a lingering slow puddle on the floor.",
+		description = "Cytokine splashes deploy a lingering 3D slowing net.",
 	},
 	{
 		id = "vortex_engulf",
@@ -58,7 +52,7 @@ Adaptations.POOL = {
 		id = "cytokine_echo",
 		classId = "Macrophage",
 		name = "Cytokine Echo",
-		description = "Every 3rd consecutive Cytokine shot triggers a bonus slow ripple.",
+		description = "Every 3rd consecutive Cytokine shot emits a damaging slow ripple.",
 	},
 	{
 		id = "repair_conduit",
@@ -69,8 +63,8 @@ Adaptations.POOL = {
 	{
 		id = "antigen_tag",
 		classId = "Macrophage",
-		name = "Antigen Tag",
-		description = "Phagocyte weakpoint hits tag targets for bonus burst on the next hit.",
+		name = "Antigen Reclaim",
+		description = "Weakpoint kills restore +14 HP directly.",
 	},
 	{
 		id = "engulfment_dash",
@@ -82,10 +76,10 @@ Adaptations.POOL = {
 		id = "complement_cascade",
 		classId = "Macrophage",
 		name = "Complement Cascade",
-		description = "Killing a slowed or tagged pathogen unleashes a short shockwave.",
+		description = "Killing a slowed pathogen unleashes a large, chainable shockwave.",
 	},
 
-	-- Neutrophil (12 — no death triggers, no sprint-contingent cards)
+	-- Neutrophil (9 — cut Degranulation, Chloride Lance, Chain Snare)
 	{
 		id = "oxidative_burst",
 		classId = "Neutrophil",
@@ -99,22 +93,10 @@ Adaptations.POOL = {
 		description = "NETosis Traps yank nearby pathogens inward when triggered.",
 	},
 	{
-		id = "degranulation",
-		classId = "Neutrophil",
-		name = "Degranulation",
-		description = "Reloading blasts toxic granules around you, damaging close foes.",
-	},
-	{
 		id = "rapid_phagocytosis",
 		classId = "Neutrophil",
 		name = "Rapid Phagocytosis",
 		description = "Kills refund 6 rounds straight back into your magazine.",
-	},
-	{
-		id = "chloride_lance",
-		classId = "Neutrophil",
-		name = "Chloride Lance",
-		description = "Every 5th shot pierces straight through pathogens in a line.",
 	},
 	{
 		id = "trap_overcharge",
@@ -126,7 +108,7 @@ Adaptations.POOL = {
 		id = "myeloperoxidase",
 		classId = "Neutrophil",
 		name = "Myeloperoxidase",
-		description = "Weakpoint hits ignite a stacking burn tick on the pathogen.",
+		description = "Hits anywhere ignite a stacking burn tick on the pathogen.",
 	},
 	{
 		id = "bloodlust_momentum",
@@ -144,13 +126,7 @@ Adaptations.POOL = {
 		id = "catalytic_reload",
 		classId = "Neutrophil",
 		name = "Catalytic Reload",
-		description = "Reloading under 50% HP finishes faster & knocks nearby foes back.",
-	},
-	{
-		id = "chain_snare",
-		classId = "Neutrophil",
-		name = "Chain Snare",
-		description = "Having 2 active NETosis Traps links them with a slowing tether.",
+		description = "Fire rate and reload speed scale faster the lower your health is.",
 	},
 	{
 		id = "adrenal_siphon",

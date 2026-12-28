@@ -8,12 +8,16 @@ local function seq(values)
 	end
 end
 
--- Verify 12 adaptations per class (24 total) and zero death-contingent cards.
+-- Verify active adaptations per class (Macrophage 11, Neutrophil 9) and zero death-contingent cards.
 local mList = Adaptations.getForClass("Macrophage")
 local nList = Adaptations.getForClass("Neutrophil")
-assert(#mList == 12, "expected 12 Macrophage adaptations, got " .. #mList)
-assert(#nList == 12, "expected 12 Neutrophil adaptations, got " .. #nList)
+assert(#mList == 11, "expected 11 Macrophage adaptations, got " .. #mList)
+assert(#nList == 9, "expected 9 Neutrophil adaptations, got " .. #nList)
 assert(Adaptations.getById("apoptosis_bomb") == nil, "apoptosis_bomb must be removed")
+assert(Adaptations.getById("overclocked_golgi") == nil, "overclocked_golgi must be removed")
+assert(Adaptations.getById("degranulation") == nil, "degranulation must be removed")
+assert(Adaptations.getById("chloride_lance") == nil, "chloride_lance must be removed")
+assert(Adaptations.getById("chain_snare") == nil, "chain_snare must be removed")
 for _, a in Adaptations.POOL do
 	local lower = string.lower(a.description)
 	assert(not string.find(lower, "dying"), "no death-contingent adaptations: " .. a.id)

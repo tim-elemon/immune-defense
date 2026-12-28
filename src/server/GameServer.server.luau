@@ -228,6 +228,20 @@ local function updateHealthBar(enemy: EnemyEntity, now: number)
 	end
 end
 
+local lastClearedPhase: string = "Hub"
+
+-- Dedicated folder so clearEntities() is guaranteed to wipe 100% of traps, nets, and projectiles.
+local function getActiveFxFolder(): Folder
+	local existing = Workspace:FindFirstChild("ImmuneActiveFx")
+	if existing and existing:IsA("Folder") then
+		return existing
+	end
+	local f = Instance.new("Folder")
+	f.Name = "ImmuneActiveFx"
+	f.Parent = Workspace
+	return f
+end
+
 local function clearEntities()
 	for _, e in enemies do
 		e.model:Destroy()
@@ -256,6 +270,10 @@ local function clearEntities()
 		f.part:Destroy()
 	end
 	table.clear(fxParts)
+	local fxFolder = Workspace:FindFirstChild("ImmuneActiveFx")
+	if fxFolder then
+		fxFolder:ClearAllChildren()
+	end
 end
 
 local function syncAttributes()
@@ -451,11 +469,12 @@ local function setPlayerClass(player: Player, classId: string)
 	syncPlayerAmmo(player, data)
 end
 
-local function spawnTracer(a: Vector3, b: Vector3, color: Color3)
+local function spawnTracer(a: Vector3, b: Vector3, color: Color3, thick: number?, dur: number?)
 	local dist = (b - a).Magnitude
 	if dist < 0.1 then
 		return
 	end
+	local w = thick or 0.16
 	local part = Instance.new("Part")
 	part.Name = "Tracer"
 	part.Anchored = true
@@ -464,10 +483,10 @@ local function spawnTracer(a: Vector3, b: Vector3, color: Color3)
 	part.Material = Enum.Material.Neon
 	part.Color = color
 	part.Transparency = 0.12
-	part.Size = Vector3.new(0.16, 0.16, dist)
+	part.Size = Vector3.new(w, w, dist)
 	part.CFrame = CFrame.lookAt((a + b) / 2, b)
-	part.Parent = Workspace
-	table.insert(fxParts, { part = part, expiresAt = time() + 0.06 })
+	part.Parent = getActiveFxFolder()
+	table.insert(fxParts, { part = part, expiresAt = time() + (dur or 0.06) })
 end
 
 local function spawnBlastFx(center: Vector3, radius: number, color: Color3)
@@ -482,7 +501,7 @@ local function spawnBlastFx(center: Vector3, radius: number, color: Color3)
 	part.Material = Enum.Material.Neon
 	part.Color = color
 	part.Transparency = 0.58
-	part.Parent = Workspace
+	part.Parent = getActiveFxFolder()
 	table.insert(fxParts, { part = part, expiresAt = time() + 0.22 })
 end
 
@@ -625,7 +644,7 @@ local function buildNetWebModel(center: Vector3, radius: number): Model
 		makeStrand(center, center + dir * radius, 0.18, webColor, 0.28)
 	end
 
-	m.Parent = Workspace
+	m.Parent = getActiveFxFolder()
 	return m
 end
 
@@ -652,60 +671,16 @@ local function deployTrapAt(owner: Player, dropPos: Vector3)
 
 	local trapModel = buildNetWebModel(dropPos, CombatMath.TRAP_RADIUS)
 	spawnBlastFx(dropPos, CombatMath.TRAP_RADIUS * 0.55, Color3.fromRGB(246, 232, 168))
-	local tether: Model? = nil
-	if data.owned.chain_snare then
-		for _, other in traps do
-			if other.owner == owner and (other.pos - dropPos).Magnitude > 1 then
-				tether = buildWebTether(other.pos, dropPos)
-				break
-			end
-		end
-	end
 
 	table.insert(traps, {
 		model = trapModel,
-		tether = tether,
+		tether = nil,
 		owner = owner,
 		pos = dropPos,
 		radius = CombatMath.TRAP_RADIUS,
 		expiresAt = now + CombatMath.TRAP_LIFETIME,
 		triggered = false,
 	})
-end
-
--- Braided triple-strand web tether connecting paired Chain Snare traps.
-local function buildWebTether(posA: Vector3, posB: Vector3): Model
-	local tm = Instance.new("Model")
-	tm.Name = "NETosisTether"
-	local dir = posB - posA
-	local dist = dir.Magnitude
-	local segs = 6
-	for strand = -1, 1 do
-		local prev = posA + Vector3.new(0, 0.9, 0)
-		for s = 1, segs do
-			local t = s / segs
-			local wave = math.sin(t * math.pi * 2 + strand * 2.1) * 1.15
-			local perp = Vector3.new(-dir.Z, 0, dir.X).Unit * wave
-			local curr = posA
-				+ dir * t
-				+ perp
-				+ Vector3.new(0, 0.9 + math.cos(t * math.pi * 2 + strand) * 0.35, 0)
-			local seg = Instance.new("Part")
-			seg.Anchored = true
-			seg.CanCollide = false
-			seg.CanQuery = false
-			seg.Material = Enum.Material.Neon
-			seg.Color = Color3.fromRGB(255, 232, 148)
-			seg.Transparency = 0.25
-			seg.Size = Vector3.new(0.24, 0.24, math.max(0.2, (curr - prev).Magnitude))
-			seg.CFrame = CFrame.lookAt((prev + curr) / 2, curr)
-			seg.Parent = tm
-			prev = curr
-		end
-	end
-	local _ = dist
-	tm.Parent = Workspace
-	return tm
 end
 
 local function destroyEnemyAt(index: number)
@@ -893,23 +868,25 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	})
 end
 
+-- 3D lingering circular slow net for Macrophage Mucus Trap (works mid-air & on terrain!).
 local function spawnPuddle(center: Vector3, radius: number, slowFactor: number, duration: number)
+	local netR = math.max(radius, CombatMath.MUCUS_NET_RADIUS)
 	local part = Instance.new("Part")
 	part.Name = "MucusTrap"
-	part.Shape = Enum.PartType.Cylinder
-	part.Size = Vector3.new(0.3, radius * 2, radius * 2)
-	part.CFrame = CFrame.new(center.X, 0.2, center.Z) * CFrame.Angles(0, 0, math.rad(90))
+	part.Shape = Enum.PartType.Ball
+	part.Size = Vector3.new(netR * 2, netR * 2, netR * 2)
+	part.Position = center
 	part.Anchored = true
 	part.CanCollide = false
 	part.CanQuery = false
-	part.Transparency = 0.45
-	part.Color = Color3.fromRGB(92, 212, 232)
-	part.Material = Enum.Material.SmoothPlastic
-	part.Parent = Workspace
+	part.Transparency = 0.78
+	part.Color = Color3.fromRGB(82, 224, 238)
+	part.Material = Enum.Material.Neon
+	part.Parent = getActiveFxFolder()
 	table.insert(puddles, {
 		part = part,
-		center = Vector3.new(center.X, 0, center.Z),
-		radius = radius,
+		center = center,
+		radius = netR,
 		slowFactor = slowFactor,
 		expiresAt = time() + duration,
 	})
@@ -966,20 +943,37 @@ local function applyAreaBlast(
 	damage: number,
 	color: Color3,
 	owner: Player,
-	mode: Classes.AmmoMode
+	mode: Classes.AmmoMode,
+	chainDepth: number?
 )
 	local now = time()
+	local depth = chainDepth or 0
 	spawnBlastFx(center, radius, color)
+	local data = playerData[owner]
+	local chainPositions: { Vector3 } = {}
 	for i = #enemies, 1, -1 do
 		local enemy = enemies[i]
 		if (enemy.primary.Position - center).Magnitude <= radius then
+			local wasSlowed = enemy.slowUntil > now
+			local ePos = enemy.primary.Position
 			enemy.hp = math.max(0, enemy.hp - damage)
 			updateHealthBar(enemy, now)
 			if enemy.hp <= 0 then
 				destroyEnemyAt(i)
 				applyKillRewards(owner, mode, now)
+				if
+					wasSlowed
+					and data
+					and data.owned.complement_cascade
+					and depth < CombatMath.CASCADE_MAX_DEPTH
+				then
+					table.insert(chainPositions, ePos)
+				end
 			end
 		end
+	end
+	for _, cp in chainPositions do
+		applyAreaBlast(cp, radius, damage, color, owner, mode, depth + 1)
 	end
 end
 
@@ -1027,42 +1021,64 @@ local function applyEnemyDamage(
 		destroyEnemyAt(index)
 		applyKillRewards(owner, mode, now)
 		local data = playerData[owner]
-		if data and not isChain then
-			if hit.weakpoint and data.owned.oxidative_burst then
-				applyAreaBlast(
-					pos,
-					CombatMath.OXIDATIVE_RADIUS,
-					CombatMath.OXIDATIVE_DAMAGE,
-					Color3.fromRGB(255, 190, 64),
-					owner,
-					mode
-				)
+		if data then
+			-- Antigen Reclaim: weakpoint kills heal the shooter directly.
+			if hit.weakpoint and data.owned.antigen_tag and owner.Character then
+				local hum = owner.Character:FindFirstChildOfClass("Humanoid")
+				if hum then
+					hum.Health =
+						math.min(hum.MaxHealth, hum.Health + CombatMath.WEAKPOINT_KILL_HEAL)
+				end
 			end
-			if wasSlowOrTagged and data.owned.complement_cascade then
-				applyAreaBlast(
-					pos,
-					CombatMath.CASCADE_RADIUS,
-					CombatMath.CASCADE_DAMAGE,
-					Color3.fromRGB(92, 212, 232),
-					owner,
-					mode
-				)
-			end
-			if mode.id == "Phagocyte" and data.owned.phagocytic_chain then
-				local spawned = 0
-				for ci = #enemies, 1, -1 do
-					local other = enemies[ci]
-					if (other.primary.Position - pos).Magnitude <= 28 then
-						spawnTracer(pos, other.primary.Position, color3FromRgb(mode.color))
-						local cHit = CombatMath.resolveHit(mode, data.owned, {
-							kind = "enemy",
-							slowed = other.slowUntil > now,
-						})
-						cHit.damage = math.floor(cHit.damage * 0.65)
-						applyEnemyDamage(ci, cHit, owner, mode, true, now)
-						spawned += 1
-						if spawned >= CombatMath.CHAIN_COUNT then
-							break
+			if not isChain then
+				if hit.weakpoint and data.owned.oxidative_burst then
+					applyAreaBlast(
+						pos,
+						CombatMath.OXIDATIVE_RADIUS,
+						CombatMath.OXIDATIVE_DAMAGE,
+						Color3.fromRGB(255, 190, 64),
+						owner,
+						mode,
+						0
+					)
+				end
+				if wasSlowOrTagged and data.owned.complement_cascade then
+					applyAreaBlast(
+						pos,
+						CombatMath.CASCADE_RADIUS,
+						CombatMath.CASCADE_DAMAGE,
+						Color3.fromRGB(92, 212, 232),
+						owner,
+						mode,
+						1
+					)
+				end
+				if mode.id == "Phagocyte" and data.owned.phagocytic_chain then
+					local spawned = 0
+					for ci = #enemies, 1, -1 do
+						local other = enemies[ci]
+						if (other.primary.Position - pos).Magnitude <= 30 then
+							-- High-clarity glowing split beam + impact pop + slow effect.
+							spawnTracer(
+								pos,
+								other.primary.Position,
+								Color3.fromRGB(92, 238, 255),
+								0.44,
+								0.28
+							)
+							spawnBlastFx(other.primary.Position, 3.8, Color3.fromRGB(92, 238, 255))
+							local cHit = CombatMath.resolveHit(mode, data.owned, {
+								kind = "enemy",
+								slowed = other.slowUntil > now,
+							})
+							cHit.damage = math.floor(cHit.damage * 0.65)
+							cHit.slowDuration = CombatMath.CHAIN_SLOW_DURATION
+							cHit.slowFactor = CombatMath.CHAIN_SLOW_FACTOR
+							applyEnemyDamage(ci, cHit, owner, mode, true, now)
+							spawned += 1
+							if spawned >= CombatMath.CHAIN_COUNT then
+								break
+							end
 						end
 					end
 				end
@@ -1071,31 +1087,6 @@ local function applyEnemyDamage(
 		return true
 	end
 	return false
-end
-
-local function triggerGolgiPulse(player: Player, data: PlayerData, fromModeId: string, now: number)
-	if not CombatMath.canFireSwitchPulse(data.owned, data.lastGolgiTime, now) then
-		return
-	end
-	local char = player.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local fromMode = Classes.getMode(data.classId, fromModeId)
-	if not root or not fromMode then
-		return
-	end
-	data.lastGolgiTime = now
-	for i = #enemies, 1, -1 do
-		local enemy = enemies[i]
-		if (enemy.primary.Position - root.Position).Magnitude <= 16 then
-			local hit = CombatMath.resolveHit(fromMode, data.owned, {
-				kind = "enemy",
-				slowed = enemy.slowUntil > now,
-			})
-			if hit.damage > 0 or hit.slowDuration > 0 then
-				applyEnemyDamage(i, hit, player, fromMode, true, now)
-			end
-		end
-	end
 end
 
 local function beginReload(player: Player, data: PlayerData)
@@ -1113,31 +1104,10 @@ local function beginReload(player: Player, data: PlayerData)
 	if hum and hum.MaxHealth > 0 then
 		hpRatio = hum.Health / hum.MaxHealth
 	end
-	local dur, catalytic =
+	local dur =
 		CombatMath.getReloadDuration(mode.reloadTime, data.owned, hpRatio, now < data.rallyUntil)
 	data.reloadingUntil = now + dur
 	syncPlayerAmmo(player, data)
-
-	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if root and data.owned.degranulation then
-		applyAreaBlast(
-			root.Position,
-			CombatMath.DEGRANULATION_RADIUS,
-			CombatMath.DEGRANULATION_DAMAGE,
-			Color3.fromRGB(255, 130, 64),
-			player,
-			mode
-		)
-	end
-	if root and catalytic then
-		spawnBlastFx(root.Position, 12, Color3.fromRGB(239, 222, 152))
-		for _, enemy in enemies do
-			local away = enemy.basePos - root.Position
-			if away.Magnitude > 0.1 and away.Magnitude <= 14 then
-				enemy.basePos += away.Unit * 6
-			end
-		end
-	end
 end
 
 local function rebuildWorldAndHub(stageId: string)
@@ -1531,7 +1501,6 @@ remotes.SwitchAmmo.OnServerEvent:Connect(function(player, deltaOrMode)
 		data.ammoMode = nextMode
 		data.reloadingUntil = 0
 		syncPlayerAmmo(player, data)
-		triggerGolgiPulse(player, data, prev, time())
 	end
 end)
 
@@ -1559,12 +1528,20 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		return
 	end
 	local now = time()
-	local effCooldown =
-		CombatMath.getEffectiveFireCooldown(mode.fireCooldown, now < data.rallyUntil)
+	local char = player.Character
+	local humForRate = char and char:FindFirstChildOfClass("Humanoid")
+	local hpRatio = if humForRate and humForRate.MaxHealth > 0
+		then humForRate.Health / humForRate.MaxHealth
+		else 1
+	local effCooldown = CombatMath.getEffectiveFireCooldown(
+		mode.fireCooldown,
+		now < data.rallyUntil,
+		data.owned,
+		hpRatio
+	)
 	if now < data.reloadingUntil or (now - data.lastFireTime) < effCooldown then
 		return
 	end
-	local char = player.Character
 	local head = char and char:FindFirstChild("Head") :: BasePart?
 	if not head or (origin - head.Position).Magnitude > 14 then
 		return
@@ -1694,7 +1671,10 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 					end
 				end
 			elseif hit.splashRadius > 0 then
-				local rad = if hit.echoRipple then hit.splashRadius * 1.4 else hit.splashRadius
+				local rad = if hit.echoRipple then hit.splashRadius * 1.65 else hit.splashRadius
+				if hit.echoRipple then
+					spawnBlastFx(hitPos, rad, Color3.fromRGB(92, 238, 255))
+				end
 				for si = #enemies, 1, -1 do
 					local other = enemies[si]
 					if (other.primary.Position - hitPos).Magnitude <= rad then
@@ -1705,6 +1685,9 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 							weakpoint = (si == ei) and isWeak,
 							shotNumber = data.shotCounter,
 						})
+						if hit.echoRipple and hit.echoDamage > 0 then
+							sHit.damage += hit.echoDamage
+						end
 						if si ~= ei then
 							sHit.rootDuration = 0
 						end
@@ -1750,6 +1733,15 @@ end)
 
 RunService.Heartbeat:Connect(function(dt)
 	local now = time()
+	if
+		(state.phase == "Defeat" or state.phase == "Victory")
+		and lastClearedPhase ~= state.phase
+	then
+		lastClearedPhase = state.phase
+		clearEntities()
+	elseif state.phase ~= "Defeat" and state.phase ~= "Victory" then
+		lastClearedPhase = state.phase
+	end
 
 	local serverNow = Workspace:GetServerTimeNow()
 	for player, data in playerData do
@@ -1919,16 +1911,25 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
-	-- Update 3D circular NETosis Traps (full 3D capture sphere!).
+	-- Update 3D circular NETosis Traps (fade softly in final 2s, clean destroy on expiry).
 	for ti = #traps, 1, -1 do
 		local trap = traps[ti]
-		if now >= trap.expiresAt then
+		local rem = trap.expiresAt - now
+		if rem <= 0 then
 			trap.model:Destroy()
 			if trap.tether then
 				trap.tether:Destroy()
 			end
 			table.remove(traps, ti)
 		else
+			if rem < 2.0 then
+				local fade = math.clamp(1 - (rem / 2.0), 0, 1)
+				for _, d in trap.model:GetDescendants() do
+					if d:IsA("BasePart") then
+						d.Transparency = math.min(0.98, d.Transparency + fade * dt * 0.9)
+					end
+				end
+			end
 			local ownerData = playerData[trap.owner]
 			local owned = if ownerData then ownerData.owned else {}
 			for _, enemy in enemies do
@@ -2104,10 +2105,7 @@ RunService.Heartbeat:Connect(function(dt)
 				enemy.slowFactor = 1
 			end
 			for _, puddle in puddles do
-				if
-					Vector2.new(ePos.X - puddle.center.X, ePos.Z - puddle.center.Z).Magnitude
-					<= puddle.radius
-				then
+				if (ePos - puddle.center).Magnitude <= puddle.radius then
 					speed *= puddle.slowFactor
 					break
 				end
