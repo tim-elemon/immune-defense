@@ -8,10 +8,8 @@ export type StageDef = {
 	organMaxHp: number,
 	padColor: { number },
 	enemies: { string },
-	spawnMinR: number,
-	spawnMaxR: number,
 	-- multiplies the numbers of every bed in this organ (Difficulty)
-	tough: { health: number, harm: number, speed: number, dna: number },
+	tough: { count: number, health: number, harm: number, speed: number, dna: number },
 }
 
 local Stages = {}
@@ -26,9 +24,7 @@ Stages.LIST = {
 		organMaxHp = 380,
 		padColor = { 0.56, 0.72, 0.88 },
 		enemies = { "Streptococcus", "Staphylococcus", "Klebsiella", "Tuberculosis" },
-		spawnMinR = 105,
-		spawnMaxR = 148,
-		tough = { health = 1, harm = 1, speed = 1, dna = 1 },
+		tough = { count = 1, health = 1, harm = 1, speed = 1, dna = 1 },
 	},
 	{
 		id = "liver",
@@ -38,9 +34,7 @@ Stages.LIST = {
 		organMaxHp = 400,
 		padColor = { 0.72, 0.38, 0.22 },
 		enemies = { "Salmonella", "Staphylococcus", "Streptococcus", "Klebsiella" },
-		spawnMinR = 105,
-		spawnMaxR = 145,
-		tough = { health = 1.2, harm = 1.15, speed = 1.05, dna = 1.25 },
+		tough = { count = 1.1, health = 1.1, harm = 1.1, speed = 1.04, dna = 1.14 },
 	},
 	{
 		id = "heart",
@@ -50,9 +44,7 @@ Stages.LIST = {
 		organMaxHp = 360,
 		padColor = { 0.86, 0.24, 0.34 },
 		enemies = { "Staphylococcus", "Streptococcus", "Salmonella", "EColi" },
-		spawnMinR = 115,
-		spawnMaxR = 165,
-		tough = { health = 1.4, harm = 1.3, speed = 1.1, dna = 1.5 },
+		tough = { count = 1.2, health = 1.2, harm = 1.15, speed = 1.08, dna = 1.25 },
 	},
 } :: { StageDef }
 

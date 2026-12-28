@@ -50,7 +50,7 @@ function BioDetail.OnGenerate(params: Params, target: Instance)
 	end
 
 	local function wallAt(angle: number, y: number): RaycastResult?
-		local out = Vector3.new(math.cos(angle), 0, math.sin(angle)) * 400
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle)) * 500
 		return Workspace:Raycast(Vector3.new(0, y, 0), out, walls)
 	end
 
@@ -161,7 +161,7 @@ function BioDetail.OnGenerate(params: Params, target: Instance)
 		if rng:NextNumber() < 0.6 then
 			return wallAt(angle, rng:NextNumber(6, 58))
 		end
-		local r = rng:NextNumber(38, 130)
+		local r = rng:NextNumber(38, 185)
 		local from = Vector3.new(math.cos(angle) * r, height * 0.8, math.sin(angle) * r)
 		local hit = Workspace:Raycast(from, Vector3.new(0, -height, 0), surfaces)
 		return if hit and hit.Normal.Y > 0.35 then hit else nil

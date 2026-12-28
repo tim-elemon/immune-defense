@@ -513,17 +513,6 @@ function CombatMath.pickEnemyTarget(
 	return "organ", nil
 end
 
-function CombatMath.sampleSpawnRing(
-	angle01: number,
-	radius01: number,
-	minR: number,
-	maxR: number
-): (number, number)
-	local theta = angle01 * math.pi * 2
-	local r = minR + (maxR - minR) * radius01
-	return math.cos(theta) * r, math.sin(theta) * r
-end
-
 function CombatMath.applyApoptosis(hp: number, drainPerSec: number, dt: number): number
 	if drainPerSec <= 0 then
 		return hp

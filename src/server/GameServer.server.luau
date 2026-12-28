@@ -14,7 +14,8 @@ local Flesh = require(Shared:WaitForChild("Flesh"))
 local Progression = require(Shared:WaitForChild("Progression"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Stages = require(Shared:WaitForChild("Stages"))
-local Lobby = require(Shared:WaitForChild("Tuning")).Lobby
+local Tuning = require(Shared:WaitForChild("Tuning"))
+local Lobby = Tuning.Lobby
 local WaveState = require(Shared:WaitForChild("WaveState"))
 
 local ArenaBuilder = require(script.Parent:WaitForChild("ArenaBuilder"))
@@ -678,6 +679,17 @@ local function destroyEnemyAt(index: number)
 	syncAttributes()
 end
 
+local function playerSpots(): { Vector3 }
+	local spots = {}
+	for _, player in getConnectedPlayers() do
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root then
+			table.insert(spots, (root :: BasePart).Position)
+		end
+	end
+	return spots
+end
+
 local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean?)
 	local def = WaveState.ENEMIES[enemyId]
 	if not def then
@@ -688,8 +700,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	local scale = def.sizeScale or 2.2
 	local spawnPos = customPos
 	if not spawnPos then
-		spawnPos =
-			ArenaBuilder.sampleSpawn(state.stageId, world.obstacles, 3.2 * scale, world.spawnPoints)
+		spawnPos = ArenaBuilder.sampleSpawn(world.spawnPoints, playerSpots())
 	end
 
 	local model = Instance.new("Model")
@@ -2463,6 +2474,9 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 
 			local horizDist = Vector2.new(targetPos.X - ePos.X, targetPos.Z - ePos.Z).Magnitude
+			if horizDist > Tuning.Waves.FarFrom then
+				speed *= Tuning.Waves.FarSpeed
+			end
 			local cruiseAlt = if targetKind == "player"
 				then targetPos.Y + 2.2
 				else targetPos.Y + math.clamp(
@@ -2519,12 +2533,8 @@ RunService.Heartbeat:Connect(function(dt)
 									+ Vector3.new(0, 16, 0)
 							end
 						elseif enemy.stuckCount >= 3 then
-							enemy.basePos = ArenaBuilder.sampleSpawn(
-								state.stageId,
-								world.obstacles,
-								6,
-								world.spawnPoints
-							)
+							enemy.basePos =
+								ArenaBuilder.sampleSpawn(world.spawnPoints, playerSpots())
 							enemy.stuckCount = 0
 						end
 					else

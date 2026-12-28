@@ -1,8 +1,9 @@
-"""Synthesises every game sound. Rule from the user: nothing squeaky, ever.
+"""Synthesises every game sound. Rules from the user: nothing squeaky, ever; and nothing muffled.
 Usage: python assets/audio/make_sfx.py <output folder>     (needs numpy and scipy)
 
-Only falling low tones and dark filtered noise are used, then everything above ~1.8 kHz is cut. The checks at the
-end fail the build if a sound carries high-pitched energy or a pitch that rises, which is what a squeak is.
+A squeak is a high *pitch*, or one that rises. A crack is high *noise*, which has no pitch, and it is what makes a gun
+sound close and hard. So the combat sounds keep their noise up to 14 kHz, and their pitches low and falling. The checks
+at the end fail the build if a sound has a high pitch in it, or if a combat sound starts slowly or loses its crack.
 """
 import sys
 from pathlib import Path
@@ -63,21 +64,69 @@ def loop(sec, *layers):
     return a[:n]
 
 
+def blast(ms):
+    """The pressure wave of an explosion: one hard push and the pull after it. Shorter is sharper."""
+    x = t(ms * 8 / 1000) / (ms / 1000)
+    return (1 - x) * np.exp(-x)
+
+
+def burst(ms, low, high):
+    """Noise that is loudest at once and falls to a third every `ms` milliseconds."""
+    sec = ms * 7 / 1000
+    band = butter(2, [low, high], "band", fs=RATE, output="sos")
+    n = sosfiltfilt(band, rng.standard_normal(int(sec * RATE) + 4000))[2000:-2000]
+    # Pushed into saturation, so the noise is dense and loud instead of a few lone peaks.
+    return np.tanh(n / np.abs(n).max() * 4) * np.exp(-t(sec)[: len(n)] * 1000 / ms)
+
+
+def tail(sec, start, end):
+    """The shot rolling through a wet cave: noise that gets darker as it dies."""
+    x = t(sec)
+    n = rng.standard_normal(len(x))
+    parts = [sosfiltfilt(butter(2, [90, hz], "band", fs=RATE, output="sos"), n) for hz in (start, (start * end) ** 0.5, end)]
+    u = x / sec
+    dark = np.clip(1 - 3 * u, 0, 1) * parts[0] + np.interp(u, [0, 0.33, 0.8], [0.3, 1, 0]) * parts[1] + np.clip(u * 2, 0, 1) * parts[2]
+    ramp = np.clip(x / 0.012, 0, 1)
+    return dark / np.abs(dark).max() * np.exp(-x * 6 / sec) * ramp
+
+
+def crumble(sec, grains, low, high):
+    """Bits of membrane breaking off: many tiny knocks, fewer and fewer."""
+    out = np.zeros(int(sec * RATE) + 2000)
+    for at in np.sort(rng.exponential(sec / 4, grains)):
+        if at < sec:
+            g = burst(rng.uniform(1.5, 4), low, high) * rng.uniform(0.3, 1) * (1 - at / sec)
+            i = int(at * RATE)
+            out[i : i + len(g)] += g[: len(out) - i]
+    return out / np.abs(out).max()
+
+
+def hard(drive, *layers):
+    """Pushed into saturation, which squeezes the peak and makes the whole sound louder."""
+    a = mix(*layers)
+    return np.tanh(a / np.abs(a).max() * drive)
+
+
 BEEP = 392  # the ward's one pitch: the monitors beep on it and the flatline holds it
 
-# The last layer of each sound is quiet "air" that keeps it from sounding muffled.
 SOUNDS = {
-    "shoot": mix((0, 1, drop(0.13, 190, 62, 30)), (0, 0.55, noise(0.09, 120, 620)), (0, 0.8, noise(0.07, 500, 1700))),
-    "hit": mix((0, 0.8, drop(0.08, 150, 80, 40)), (0, 0.6, noise(0.06, 150, 560)), (0, 0.6, noise(0.04, 500, 1600))),
-    "weak": mix((0, 1, drop(0.12, 260, 105, 34)), (0.045, 0.7, drop(0.1, 170, 80, 30)), (0, 0.4, noise(0.07, 150, 650)), (0, 1.3, noise(0.05, 550, 1700))),
-    "kill": mix((0, 1, drop(0.34, 130, 42, 14)), (0, 0.85, noise(0.24, 110, 520)), (0.07, 0.45, noise(0.26, 90, 320)), (0, 1.2, noise(0.18, 450, 1600))),
-    "whoosh": mix((0, 1, breath(0.26, 160, 520)), (0, 0.45, breath(0.26, 500, 1500))),
-    "land": mix((0, 1, drop(0.16, 105, 48, 26)), (0, 0.35, noise(0.08, 90, 380)), (0, 0.9, noise(0.07, 400, 1400))),
-    "reload": mix((0, 0.8, drop(0.07, 170, 95, 40)), (0, 0.6, noise(0.05, 160, 600)), (0.17, 1, drop(0.1, 130, 70, 34)), (0.17, 0.6, noise(0.07, 120, 480)), (0, 0.9, noise(0.04, 550, 1700)), (0.17, 0.9, noise(0.05, 500, 1500))),
-    "hook": mix((0, 0.9, drop(0.14, 160, 60, 26)), (0.02, 0.7, breath(0.34, 140, 480)), (0.02, 0.45, breath(0.34, 500, 1500))),
-    "organ_heart": mix((0, 1, drop(0.24, 88, 46, 16)), (0.2, 0.75, drop(0.26, 74, 40, 16)), (0, 0.25, noise(0.1, 70, 260)), (0, 0.6, noise(0.09, 350, 1000))),
-    "organ_lungs": mix((0, 1, breath(0.6, 120, 420)), (0, 0.5, drop(0.3, 80, 45, 12)), (0, 0.35, breath(0.6, 400, 1200))),
-    "organ_liver": mix((0, 1, drop(0.42, 96, 38, 9)), (0, 0.5, noise(0.34, 70, 260)), (0, 0.6, noise(0.2, 350, 1000))),
+    # The four guns: pressure wave, crack, chest thump, the action moving, and the cave answering.
+    "gun_macrophage": hard(1.6, (0, 0.8, blast(0.5)), (0, 1, burst(13, 900, 9000)), (0, 0.55, drop(0.16, 230, 62, 34)), (0, 0.4, burst(38, 200, 2400)), (0.055, 0.12, burst(5, 1200, 5000)), (0.01, 0.4, tail(0.42, 4200, 500))),
+    "gun_neutrophil": hard(1.5, (0, 0.8, blast(0.25)), (0, 1, burst(8, 1400, 12000)), (0, 0.45, drop(0.09, 280, 95, 48)), (0, 0.35, burst(20, 350, 3200)), (0.03, 0.14, burst(4, 1500, 6000)), (0.008, 0.26, tail(0.2, 5000, 800))),
+    "gun_bcell": hard(1.8, (0, 1, blast(0.2)), (0, 1.1, burst(15, 1600, 14000)), (0, 0.6, drop(0.24, 210, 50, 26)), (0, 0.5, burst(55, 250, 3800)), (0.17, 0.07, burst(6, 1000, 4500)), (0.26, 0.08, burst(7, 800, 4000)), (0.012, 0.6, tail(0.95, 5200, 380))),
+    "gun_nkt": hard(2, (0, 1, blast(0.7)), (0, 1.1, burst(22, 700, 10000)), (0.007, 0.6, burst(18, 900, 9000)), (0, 0.75, drop(0.28, 170, 44, 22)), (0, 0.6, burst(60, 140, 2000)), (0.012, 0.6, tail(0.6, 3600, 350))),
+    # Flesh being hit and burst.
+    "hit": hard(1.4, (0, 0.6, blast(0.3)), (0, 0.8, burst(5, 1000, 9000)), (0, 0.6, drop(0.09, 230, 95, 44)), (0, 0.4, burst(15, 250, 2000))),
+    "weak": hard(1.6, (0, 0.8, blast(0.25)), (0, 1.1, burst(8, 1500, 12000)), (0, 0.55, drop(0.15, 300, 100, 36)), (0.03, 0.6, burst(12, 600, 6000)), (0.03, 0.35, drop(0.12, 180, 75, 30))),
+    "kill": hard(1.8, (0, 0.9, blast(0.6)), (0, 1.1, burst(16, 900, 11000)), (0, 0.7, drop(0.32, 190, 46, 20)), (0.02, 0.5, burst(40, 220, 3200)), (0.035, 0.8, crumble(0.34, 34, 700, 8000)), (0.02, 0.4, tail(0.45, 3000, 400))),
+    "whoosh": mix((0, 1, breath(0.24, 160, 600)), (0, 0.6, breath(0.24, 600, 6000))),
+    "land": hard(1.3, (0, 0.5, blast(0.8)), (0, 0.7, drop(0.17, 135, 50, 28)), (0, 0.6, burst(9, 500, 5000)), (0.01, 0.3, crumble(0.12, 10, 500, 5000))),
+    "reload": hard(1.3, (0, 0.5, blast(0.25)), (0, 0.8, burst(5, 1200, 8000)), (0, 0.4, drop(0.06, 230, 120, 50)), (0.17, 0.7, blast(0.3)), (0.17, 1, burst(8, 900, 9000)), (0.17, 0.6, drop(0.1, 180, 85, 38))),
+    "hook": hard(1.5, (0, 0.8, blast(0.4)), (0, 1, burst(9, 900, 9000)), (0, 0.55, drop(0.15, 200, 70, 28)), (0.02, 0.5, breath(0.34, 250, 5000))),
+    # The organ taking damage: big, low and close.
+    "organ_heart": hard(2, (0, 1, drop(0.26, 105, 44, 16)), (0, 0.4, burst(12, 250, 4000)), (0.2, 0.8, drop(0.28, 86, 38, 16)), (0.2, 0.3, burst(12, 200, 3000))),
+    "organ_lungs": hard(1.8, (0, 0.9, breath(0.6, 160, 3500)), (0, 0.8, drop(0.3, 100, 45, 12)), (0, 0.4, burst(14, 300, 5000))),
+    "organ_liver": hard(2, (0, 1, drop(0.42, 112, 38, 9)), (0, 0.6, burst(16, 250, 4000)), (0.02, 0.4, crumble(0.4, 24, 250, 3000))),
     # The lobby. Beeps stay low and soft; the flatline is two last beats and then the held tone.
     "beep": tone(0.13, BEEP, 0.025),
     "chime": mix((0, 1, tone(0.5, 330, 0.12)), (0.42, 0.9, tone(0.8, 262, 0.2))),
@@ -86,36 +135,62 @@ SOUNDS = {
     "flatline": mix((0, 0.8, tone(0.13, BEEP, 0.025)), (1.0, 0.7, tone(0.13, BEEP, 0.025)), (2.3, 0.9, tone(4.6, BEEP, 0.03) * np.minimum(1, (4.6 - t(4.6)) / 2.2))),
 }
 LOOPS = {"room"}
+SOFT = {"beep", "chime", "vent", "room", "flatline"}  # the lobby stays calm: nothing above 1.8 kHz
+SLOW = SOFT | {"whoosh", "organ_heart", "organ_lungs", "organ_liver"}  # no crack
 
 
-def finish(a, looped=False):
-    low = butter(4, 1800, "low", fs=RATE, output="sos")
-    if looped:
+def finish(name, a):
+    low = butter(4, 1800 if name in SOFT else 15000, "low", fs=RATE, output="sos")
+    if name in LOOPS:
         a = sosfiltfilt(low, np.tile(a, 3))[len(a) : 2 * len(a)]
         return a / np.abs(a).max() * 0.89
     a = sosfiltfilt(low, np.pad(a, (0, RATE // 50)))
     ramp = min(len(a) // 4, RATE // 60)
-    a[:60] *= np.linspace(0, 1, 60)
+    # A click of a fade-in would blunt the crack, so only the calm sounds get one.
+    start = 60 if name in SOFT else 4
+    a[:start] *= np.linspace(0, 1, start)
     a[-ramp:] *= np.linspace(1, 0, ramp)
     a = np.tanh(a / np.abs(a).max() * 1.4)
-    return a / np.abs(a).max() * 0.89
+    return a / np.abs(a).max() * 0.94
+
+
+def spikes(a):
+    """Slices of the sound with a high pitch in them: one that towers over its neighbours, as in a squeak."""
+    size, found = 2048, 0
+    pad = np.pad(a, (0, size))
+    b = np.fft.rfftfreq(size, 1 / RATE)
+    for i in range(0, len(a), size // 2):
+        f = np.abs(np.fft.rfft(pad[i : i + size] * np.hanning(size))) ** 2
+        k = np.where(b > 900)[0][f[b > 900].argmax()]
+        found += f[k] > 60 * np.median(f[k - 40 : k + 40]) and f[k] > 0.05 * f.max() and f.max() > 1e-3
+    return found
 
 
 def check(name, a):
     power = np.abs(np.fft.rfft(a)) ** 2
     hz = np.fft.rfftfreq(len(a), 1 / RATE)
-    high = power[hz > 2200].sum() / power.sum()
-    clear = power[hz > 700].sum() / power.sum()
     peak = hz[power.argmax()]
-    assert high < 0.01, f"{name}: {high:.1%} of the energy is above 2.2 kHz"
+    crack = power[hz > 2000].sum() / power.sum()
+    high = spikes(a)
+    top = np.abs(a).max()
+    attack = np.argmax(np.abs(a) > 0.7 * top) / RATE * 1000
+    loud = 20 * np.log10(np.sqrt(np.mean(a[: int(0.05 * RATE)] ** 2)))
+    print(f"{name:15} {len(a) / RATE:5.2f}s  loudest {peak:4.0f} Hz  above 2 kHz {crack:6.1%}  attack {attack:5.1f} ms  first 50 ms {loud:5.1f} dB  spikes {high}")
     assert peak < 450, f"{name}: loudest pitch is {peak:.0f} Hz"
-    print(f"{name:12} {len(a) / RATE:.2f}s  loudest {peak:4.0f} Hz  above 700 Hz {clear:.1%}  above 2.2 kHz {high:.3%}")
+    assert high < 2, f"{name}: there is a high pitch in it"
+    if name in SOFT:
+        assert crack < 0.01, f"{name}: too bright for the lobby"
+    elif name not in SLOW:
+        assert attack < 4, f"{name}: takes {attack:.1f} ms to hit"
+        assert crack > 0.04, f"{name}: muffled"
 
 
 if __name__ == "__main__":
+    squeak = np.sin(2 * np.pi * np.cumsum(np.linspace(1500, 2600, 6000)) / RATE) * 0.3
+    assert spikes(finish("hit", mix((0, 1, SOUNDS["kill"]), (0.1, 1, squeak)))) > 1, "the squeak check is blind"
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     for name, raw in SOUNDS.items():
-        a = finish(raw, name in LOOPS)
+        a = finish(name, raw)
         check(name, a)
         wavfile.write(out / f"{name}.wav", RATE, (a * 32767).astype(np.int16))

@@ -2028,12 +2028,12 @@ feedbackRemote.OnClientEvent:Connect(function(kind: string)
 	if kind == "weakpoint_kill" then
 		hitmarker.TextColor3 = Color3.fromRGB(255, 72, 64)
 		hitmarker.TextSize = 36
-		Sfx.play("weak", 0.4)
-		Sfx.play("kill", 0.6)
+		Sfx.play("weak", 0.45)
+		Sfx.play("kill", 0.75)
 	elseif kind == "kill" then
 		hitmarker.TextColor3 = Color3.fromRGB(255, 72, 64)
 		hitmarker.TextSize = 32
-		Sfx.play("kill", 0.5)
+		Sfx.play("kill", 0.65)
 	elseif kind == "weakpoint" then
 		hitmarker.TextColor3 = C.Gold
 		hitmarker.TextSize = 34
@@ -2549,11 +2549,7 @@ RunService.RenderStepped:Connect(function(dt)
 		GunFeel.fire(mode, cf, vmMuzzleFlash.Position)
 		muzzleSplat.Color = ColorSequence.new(vmChamber.Color:Lerp(Color3.new(1, 1, 1), 0.35))
 		muzzleSplat:Emit(1)
-		Sfx.play(
-			"shoot",
-			0.5,
-			(if classId == "NKT" or classId == "BCell" then 0.78 else 0.94) + math.random() * 0.06
-		)
+		Sfx.play(`gun_{classId}`, 0.75 * Tuning.Sound.Guns, 0.95 + math.random() * 0.05)
 		fireRemote:FireServer(cf.Position, cf.LookVector)
 	end
 end)

@@ -2,6 +2,7 @@
 
 local Difficulty = require("./Difficulty")
 local Stages = require("./Stages")
+local W = require("./Tuning").Waves
 
 export type Phase = "Hub" | "Testing" | "Waiting" | "Wave" | "Adaptation" | "Victory" | "Defeat"
 
@@ -37,6 +38,7 @@ export type State = {
 	squadSize: number,
 	remainingSpawns: { string },
 	spawnInterval: number,
+	maxAlive: number,
 	activeEnemies: number,
 	pendingPicks: { [number]: boolean },
 	adaptationTimer: number,
@@ -252,11 +254,9 @@ local function buildWavesForStage(stageId: string): { WaveDef }
 	}
 end
 
-WaveState.WAVES = buildWavesForStage("heart")
-
-function WaveState.scaleCount(baseCount: number, squadSize: number): number
-	local clamped = math.clamp(squadSize, 1, 4)
-	return math.max(1, math.floor(baseCount * (1 + 0.5 * (clamped - 1)) + 0.5))
+-- How many times the wave list a squad faces.
+function WaveState.crowd(squadSize: number, level: Difficulty.Level): number
+	return (W.Solo + W.PerExtraPlayer * (math.clamp(squadSize, 1, 4) - 1)) * level.count
 end
 
 function WaveState.new(squadSize: number): State
@@ -270,6 +270,7 @@ function WaveState.new(squadSize: number): State
 		squadSize = math.clamp(squadSize, 1, 4),
 		remainingSpawns = {},
 		spawnInterval = 1.5,
+		maxAlive = W.AliveMax,
 		activeEnemies = 0,
 		pendingPicks = {},
 		adaptationTimer = 0,
@@ -314,7 +315,14 @@ function WaveState.startNextWave(state: State, squadSize: number): boolean
 	state.squadSize = math.clamp(squadSize, 1, 4)
 	state.waveIndex = nextIndex
 	state.phase = "Wave"
-	state.spawnInterval = waveDef.spawnInterval
+	local crowd = WaveState.crowd(state.squadSize, state.level)
+	state.spawnInterval = waveDef.spawnInterval / crowd -- a bigger wave comes in faster, not for longer
+	state.maxAlive = math.min(
+		W.AliveMax,
+		math.round(
+			(W.AliveSolo + W.AlivePerExtraPlayer * (state.squadSize - 1)) * state.level.count
+		)
+	)
 	state.pendingPicks = {}
 	state.adaptationTimer = 0
 	state.remainingSpawns = {}
@@ -323,7 +331,7 @@ function WaveState.startNextWave(state: State, squadSize: number): boolean
 	local counts: { { enemyId: string, left: number } } = {}
 	local total = 0
 	for _, entry in waveDef.spawns do
-		local scaled = WaveState.scaleCount(entry.count, state.squadSize)
+		local scaled = math.max(1, math.round(entry.count * crowd))
 		table.insert(counts, { enemyId = entry.enemyId, left = scaled })
 		total += scaled
 	end
@@ -340,7 +348,11 @@ function WaveState.startNextWave(state: State, squadSize: number): boolean
 end
 
 function WaveState.popSpawn(state: State): string?
-	if state.phase ~= "Wave" or #state.remainingSpawns == 0 then
+	if
+		state.phase ~= "Wave"
+		or #state.remainingSpawns == 0
+		or state.activeEnemies >= state.maxAlive
+	then
 		return nil
 	end
 	local enemyId = table.remove(state.remainingSpawns, 1)

@@ -57,7 +57,7 @@ Studio & Git notes:
 | `src/shared/Classes.luau` | 4 unlocked classes (`Macrophage`, `Neutrophil`, `BCell`, `NKT`), weapon modes, ADS FOV, shotgun pellets/spread, active abilities |
 | `src/shared/Adaptations.luau` | **38** active behavioral adaptations (`Macrophage`: 11, `Neutrophil`: 9, `BCell`: 9, `NKT`: 9) — zero flat stat filler, zero death-contingent cards |
 | `src/shared/CombatMath.luau` | Pure math helpers (no `Vector3` global so Lune runs cleanly): hit resolution, weakpoint mult, reload/fire-rate scaling, B-Cell kill scaling & chain params, NKT hook range & 1s refund check, fire-rate check (`acceptShot`), 3D swim pose & obstacle steering |
-| `src/shared/Stages.luau` | 3 stages (`heart`, `lungs`, `liver`), 4 pathogen species per stage, organ max HP & spawn radii |
+| `src/shared/Stages.luau` | 3 stages (`heart`, `lungs`, `liver`), 4 pathogen species per stage, organ max HP, `tough` multipliers |
 | `src/shared/Difficulty.luau` | Easy, Medium and Hard, multiplied by each organ's `tough` numbers in `Stages`: health, harm, speed, how much the organ regains between waves, DNA |
 | `src/client/Comfort.client.luau` | The two comfort switches shown at a bed: still arena (whole squad) and no clustered textures (this device only) |
 | `src/shared/Progression.luau` | DNA costs, the ten levels, and every class's perks, gun and ultimates as data (`TRACKS`). `BUILT` says which levels work in the game yet; the others read "In development" |
@@ -84,7 +84,7 @@ Studio & Git notes:
 | `assets/sculta/` | `.sculta` source scripts, `.glb` exports, `.png` previews. `fx_props` holds the loose pieces used by effects (nucleoid, chunk, shred, claw) |
 | `src/shared/SceneGrade.luau`, `src/server/BioDetail.luau` | Colour grade per place; generator for villi, capillaries, tendons and beads |
 | `assets/textures/` | Tissue colour maps, baked PBR maps, light shaft, and `bake_pbr.py` that makes them (needs numpy and pillow). `bake_models.py` paints the Sculta models, `make_fx.py` draws the effect sprites (both also need scipy) |
-| `assets/audio/make_sfx.py` | Synthesises all sounds and refuses to write one with energy above 2.2 kHz or a loudest pitch above 450 Hz (needs numpy and scipy) |
+| `assets/audio/make_sfx.py` | Synthesises all sounds and refuses to write one with a high pitch in it, a combat sound that starts slowly or a muffled one (needs numpy and scipy) |
 | `assets/ui/` | Hand-drawn HUD PNGs (`abilityready.png`, `abilitydown.png`, `ammocounter.png`, `ammocounter_empty.png`, `ammocounter_bullets.png`, 6 `cell*.png`, `hud_slot*.png`) |
 | `docs/adaptation-review.html` | Self-contained adaptation feedback tool (`localStorage` + Copy Markdown); covers original Macrophage/Neutrophil pool (update if reviewing B-Cell/NKT) |
 
@@ -102,7 +102,9 @@ Studio & Git notes:
 
 ### Stages & Pathogens
 - **Order, easiest first:** lungs, liver, heart (`Stages.LIST`; the lobby shows the wards in that order). The lobby widens by one ward per entry.
-- **Difficulty is the bed:** each ward has an Easy, a Medium and a Hard bed. Harder means tougher and faster enemies, not more of them. Between waves the organ regains 50%, 25% or 0% of what it lost.
+- **Difficulty is the bed:** each ward has an Easy, a Medium and a Hard bed. Harder means more enemies first (×1, 1.3, 1.7; liver ×1.1, heart ×1.2 on top) and slightly tougher, faster ones second. Between waves the organ regains 50%, 25% or 0% of what it lost.
+- **Squad size** (`Tuning.Waves`): one player faces 0.6 of the wave list, and each teammate adds 0.5. A whole match is 170 enemies solo on Easy lungs, 349 solo on Hard heart. Bigger waves come in faster, not for longer. At most 20 are alive at once solo on Easy, never more than 60; the others wait.
+- **Spawns:** every hole is at least 135 studs from the organ, twice the longest enemy shot, and holes within 70 studs of a player stay shut. Far from their target enemies swim 1.6 times as fast, so waves do not drag. No wall is closer than about 190 studs.
 - **Heart (`heart`):** `Staphylococcus`, `Streptococcus`, `Salmonella`, `EColi` (`360` organ HP)
 - **Lungs (`lungs`):** `Streptococcus`, `Staphylococcus`, `Klebsiella`, `Tuberculosis` (`380` organ HP)
 - **Liver (`liver`):** `Salmonella`, `Staphylococcus`, `Streptococcus`, `Klebsiella` (`400` organ HP)
@@ -112,7 +114,7 @@ Studio & Git notes:
 - **Servers:** one Roblox place, three kinds of server. The public **lobby**, a private **match** per squad, and a private **lab**. The first player to arrive decides the kind from their teleport data (`Travel.read`), which is only trusted on a reserved server or in Studio. `Workspace.Phase` starts as `Hub`, `Waiting` or `Testing` accordingly.
 - **Lobby:** three wards at the far wall, each with one bed per difficulty. The harder the bed, the sicker its patient. Every bed has a random patient (name, age, pulse, one or two illnesses); when a squad leaves with a patient the next one is admitted. Stepping on a bed's pad starts a countdown (15 s, 5 s when four are on), then that group travels together. Left wall: four tubes with the playable cells, `E` at a tube takes that class. Right wall: six enemy tubes. Back wall: the Testing Lab door with its own pad, and two sealed doors (Wing B, Wing C) kept free for later features. `Dr. Ryan` opens the class comparison, `Dr. Bernstein` shows what lives in each organ. The match waits up to 20 s for the squad, and everyone returns to a lobby 12 s after the final report.
 - **Comfort switches:** `ComfortStill` and `ComfortSmooth` are player attributes that travel with the player. If anyone in the squad wants stillness, `Workspace.ArenaStill` is set and `Flesh` leaves everything at rest. The smooth look swaps `HepaticTissue` for a rust-tinted `AlveolarMembrane` and hides villi, beads and bubbles.
-- **DNA and levels:** each class has its own DNA. A kill gives its killer 1 × the difficulty's DNA number (1 on Easy lungs, 3 on Hard heart) and everyone else in the squad a third. It is kept after a defeat; the lab gives none. Burn kills count for whoever lit the fire. Ten levels cost 8,100 DNA in total.
+- **DNA and levels:** each class has its own DNA. A kill gives its killer 1 × the difficulty's DNA number (1.65 on Easy lungs, 2.44 on Hard heart; harder beds also have more to kill, so a whole solo match is about 280 against 850) and everyone else in the squad a third. It is kept after a defeat; the lab gives none. Burn kills count for whoever lit the fire. Ten levels cost 8,100 DNA in total.
 - **What works so far:** level 2 (+5% fire rate, or move speed for Neutrophil and Natural Killer T), level 4 (+10% reload speed), levels 6 and 8 (one reroll each per match). Everybody counts as level 10 in the lab.
 - **Loadout:** `Q` / gamepad `Y` / tap at a cell tube, or the button on Dr. Ryan's cards. Choices are free to change, in the lobby or the lab only; the server checks the level.
 - **Saving:** on leaving, before every trip, every 2 minutes and at shutdown. Clients read the player attributes `Dna_<class>`, `Picks_<class>`, `Level`, `Rerolls` and `ProgressState`.
@@ -172,8 +174,9 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 
 ### Audio (`Sfx.luau`, made by `make_sfx.py`)
 - Lobby: Beep `79663410255395`, Chime `77261442177365`, Ventilator `106014462352099`, Room hum `124400784521951`. Defeat: Flatline `84664650169570`
-- Shoot `90897126659080`, Hit and footstep `127180965396646`, Weakpoint `116489201335235`, Kill `140307617941448`, Whoosh `71776495317051`, Land `76997835064738`, Reload `90510651972328`, Hook `131535615307511`
-- Organ damage: Heart `109530376956929`, Lungs `72234329624181`, Liver `73598509045899`
+- Guns: Macrophage `87615039417429`, Neutrophil `124619454588365`, B-Cell `88380476225135`, NKT `110712166520716`
+- Hit `85104445466635`, Weakpoint `127804572967614`, Kill `89848463272041`, Whoosh `78432040715013`, Land `106423285688749`, Reload `70969558609542`, Hook `124077584601916`, Footstep `127180965396646`
+- Organ damage: Heart `89344777619476`, Lungs `127469869554392`, Liver `128100524990138`
 
 ---
 
@@ -193,7 +196,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 2. **All transient FX belong in `Workspace.ImmuneActiveFx`** — `clearEntities()` wipes it on victory and defeat so `NETosisTrap` never lingers.
 3. **Hitbox lookups use `findEnemyAncestor(inst)`** (not `FindFirstAncestorOfClass("Model")`), because Sculta models nest inside a `Visual` child model.
 4. **Collidable terrain hills use native `Enum.PartType.Ball`** (not `SpecialMesh(Sphere)` on blocks, which create invisible 90° ledges).
-5. **Arenas are sealed by solid `780×28×780` `DomeCapCenter` + `780×18×780` `ArenaFloorCap`** with tall upright `OrgWall_*` cylinders (zero sky gaps, zero wall-tilt snagging).
+5. **Arenas are sealed by solid `880×28×880` `DomeCapCenter` + `880×18×880` `ArenaFloorCap`** with tall upright `OrgWall_*` cylinders (zero sky gaps, zero wall-tilt snagging).
 6. **Lab `AllyDummy` sits on `LabFloor` (`Y = 0`)** with `LabRimBase` lowered to `Y = -1.85` (top `-0.10`) so it never clips into the base.
 7. **Always reset `CameraType = Custom` & `CameraSubject = ownHum`** when alive (prevents stuck organ-spectate camera).
 8. **Pre-existing asset warning:** Studio console occasionally logs `102286707305265` (`No asset content representation found`); this predates Milestones 12–14.
@@ -205,7 +208,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Decided:** the cut Macrophage `Overclocked Golgi` slot stays empty for now.
 - **Decided:** B-Cell kill scaling is additive (`+5%` per `10` kills, capped at `100%`), resets every run, and ignores Testing Lab kills.
 - **Decided:** phones are a target platform. Touch controls were checked in Studio's iPhone 17 Pro simulator, not yet on a real phone.
-- **First guesses to test:** level costs, `TEAM_SHARE`, `SMALL` and `LARGE` (`Progression.luau`), the three difficulties (`Difficulty.luau`) and each organ's `tough` (`Stages.luau`).
+- **First guesses to test:** everything in `Tuning.Waves`, `Tuning.Sound.Guns`, level costs, `TEAM_SHARE`, `SMALL` and `LARGE` (`Progression.luau`), the three difficulties (`Difficulty.luau`) and each organ's `tough` (`Stages.luau`).
 - **Open options for the user** (all in `Tuning.luau`): auto-fire on by default, aim or slide as hold instead of tap, button size, everything in `Tuning.Movement`, `Tuning.Feel` (set parts to 0 for motion sickness) and `Tuning.Arena`, and the strength of each visual layer (`Tuning.Visuals`: grade, bloom, vein glow and pulse, light shafts, amount of detail).
 - **Not checked:** frame rate of the new visuals on a real phone. The arena gained about 1,000 small parts; lower `Tuning.Visuals.Detail` first if phones struggle.
 - **Balance to watch:** players are much faster than before, so enemies hit them less often. Enemy numbers have not been changed for this.
@@ -242,6 +245,10 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 ## 9. Lessons Learned
 
 - **`InputAndHud` is near Luau's 200-local limit.** Put new client features in their own script and find HUD pieces by name.
+- **Squeaky is a pitch, muffled is missing noise.** We first avoided squeaks by cutting everything above 1.8 kHz, which also removed the crack that makes a gun feel close. Noise has no pitch, so it may go up to 15 kHz; only high *tones* are banned.
+- **Saturate the crack, not the whole mix.** Driving everything together let the bass win: 2% of the energy was crack, against 25 to 50% now.
+- **One player per sound cuts its own tail.** Fast guns need several voices taking turns, and a limiter behind them.
+- **Measure from the objective when placing spawns.** Placing them as a share of the wall's distance put some 28 to 80 studs from the organ, inside the enemies' firing range.
 - **Save what was earned, not the total.** `Progress` adds new DNA to whatever is stored. A trip has two servers saving the same player around the same moment, and a total from the older one would undo the newer one.
 - **A failed load must not look like an empty save.** The player keeps earning, choices are refused, and the next save still only adds.
 - **Studio screenshots leave out every `BillboardGui`**, including proximity prompts. Check those by pressing the key or by eye.
@@ -309,7 +316,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Each organ moves by its own rhythm:** the heart thumps, the lungs breathe, the liver crawls. Glow and motion share the same beat.
 - **Comfort is part of the ward:** the switches sit at the bed, in the lobby's medical style, and never cost DNA or difficulty.
 - **Movement is momentum:** the player keeps speed by chaining slide, jump and wall. No slam, no stamina bar.
-- **Sound is low and dull:** thuds, booms, breaths and rustles heard through tissue. Nothing squeaky, squelchy, wet-rubbery or high-pitched, ever. The sound generator and the filter in `Sfx.luau` both enforce it.
+- **Guns crack, flesh bursts, the ward stays soft.** Combat sounds are close to real guns: instant, bright noise over a low thump, one voice per class. Lobby sounds stay below 1.8 kHz. Nothing squeaky, squelchy or with a high pitch, ever; the generator enforces it.
 - **Guns are grown, not built:** muscle, bone ribs and tendon around a glowing chamber. No metal, no straight edges.
 - **Each pathogen has one colour and one silhouette**, with inked creases and lit ridges like the walls. The glowing knot of DNA inside is the weak point.
 - **Effects are drawn matter, not light:** inked splats, torn membrane, chunks and DNA strands. A kill bursts the cell and throws its nucleoid out. No neon lines or plain spheres.

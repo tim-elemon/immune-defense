@@ -1,5 +1,5 @@
 --!strict
--- Every game sound. They are synthesised by assets/audio/make_sfx.py, which refuses anything high-pitched:
+-- Every game sound. They are synthesised by assets/audio/make_sfx.py, which refuses anything with a high pitch:
 -- no squeaks, squelches or bubble pops. Never play one faster than normal, that raises its pitch.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -7,18 +7,21 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local S = require(Shared:WaitForChild("Tuning")).Sound
 
 local IDS = {
-	shoot = 90897126659080,
-	hit = 127180965396646,
-	weak = 116489201335235,
-	kill = 140307617941448,
-	whoosh = 71776495317051,
-	land = 76997835064738,
-	step = 127180965396646, -- the hit thud, very quiet
-	reload = 90510651972328,
-	hook = 131535615307511,
-	heart = 109530376956929,
-	lungs = 72234329624181,
-	liver = 73598509045899,
+	gun_Macrophage = 87615039417429,
+	gun_Neutrophil = 124619454588365,
+	gun_BCell = 88380476225135,
+	gun_NKT = 110712166520716,
+	hit = 85104445466635,
+	weak = 127804572967614,
+	kill = 89848463272041,
+	whoosh = 78432040715013,
+	land = 106423285688749,
+	step = 127180965396646, -- a soft thud: footsteps should not crack
+	reload = 70969558609542,
+	hook = 124077584601916,
+	heart = 89344777619476,
+	lungs = 127469869554392,
+	liver = 128100524990138,
 	flatline = 84664650169570,
 	beep = 79663410255395,
 	chime = 77261442177365,
@@ -58,22 +61,35 @@ local function connect(from: Instance, to: Instance)
 	wire.TargetInstance = to
 	wire.Parent = from
 end
-connect(muffle, out)
+-- Shots, hits and kills land on top of each other. Without a limit the sum would crackle.
+local limiter = Instance.new("AudioLimiter")
+limiter.MaxLevel = -1
+limiter.Parent = out
+connect(muffle, limiter)
+connect(limiter, out)
 
-local players: { [string]: AudioPlayer } = {}
+-- A few copies of each, so that the next shot does not cut off the one before it.
+local VOICES = 4
+local players: { [string]: { AudioPlayer } } = {}
+local nextVoice: { [string]: number } = {}
 for name, id in IDS do
-	local sound = Instance.new("AudioPlayer")
-	sound.Name = `Sfx_{name}`
-	sound.Asset = `rbxassetid://{id}`
-	sound.Parent = Workspace
-	connect(sound, muffle)
-	players[name] = sound
+	players[name] = {}
+	nextVoice[name] = 0
+	for i = 1, VOICES do
+		local sound = Instance.new("AudioPlayer")
+		sound.Name = `Sfx_{name}`
+		sound.Asset = `rbxassetid://{id}`
+		sound.Parent = Workspace
+		connect(sound, muffle)
+		players[name][i] = sound
+	end
 end
 
 local Sfx = {}
 
 function Sfx.play(name: string, volume: number, speed: number?)
-	local sound = players[name]
+	nextVoice[name] = nextVoice[name] % VOICES + 1
+	local sound = players[name][nextVoice[name]]
 	sound.Volume = volume * S.Volume
 	sound.PlaybackSpeed = math.min(speed or 1, 1)
 	sound.TimePosition = 0
@@ -82,13 +98,13 @@ end
 
 -- Endless background noise.
 function Sfx.loop(name: string, volume: number)
-	players[name].Looping = true
 	Sfx.play(name, volume)
+	players[name][nextVoice[name]].Looping = true
 end
 
 -- A sound that comes from a place: heard next to the part, gone `reach` studs away. Call the result to play it.
 function Sfx.at(name: string, part: Instance, volume: number, reach: number): () -> ()
-	local sound = players[name]:Clone()
+	local sound = players[name][1]:Clone()
 	sound:ClearAllChildren()
 	sound.Volume = volume * S.Volume
 	sound.Parent = part

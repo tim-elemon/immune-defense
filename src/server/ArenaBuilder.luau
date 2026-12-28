@@ -49,33 +49,36 @@ end
 local LAB_CENTER = Vector3.new(460, 0, 420)
 local LAB_SPAWN_POS = Vector3.new(460, 4, 456)
 
+-- The silhouettes below keep their shape, but no wall is closer to the organ than about MIN_RADIUS.
+local MIN_RADIUS = 190
+
 -- Organ-accurate chamber silhouettes (dual-lobe Lungs, wedge dual-lobe Liver, ventricular Heart).
 local function stagePerimeterRadius(stageId: string, theta: number): number
 	if stageId == "lungs" then
 		-- Two main lung-shaped alveolar chambers (left & right along X) joined by a bronchial bridge.
 		local lobeX = math.abs(math.cos(theta))
 		local bridgePinch = math.abs(math.sin(theta))
-		return 104
-			+ 132 * (lobeX ^ 0.65)
-			- 18 * (bridgePinch ^ 1.8)
-			+ 18 * math.sin(2 * theta + 0.6)
-			+ 10 * math.cos(5 * theta - 0.4)
+		return MIN_RADIUS
+			+ 0.7
+				* (32 + 132 * (lobeX ^ 0.65) - 18 * (bridgePinch ^ 1.8) + 18 * math.sin(
+					2 * theta + 0.6
+				) + 10 * math.cos(5 * theta - 0.4))
 	elseif stageId == "liver" then
 		-- Asymmetric hepatic wedge: broad right lobe (+X) tapering into smaller left lobe (-X).
 		local rightBias = math.max(0, math.cos(theta))
 		local leftBias = math.max(0, -math.cos(theta))
-		return 146
-			+ 86 * (rightBias ^ 0.85)
-			- 18 * (leftBias ^ 1.4)
-			+ 24 * math.sin(2 * theta + 0.7)
-			+ 16 * math.cos(3 * theta - 0.5)
+		return MIN_RADIUS
+			+ 0.8
+				* (23 + 86 * (rightBias ^ 0.85) - 18 * (leftBias ^ 1.4) + 24 * math.sin(
+					2 * theta + 0.7
+				) + 16 * math.cos(3 * theta - 0.5))
 	end
 	-- Ventricular Heart silhouette: wider base, asymmetric left/right chambers tapering at apex.
-	return 178
-		+ 42 * math.cos(theta - 0.4)
-		+ 36 * math.cos(2 * theta + 0.7)
-		+ 24 * math.sin(3 * theta + 1.5)
-		+ 14 * math.cos(4 * theta - 1.1)
+	return MIN_RADIUS
+		+ 0.8
+			* (57 + 42 * math.cos(theta - 0.4) + 36 * math.cos(2 * theta + 0.7) + 24 * math.sin(
+				3 * theta + 1.5
+			) + 14 * math.cos(4 * theta - 1.1))
 end
 
 local function applyBioMaterial(part: BasePart, variantName: string, fallback: Enum.Material)
@@ -360,7 +363,7 @@ local function addProceduralDetail(
 )
 	local detail = Instance.new("ProceduralModel")
 	detail.Name = "ProceduralBioVfx"
-	detail.Size = Vector3.new(540, wallHeight, 540)
+	detail.Size = Vector3.new(660, wallHeight, 660)
 	detail:SetAttribute(
 		"Seed",
 		if stageId == "lungs" then 2027 elseif stageId == "liver" then 3039 else 1013
@@ -379,14 +382,14 @@ end
 function ArenaBuilder.getFloorY(stageId: string, x: number, z: number): number
 	local phase = if stageId == "lungs" then 1.4 elseif stageId == "liver" then 2.6 else 0.3
 	local dist = math.sqrt(x * x + z * z)
-	local bowl = math.clamp((dist - 24) / 175, 0, 1) * 11.5
+	local bowl = math.clamp((dist - 24) / 240, 0, 1) * 11.5
 	local swell = math.sin(x * 0.032 + phase) * math.cos(z * 0.030 - phase) * 5.2
 		+ math.sin((x + z) * 0.022 + phase * 0.7) * 3.4
 	local crest = math.max(0, 1 - dist / 28) * 3.5
 	if stageId == "lungs" then
 		-- Slight twin alveolar basin dips left/right separated by the central bronchial saddle.
-		local leftDip = math.exp(-(((x + 115) ^ 2 + z ^ 2) / 9800)) * -4.2
-		local rightDip = math.exp(-(((x - 115) ^ 2 + z ^ 2) / 9800)) * -4.2
+		local leftDip = math.exp(-(((x + 160) ^ 2 + z ^ 2) / 16000)) * -4.2
+		local rightDip = math.exp(-(((x - 160) ^ 2 + z ^ 2) / 16000)) * -4.2
 		local ridge = math.exp(-(x * x / 1800)) * math.clamp((math.abs(z) - 24) / 60, 0, 1) * 7.5
 		return bowl + swell + crest + leftDip + rightDip + ridge
 	elseif stageId == "liver" then
@@ -403,7 +406,7 @@ end
 function ArenaBuilder.getCeilingY(stageId: string, x: number, z: number, wallHeight: number): number
 	local phase = if stageId == "lungs" then 0.9 elseif stageId == "liver" then 2.1 else 0.4
 	local dist = math.sqrt(x * x + z * z)
-	local vault = math.max(0, 1 - (dist / 220) ^ 2) * 24
+	local vault = math.max(0, 1 - (dist / 310) ^ 2) * 24
 	local wave = math.sin(x * 0.028 + phase) * math.cos(z * 0.026 - phase) * 9.5
 		+ math.cos((x - z) * 0.019 + phase) * 6.0
 	return wallHeight - 10 + vault + wave
@@ -517,7 +520,7 @@ local function buildOrganicChamber(
 		arena,
 		"FloorCore",
 		4,
-		540,
+		700,
 		CFrame.new(0, -30, 0),
 		Color3.fromRGB(58, 44, 50),
 		floorMat,
@@ -539,12 +542,12 @@ local function buildOrganicChamber(
 	-- One continuous floor: big spheres on a tight grid, each riding the same height field (OrganMotion).
 	local rng =
 		Random.new(if stageId == "lungs" then 501 elseif stageId == "liver" then 607 else 409)
-	local gap = 28
-	for row = -12, 12 do
-		for col = -11, 11 do
+	local gap = 38
+	for row = -11, 11 do
+		for col = -10, 10 do
 			local x = (col + (row % 2) * 0.5) * gap + rng:NextNumber(-3, 3)
 			local z = row * gap * 0.866 + rng:NextNumber(-3, 3)
-			local radius = rng:NextNumber(58, 70)
+			local radius = rng:NextNumber(79, 95)
 			if
 				math.sqrt(x * x + z * z)
 				< stagePerimeterRadius(stageId, math.atan2(z, x)) + gap * 0.5
@@ -571,7 +574,7 @@ local function buildOrganicChamber(
 	local theta, column = 0, 0
 	while theta < math.pi * 2 - 0.08 do
 		for row = 0, 3 do
-			local radius = rng:NextNumber(27, 34)
+			local radius = rng:NextNumber(33, 41)
 			local y = -4 + row * 32 + (column % 2) * 16
 			local r = stagePerimeterRadius(stageId, theta) - 24 - rng:NextNumber(0, 6) + radius
 			local ribbed = rng:NextNumber() < 0.3
@@ -591,7 +594,7 @@ local function buildOrganicChamber(
 		-- Even spacing along an outline that is not a circle.
 		local r = stagePerimeterRadius(stageId, theta)
 		local slope = (stagePerimeterRadius(stageId, theta + 0.01) - r) / 0.01
-		theta += 33 / math.sqrt(r * r + slope * slope)
+		theta += 42 / math.sqrt(r * r + slope * slope)
 		column += 1
 	end
 
@@ -600,13 +603,13 @@ local function buildOrganicChamber(
 		local theta = (i / segs) * math.pi * 2
 		local r = stagePerimeterRadius(stageId, theta)
 		local nextR = stagePerimeterRadius(stageId, theta + (math.pi * 2 / segs))
-		local back = 18 -- behind the moving bulges
+		local back = 24 -- behind the moving bulges
 		local x, z = math.cos(theta) * (r + back), math.sin(theta) * (r + back)
 		local nx, nz =
 			math.cos(theta + math.pi * 2 / segs) * (nextR + back),
 			math.sin(theta + math.pi * 2 / segs) * (nextR + back)
 		local chord = Vector2.new(nx - x, nz - z).Magnitude
-		local diam = math.max(38, chord * 1.48)
+		local diam = math.max(38, chord * 1.4)
 		local hVar = wallHeight + math.sin(i * 1.7) * 10
 		local wColor = if i % 2 == 0 then wallColorA else wallColorB
 		makeCylinder(
@@ -701,7 +704,7 @@ local function buildOrganicChamber(
 	end
 	for i = 0, 3 do
 		local a = (i / 4) * math.pi * 2 + 0.62
-		local r = stagePerimeterRadius(stageId, a) * 0.66
+		local r = math.max(Tuning.Waves.SafeDistance, stagePerimeterRadius(stageId, a) * 0.66)
 		local x, z = math.cos(a) * r, math.sin(a) * r
 		local fy = ArenaBuilder.getFloorY(stageId, x, z)
 		local pos = Vector3.new(x, fy + 0.5, z)
@@ -724,7 +727,7 @@ local function buildOrganicChamber(
 	end
 	for i = 0, 4 do
 		local a = (i / 5) * math.pi * 2 + 0.4
-		local r = if i == 0 then 28 else stagePerimeterRadius(stageId, a) * 0.52
+		local r = math.max(Tuning.Waves.SafeDistance, stagePerimeterRadius(stageId, a) * 0.6)
 		local pos = Vector3.new(math.cos(a) * r, wallHeight - 10, math.sin(a) * r)
 		local normal = Vector3.new(0, -1, 0)
 		buildSpawnTunnel(
@@ -759,7 +762,7 @@ local function buildOrganicChamber(
 	-- Solid flat outer roof slab completely sealing every arena against sky gaps.
 	local roofCap = Instance.new("Part")
 	roofCap.Name = "DomeCapCenter"
-	roofCap.Size = Vector3.new(780, 28, 780)
+	roofCap.Size = Vector3.new(880, 28, 880)
 	roofCap.Position = Vector3.new(0, wallHeight + 16, 0)
 	roofCap.Anchored = true
 	roofCap.CanCollide = true
@@ -770,7 +773,7 @@ local function buildOrganicChamber(
 	-- Solid floor under-slab so no sky ever peeks beneath sloped hills or tunnel mouths.
 	local floorCap = Instance.new("Part")
 	floorCap.Name = "ArenaFloorCap"
-	floorCap.Size = Vector3.new(780, 18, 780)
+	floorCap.Size = Vector3.new(880, 18, 880)
 	floorCap.Position = Vector3.new(0, -42, 0)
 	floorCap.Anchored = true
 	floorCap.CanCollide = true
@@ -787,9 +790,9 @@ local function buildOrganicChamber(
 		local rad = stagePerimeterRadius(stageId, a) * rFrac
 		local cx, cz = math.cos(a) * rad, math.sin(a) * rad
 		local cy = ArenaBuilder.getCeilingY(stageId, cx, cz, wallHeight)
-		local sx = rngCeil:NextNumber(86, 146)
+		local sx = rngCeil:NextNumber(118, 198)
 		local sy = rngCeil:NextNumber(38, 62)
-		local sz = rngCeil:NextNumber(82, 140)
+		local sz = rngCeil:NextNumber(112, 190)
 		local lobe = makeBlob(
 			ceilingFlesh,
 			`DomeLobe_{i}`,
@@ -803,7 +806,7 @@ local function buildOrganicChamber(
 		)
 		Flesh.mark(lobe, "ceiling")
 	end
-	for i = 1, 14 do
+	for i = 1, 20 do
 		local a = rngCeil:NextNumber(0, math.pi * 2)
 		local rad = stagePerimeterRadius(stageId, a) * rngCeil:NextNumber(0.18, 0.74)
 		local sx, sz = math.cos(a) * rad, math.sin(a) * rad
@@ -825,7 +828,7 @@ local function buildOrganicChamber(
 	end
 
 	-- Cover: pillars stand still, mounds ride the floor.
-	local coverCount = if stageId == "liver" then 9 elseif stageId == "lungs" then 8 else 8
+	local coverCount = if stageId == "liver" then 13 else 12
 	for i = 1, coverCount do
 		local theta = (i * 2.39996)
 			+ (if stageId == "lungs" then 0.8 elseif stageId == "liver" then 1.9 else 0.1)
@@ -893,7 +896,7 @@ local function buildOrganicChamber(
 		wallMat,
 		veinColor
 	)
-	addAmbientMotes(arena, Vector3.new(0, 46, 0), 155, lightColor)
+	addAmbientMotes(arena, Vector3.new(0, 46, 0), 215, lightColor)
 	addBloodstreamBubbles(arena, stageId, lightColor)
 end
 
@@ -1235,47 +1238,27 @@ function ArenaBuilder.buildWorld(
 	}
 end
 
--- Clearance-checked 3D spawn sampling preferring wall tunnels, floor burrows, and ceiling caverns.
-function ArenaBuilder.sampleSpawn(
-	stageId: string,
-	obstacles: { CoverObstacle }?,
-	enemyRadius: number?,
-	spawnPoints: { SpawnPoint }?
-): Vector3
-	if spawnPoints and #spawnPoints > 0 then
-		local sp = spawnPoints[math.random(1, #spawnPoints)]
-		local jitter = Vector3.new(math.random(-3, 3), math.random(-2, 2), math.random(-3, 3))
-		if sp.kind == "floor" then
-			jitter = Vector3.new(math.random(-3, 3), math.random(0, 4), math.random(-3, 3))
-		elseif sp.kind == "ceiling" then
-			jitter = Vector3.new(math.random(-4, 4), math.random(-4, 0), math.random(-4, 4))
+-- A random hole in the wall, floor or ceiling, away from the players as long as there is one.
+function ArenaBuilder.sampleSpawn(spawnPoints: { SpawnPoint }, players: { Vector3 }): Vector3
+	local free = {}
+	for _, sp in spawnPoints do
+		local near = false
+		for _, pos in players do
+			near = near or (sp.pos - pos).Magnitude < Tuning.Waves.PlayerDistance
 		end
-		return sp.pos + jitter
-	end
-	local pad = (enemyRadius or 7) + 6
-	for _ = 1, 24 do
-		local theta = math.random() * math.pi * 2
-		local maxR = stagePerimeterRadius(stageId, theta)
-		local r = maxR * (0.58 + math.random() * 0.20)
-		local x, z = math.cos(theta) * r, math.sin(theta) * r
-		local clear = true
-		if obstacles then
-			for _, obs in obstacles do
-				local d = Vector2.new(x - obs.pos.X, z - obs.pos.Z).Magnitude
-				if d < obs.radius + pad then
-					clear = false
-					break
-				end
-			end
-		end
-		if clear then
-			return Vector3.new(x, ArenaBuilder.getFloorY(stageId, x, z) + math.random(6, 48), z)
+		if not near then
+			table.insert(free, sp)
 		end
 	end
-	local theta = math.random() * math.pi * 2
-	local r = stagePerimeterRadius(stageId, theta) * 0.68
-	local x, z = math.cos(theta) * r, math.sin(theta) * r
-	return Vector3.new(x, ArenaBuilder.getFloorY(stageId, x, z) + 22, z)
+	local from = if #free > 0 then free else spawnPoints
+	local sp = from[math.random(1, #from)]
+	local jitter = Vector3.new(math.random(-3, 3), math.random(-2, 2), math.random(-3, 3))
+	if sp.kind == "floor" then
+		jitter = Vector3.new(math.random(-3, 3), math.random(0, 4), math.random(-3, 3))
+	elseif sp.kind == "ceiling" then
+		jitter = Vector3.new(math.random(-4, 4), math.random(-4, 0), math.random(-4, 4))
+	end
+	return sp.pos + jitter
 end
 
 return ArenaBuilder

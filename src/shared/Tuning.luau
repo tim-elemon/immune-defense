@@ -76,8 +76,22 @@ Tuning.Lobby = {
 
 Tuning.Sound = {
 	Volume = 1,
+	Guns = 1, -- your own shots against everything else
 	Ward = 1, -- the lobby's beeps, ventilators, chime and hum; 0 is silent
-	CutAbove = 2600, -- nothing above this pitch (Hz) is ever heard; lower is more muffled
+	CutAbove = 16000, -- nothing above this pitch (Hz) is ever heard; lower is more muffled
+}
+
+-- How many enemies come and from how far. One "share" is the wave list in WaveState, multiplied by the difficulty.
+Tuning.Waves = {
+	Solo = 0.6, -- share of the wave list one player faces
+	PerExtraPlayer = 0.5, -- added for each teammate
+	AliveSolo = 20, -- the most enemies alive at once; the others wait until some have died
+	AlivePerExtraPlayer = 10,
+	AliveMax = 60, -- however hard the match is; lower it if phones struggle
+	SafeDistance = 135, -- studs between the organ and the nearest hole enemies come out of
+	PlayerDistance = 70, -- holes closer than this to a player stay shut
+	FarFrom = 125, -- enemies further than this from their target swim FarSpeed times as fast
+	FarSpeed = 1.6,
 }
 
 -- The living arena. All players and the server must share these values.

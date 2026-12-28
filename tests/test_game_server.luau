@@ -6,6 +6,7 @@ local Adaptations = require("../src/shared/Adaptations")
 local Boarding = require("../src/shared/Boarding")
 local Classes = require("../src/shared/Classes")
 local CombatMath = require("../src/shared/CombatMath")
+local Difficulty = require("../src/shared/Difficulty")
 local Progression = require("../src/shared/Progression")
 local Stages = require("../src/shared/Stages")
 local Tuning = require("../src/shared/Tuning")
@@ -651,7 +652,7 @@ step(3)
 assert(phase() == "Wave", "a full squad must not wait")
 
 -- The bed decides how tough the enemies are, and the comfort switches arrive with the players.
-local function firstEnemy(difficulty)
+local function waveSize(difficulty)
 	boot({
 		kind = "match",
 		stageId = "lungs",
@@ -664,16 +665,9 @@ local function firstEnemy(difficulty)
 	step(3)
 	step(1)
 	assert(workspace:GetAttribute("ArenaStill") and player:GetAttribute("ComfortSmooth"))
-	local shots = 0
-	local target = liveEnemies()[1]
-	while target.Parent do
-		step(0.2)
-		shoot(target:FindFirstChild("Body"))
-		shots += 1
-	end
-	return shots
+	return workspace:GetAttribute("RemainingSpawns") + #liveEnemies()
 end
-assert(firstEnemy("hard") > firstEnemy("easy"), "a hard bed must have tougher enemies")
+assert(waveSize("hard") > waveSize("easy"), "a hard bed must have more enemies")
 boot(two, 2)
 step(0.1)
 step(3)
@@ -712,11 +706,12 @@ while prey.Parent do
 	shoot(prey:FindFirstChild("Weakpoint"))
 end
 local mine, share = squad[1]:GetAttribute("Dna_Macrophage"), squad[2]:GetAttribute("Dna_Macrophage")
-assert(math.abs(mine - 3) < 1e-6 and math.abs(share - 1) < 1e-6, `{mine} {share}`)
+local worth = Difficulty.of("heart", "hard").dna
+assert(math.abs(mine - worth) < 1e-6 and math.abs(share - worth / 3) < 1e-6, `{mine} {share}`)
 store.User_1 = { dna = { Macrophage = 100, NKT = 7 }, picks = {}, comfort = {} } -- another server was here meanwhile
 players.PlayerRemoving.fire(squad[1])
 assert(
-	store.User_1.dna.Macrophage == 103 and store.User_1.dna.NKT == 7,
+	math.abs(store.User_1.dna.Macrophage - 100 - worth) < 1e-6 and store.User_1.dna.NKT == 7,
 	"saving must add, not overwrite"
 )
 
@@ -726,7 +721,7 @@ step(121)
 assert(store.User_2 == nil)
 storeFails = false
 step(121)
-assert(math.abs(store.User_2.dna.Macrophage - 1) < 1e-6)
+assert(math.abs(store.User_2.dna.Macrophage - worth / 3) < 1e-6)
 
 -- Choices: only in the lobby, only at the right level, and they come along.
 Progression.BUILT[3] = true

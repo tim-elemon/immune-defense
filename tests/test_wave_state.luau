@@ -2,11 +2,12 @@ local Stages = require("../src/shared/Stages")
 local WaveState = require("../src/shared/WaveState")
 
 local function drainWave(st, players)
-	while WaveState.popSpawn(st) do
-	end
-	while st.activeEnemies > 0 do
+	repeat
+		while WaveState.popSpawn(st) do
+		end
+		assert(st.activeEnemies <= st.maxAlive)
 		WaveState.onEnemyRemoved(st, players)
-	end
+	until st.activeEnemies == 0
 end
 
 assert(#Stages.LIST == 3)
