@@ -8,6 +8,30 @@ local UiStyle = {}
 UiStyle.HUD_SLOT_IMAGE = "rbxassetid://125327624128567"
 UiStyle.HUD_SLOT_SELECTED_IMAGE = "rbxassetid://109430215027860"
 
+-- Hand-drawn Cell Integrity sprites replacing the flat player health bar.
+UiStyle.CELL_HEALTHY_IMAGE = "rbxassetid://92443945294202"
+UiStyle.CELL_DAMAGED_IMAGE = "rbxassetid://118947428105654"
+UiStyle.CELL_HURT_IMAGE = "rbxassetid://121129361061022"
+UiStyle.CELL_CRITICAL_IMAGE = "rbxassetid://103654906534015"
+UiStyle.CELL_DEAD_IMAGE = "rbxassetid://102329620900248"
+
+-- Organic, non-robotic rounded biological typography across the entire game.
+UiStyle.FONT_TITLE = Enum.Font.FredokaOne
+UiStyle.FONT_BODY = Enum.Font.Nunito
+
+function UiStyle.cellImageForRatio(ratio: number): string
+	if ratio <= 0 then
+		return UiStyle.CELL_DEAD_IMAGE
+	elseif ratio <= 0.25 then
+		return UiStyle.CELL_CRITICAL_IMAGE
+	elseif ratio <= 0.50 then
+		return UiStyle.CELL_HURT_IMAGE
+	elseif ratio <= 0.75 then
+		return UiStyle.CELL_DAMAGED_IMAGE
+	end
+	return UiStyle.CELL_HEALTHY_IMAGE
+end
+
 UiStyle.COLORS = {
 	Glass = Color3.fromRGB(24, 15, 20), -- deep plum-charcoal interior backing
 	GlassRaised = Color3.fromRGB(40, 22, 30), -- raised wine-plum hover state

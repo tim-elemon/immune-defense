@@ -16,6 +16,14 @@ export type CoverObstacle = {
 	topY: number,
 }
 
+export type ShiftingObstacle = {
+	parts: { { part: BasePart, offset: Vector3 } },
+	obstacleIndex: number?,
+	variants: { { pos: Vector3, topY: number } },
+	currentPos: Vector3,
+	targetPos: Vector3,
+}
+
 export type BreathingPart = {
 	part: BasePart,
 	basePos: Vector3,
@@ -33,6 +41,7 @@ export type SpawnPoint = {
 export type BuildCallbacks = {
 	onSelectClass: (player: Player, classId: string) -> (),
 	onSelectStage: (player: Player, stageId: string) -> (),
+	onOpenMenu: (player: Player, kind: "class" | "stage") -> (),
 	onDeploy: (player: Player) -> (),
 	onEnterLab: (player: Player) -> (),
 	onReturnHub: (player: Player) -> (),
@@ -42,6 +51,7 @@ export type BuildCallbacks = {
 export type BuiltWorld = {
 	organPart: BasePart,
 	obstacles: { CoverObstacle },
+	shiftingObstacles: { ShiftingObstacle },
 	breathingParts: { BreathingPart },
 	spawnPoints: { SpawnPoint },
 	wallHeight: number,
@@ -56,10 +66,14 @@ export type BuiltWorld = {
 
 local ArenaBuilder = {}
 
+function ArenaBuilder.getVariationIndex(waveIndex: number): number
+	return ((math.max(1, waveIndex) - 1) % 4) + 1
+end
+
 local HUB_CENTER = Vector3.new(0, 0, 420)
 local HUB_SPAWN_POS = Vector3.new(0, 4, 444)
 local LAB_CENTER = Vector3.new(460, 0, 420)
-local LAB_SPAWN_POS = Vector3.new(460, 4, 460)
+local LAB_SPAWN_POS = Vector3.new(460, 4, 456)
 
 -- Asymmetric organic perimeter radii (zero squares, zero symmetry, zero sharp corners).
 local function stagePerimeterRadius(stageId: string, theta: number): number
@@ -308,7 +322,7 @@ function ArenaBuilder.makeLabel(
 	label.BackgroundColor3 = Color3.fromRGB(24, 15, 20)
 	label.TextColor3 = Color3.fromRGB(248, 240, 228)
 	label.TextScaled = true
-	label.Font = Enum.Font.GothamBold
+	label.Font = Enum.Font.FredokaOne
 	label.Text = text
 	label.Parent = gui
 	local corner = Instance.new("UICorner")
@@ -331,7 +345,7 @@ local function addPadSurfaceText(pad: BasePart, text: string, maxDist: number)
 	lbl.BackgroundTransparency = 1
 	lbl.TextColor3 = Color3.fromRGB(248, 240, 228)
 	lbl.TextScaled = true
-	lbl.Font = Enum.Font.GothamBold
+	lbl.Font = Enum.Font.FredokaOne
 	lbl.Rotation = 90
 	lbl.Text = text
 	lbl.Parent = sg
@@ -546,6 +560,7 @@ local function buildOrganicChamber(
 	veinColor: Color3,
 	wallHeight: number,
 	obstacles: { CoverObstacle },
+	shiftingObstacles: { ShiftingObstacle },
 	breathingParts: { BreathingPart },
 	spawnPoints: { SpawnPoint }
 )
@@ -870,18 +885,30 @@ local function buildOrganicChamber(
 		st:SetAttribute("BioPhase", rngCeil:NextNumber(0, math.pi * 2))
 	end
 
-	-- Asymmetric organic interior cover mounds and curved stalks (true smooth Ball mounds!).
+	-- Asymmetric organic interior cover mounds and curved stalks (shift across 4 wave variations!).
 	local coverCount = if stageId == "liver" then 9 elseif stageId == "lungs" then 8 else 8
 	for i = 1, coverCount do
-		local theta = (i * 2.39996)
+		local baseTheta = (i * 2.39996)
 			+ (if stageId == "lungs" then 0.8 elseif stageId == "liver" then 1.9 else 0.1)
-		local frac = 0.30 + ((i * 37) % 100) / 100 * 0.22
-		local cr = stagePerimeterRadius(stageId, theta) * frac
-		local px, pz = math.cos(theta) * cr, math.sin(theta) * cr
-		local fy = ArenaBuilder.getFloorY(stageId, px, pz)
-		if i % 3 == 0 then
-			local d = 14 + (i % 4) * 3.5
-			makeCylinder(
+		local baseFrac = 0.30 + ((i * 37) % 100) / 100 * 0.22
+		local variants: { { pos: Vector3, topY: number } } = {}
+		local isPillar = (i % 3 == 0)
+		local d = 14 + (i % 4) * 3.5
+		local rad = 11 + (i % 4) * 2.2
+		for v = 1, 4 do
+			local vt = baseTheta + (v - 1) * 0.72 + (if i % 2 == 0 then 0.15 else -0.15) * (v - 1)
+			local vf = math.clamp(baseFrac + (if v % 2 == 0 then 0.08 else -0.04), 0.24, 0.56)
+			local vr = stagePerimeterRadius(stageId, vt) * vf
+			local vx, vz = math.cos(vt) * vr, math.sin(vt) * vr
+			local vfy = ArenaBuilder.getFloorY(stageId, vx, vz)
+			table.insert(variants, {
+				pos = Vector3.new(vx, vfy, vz),
+				topY = if isPillar then wallHeight else vfy + rad * 0.62,
+			})
+		end
+		local px, pz, fy = variants[1].pos.X, variants[1].pos.Z, variants[1].pos.Y
+		if isPillar then
+			local pil = makeCylinder(
 				arena,
 				`OrganPillar_{i}`,
 				wallHeight + 28,
@@ -893,7 +920,7 @@ local function buildOrganicChamber(
 				Enum.Material.Leather,
 				true
 			)
-			makeBlob(
+			local node = makeBlob(
 				arena,
 				`PillarNode_{i}`,
 				Vector3.new(d * 1.45, d * 1.1, d * 1.4),
@@ -907,8 +934,17 @@ local function buildOrganicChamber(
 				obstacles,
 				{ pos = Vector3.new(px, fy, pz), radius = d * 0.65 + 4.0, topY = wallHeight }
 			)
+			table.insert(shiftingObstacles, {
+				parts = {
+					{ part = pil, offset = Vector3.new(0, wallHeight * 0.48 - fy, 0) },
+					{ part = node, offset = Vector3.new(0, 14 + (i % 3) * 6, 0) },
+				},
+				obstacleIndex = #obstacles,
+				variants = variants,
+				currentPos = variants[1].pos,
+				targetPos = variants[1].pos,
+			})
 		else
-			local rad = 11 + (i % 4) * 2.2
 			local mound = makeBlob(
 				arena,
 				`TissueMound_{i}`,
@@ -924,7 +960,15 @@ local function buildOrganicChamber(
 				radius = rad + 2.5,
 				topY = fy + rad * 0.62,
 			})
-			local _ = mound
+			table.insert(shiftingObstacles, {
+				parts = {
+					{ part = mound, offset = Vector3.new(0, -rad * 0.38, 0) },
+				},
+				obstacleIndex = #obstacles,
+				variants = variants,
+				currentPos = variants[1].pos,
+				targetPos = variants[1].pos,
+			})
 		end
 	end
 
@@ -995,85 +1039,538 @@ local function placeOrganObjective(
 	return organ
 end
 
-local function buildRoundedRoom(
-	arena: Folder,
-	prefix: string,
-	center: Vector3,
-	rx: number,
-	rz: number,
-	height: number,
-	floorColor: Color3,
-	wallColor: Color3,
-	lightColor: Color3
-)
-	makeCylinder(
+-- Simple stylized R6-like medical researcher NPC with lab coat & ProximityPrompt.
+local function buildDoctorNpc(
+	parent: Instance,
+	name: string,
+	roleTitle: string,
+	pos: Vector3,
+	facePos: Vector3,
+	coatAccent: Color3,
+	promptAction: string,
+	onTrigger: (player: Player) -> ()
+): Model
+	local npc = Instance.new("Model")
+	npc.Name = name
+	local cf = CFrame.lookAt(pos, Vector3.new(facePos.X, pos.Y, facePos.Z))
+
+	local function part(n: string, sz: Vector3, off: CFrame, col: Color3, mat: Enum.Material?): Part
+		local p = Instance.new("Part")
+		p.Name = n
+		p.Size = sz
+		p.CFrame = cf * off
+		p.Anchored = true
+		p.CanCollide = true
+		p.Color = col
+		p.Material = mat or Enum.Material.SmoothPlastic
+		p.Parent = npc
+		return p
+	end
+
+	-- Lab coat torso, trousers, legs, arms, head, visor glasses, accent badge.
+	part(
+		"LeftLeg",
+		Vector3.new(0.95, 2.0, 0.95),
+		CFrame.new(-0.52, 1.0, 0),
+		Color3.fromRGB(58, 72, 86)
+	)
+	part(
+		"RightLeg",
+		Vector3.new(0.95, 2.0, 0.95),
+		CFrame.new(0.52, 1.0, 0),
+		Color3.fromRGB(58, 72, 86)
+	)
+	local torso = part(
+		"Torso",
+		Vector3.new(2.2, 2.4, 1.2),
+		CFrame.new(0, 3.2, 0),
+		Color3.fromRGB(244, 248, 252)
+	)
+	part(
+		"CoatSkirt",
+		Vector3.new(2.3, 1.1, 1.3),
+		CFrame.new(0, 1.9, 0),
+		Color3.fromRGB(240, 245, 250)
+	)
+	part(
+		"LeftArm",
+		Vector3.new(0.85, 2.1, 0.85),
+		CFrame.new(-1.55, 3.15, 0),
+		Color3.fromRGB(244, 248, 252)
+	)
+	part(
+		"RightArm",
+		Vector3.new(0.85, 2.1, 0.85),
+		CFrame.new(1.55, 3.15, 0),
+		Color3.fromRGB(244, 248, 252)
+	)
+	part(
+		"ScrubTie",
+		Vector3.new(0.5, 1.4, 0.15),
+		CFrame.new(0, 3.3, -0.62),
+		coatAccent,
+		Enum.Material.Neon
+	)
+	local head = part(
+		"Head",
+		Vector3.new(1.55, 1.55, 1.55),
+		CFrame.new(0, 5.2, 0),
+		Color3.fromRGB(224, 186, 158)
+	)
+	local hMesh = Instance.new("SpecialMesh")
+	hMesh.MeshType = Enum.MeshType.Head
+	hMesh.Scale = Vector3.new(1.1, 1.1, 1.1)
+	hMesh.Parent = head
+	part(
+		"Glasses",
+		Vector3.new(1.3, 0.34, 0.25),
+		CFrame.new(0, 5.28, -0.78),
+		Color3.fromRGB(64, 212, 232),
+		Enum.Material.Glass
+	)
+	part(
+		"HairCap",
+		Vector3.new(1.62, 0.55, 1.62),
+		CFrame.new(0, 5.75, 0.08),
+		Color3.fromRGB(62, 52, 48)
+	)
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = promptAction
+	prompt.ObjectText = roleTitle
+	prompt.MaxActivationDistance = 14
+	prompt.HoldDuration = 0
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = torso
+	prompt.Triggered:Connect(onTrigger)
+
+	ArenaBuilder.makeLabel(head, roleTitle, 1.9, 210, 48, false)
+	npc.PrimaryPart = torso
+	npc.Parent = parent
+	return npc
+end
+
+-- Build the clean sterile Hospital / Sci-Fi Research Lab Hub + Patient Bed + Walk-In Test Tube.
+local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks: BuildCallbacks)
+	local floor = Instance.new("Part")
+	floor.Name = "HubFloor"
+	floor.Size = Vector3.new(96, 2, 84)
+	floor.Position = HUB_CENTER + Vector3.new(0, -1, 0)
+	floor.Anchored = true
+	floor.Color = Color3.fromRGB(156, 172, 186)
+	floor.Material = Enum.Material.SmoothPlastic
+	floor.Parent = arena
+
+	-- Subtle teal floor aisle guide strip leading from spawn to the patient bed.
+	local guide = Instance.new("Part")
+	guide.Name = "HubAisle"
+	guide.Size = Vector3.new(8, 0.08, 44)
+	guide.Position = HUB_CENTER + Vector3.new(0, 0.04, 6)
+	guide.Anchored = true
+	guide.CanCollide = false
+	guide.Color = Color3.fromRGB(112, 206, 218)
+	guide.Material = Enum.Material.Neon
+	guide.Transparency = 0.62
+	guide.Parent = arena
+
+	-- Sterile laboratory walls with cyan glass observation strips.
+	local wallData = {
+		{ Vector3.new(0, 14, -41), Vector3.new(98, 28, 2) },
+		{ Vector3.new(0, 14, 41), Vector3.new(98, 28, 2) },
+		{ Vector3.new(-48, 14, 0), Vector3.new(2, 28, 84) },
+		{ Vector3.new(48, 14, 0), Vector3.new(2, 28, 84) },
+	}
+	for idx, wd in wallData do
+		local w = Instance.new("Part")
+		w.Name = `HubWall_{idx}`
+		w.Size = wd[2]
+		w.Position = HUB_CENTER + wd[1]
+		w.Anchored = true
+		w.Color = Color3.fromRGB(188, 202, 214)
+		w.Material = Enum.Material.SmoothPlastic
+		w.Parent = arena
+		-- Crisp teal accent band around lab perimeter.
+		local band = Instance.new("Part")
+		band.Size = Vector3.new(wd[2].X + 0.2, 1.2, wd[2].Z + 0.2)
+		band.Position = HUB_CENTER + Vector3.new(wd[1].X, 11, wd[1].Z)
+		band.Anchored = true
+		band.CanCollide = false
+		band.Color = Color3.fromRGB(68, 178, 198)
+		band.Material = Enum.Material.Neon
+		band.Transparency = 0.40
+		band.Parent = arena
+	end
+
+	-- Ceiling & soft clinical fluorescent light panels.
+	local ceil = Instance.new("Part")
+	ceil.Name = "HubCeiling"
+	ceil.Size = Vector3.new(98, 2, 84)
+	ceil.Position = HUB_CENTER + Vector3.new(0, 28, 0)
+	ceil.Anchored = true
+	ceil.Color = Color3.fromRGB(184, 198, 210)
+	ceil.Material = Enum.Material.SmoothPlastic
+	ceil.Parent = arena
+	for _, lx in { -22, 0, 22 } do
+		for _, lz in { -18, 14 } do
+			local panel = Instance.new("Part")
+			panel.Size = Vector3.new(12, 0.5, 4)
+			panel.Position = HUB_CENTER + Vector3.new(lx, 26.8, lz)
+			panel.Anchored = true
+			panel.CanCollide = false
+			panel.Color = Color3.fromRGB(222, 242, 250)
+			panel.Material = Enum.Material.Neon
+			panel.Transparency = 0
+			panel.Parent = arena
+			local pl = Instance.new("PointLight")
+			pl.Color = Color3.fromRGB(228, 244, 255)
+			pl.Brightness = 1.05
+			pl.Range = 68
+			pl.Parent = panel
+		end
+	end
+
+	local hubSpawn = Instance.new("SpawnLocation")
+	hubSpawn.Name = "HubSpawn"
+	hubSpawn.Size = Vector3.new(8, 0.4, 8)
+	hubSpawn.Position = HUB_CENTER + Vector3.new(0, 0.2, 26)
+	hubSpawn.Anchored = true
+	hubSpawn.Neutral = true
+	hubSpawn.Color = Color3.fromRGB(92, 198, 214)
+	hubSpawn.Material = Enum.Material.Neon
+	hubSpawn.Transparency = 0.55
+	hubSpawn.Parent = arena
+
+	-- HOSPITAL PATIENT BED (representing the patient whose organs you are defending!).
+	local bedPos = HUB_CENTER + Vector3.new(0, 0, -24)
+	local function bedPart(
+		n: string,
+		sz: Vector3,
+		off: Vector3,
+		col: Color3,
+		mat: Enum.Material?
+	): Part
+		local p = Instance.new("Part")
+		p.Name = n
+		p.Size = sz
+		p.Position = bedPos + off
+		p.Anchored = true
+		p.Color = col
+		p.Material = mat or Enum.Material.SmoothPlastic
+		p.Parent = arena
+		return p
+	end
+	bedPart(
+		"BedFrame",
+		Vector3.new(8, 1.2, 15),
+		Vector3.new(0, 2.2, 0),
+		Color3.fromRGB(96, 114, 128),
+		Enum.Material.Metal
+	)
+	bedPart(
+		"BedHeadboard",
+		Vector3.new(8.2, 5.2, 0.8),
+		Vector3.new(0, 3.6, -7.4),
+		Color3.fromRGB(148, 166, 180)
+	)
+	bedPart(
+		"BedFootboard",
+		Vector3.new(8.2, 3.4, 0.8),
+		Vector3.new(0, 2.8, 7.4),
+		Color3.fromRGB(148, 166, 180)
+	)
+	bedPart(
+		"BedMattress",
+		Vector3.new(7.4, 1.1, 13.8),
+		Vector3.new(0, 3.2, 0),
+		Color3.fromRGB(224, 232, 238)
+	)
+	bedPart(
+		"BedPillow",
+		Vector3.new(5.4, 0.9, 2.6),
+		Vector3.new(0, 4.0, -5.0),
+		Color3.fromRGB(246, 248, 252)
+	)
+	-- Resting patient silhouette under teal clinical blanket.
+	bedPart(
+		"PatientBlanket",
+		Vector3.new(6.8, 1.6, 8.8),
+		Vector3.new(0, 4.1, 1.8),
+		Color3.fromRGB(62, 146, 162),
+		Enum.Material.Fabric
+	)
+	local pHead = bedPart(
+		"PatientHead",
+		Vector3.new(2.0, 2.0, 2.0),
+		Vector3.new(0, 4.65, -4.6),
+		Color3.fromRGB(218, 182, 154)
+	)
+	pHead.Shape = Enum.PartType.Ball
+	-- IV drip pole & glowing saline bag.
+	bedPart(
+		"IvPole",
+		Vector3.new(0.3, 10.5, 0.3),
+		Vector3.new(-6.0, 5.25, -4.5),
+		Color3.fromRGB(198, 208, 216),
+		Enum.Material.Metal
+	)
+	bedPart(
+		"IvBag",
+		Vector3.new(1.1, 1.8, 0.5),
+		Vector3.new(-5.4, 9.2, -4.5),
+		Color3.fromRGB(128, 236, 248),
+		Enum.Material.Neon
+	).Transparency =
+		0.25
+	bedPart(
+		"IvTube",
+		Vector3.new(0.12, 4.5, 0.12),
+		Vector3.new(-4.8, 6.2, -4.5),
+		Color3.fromRGB(200, 238, 248),
+		Enum.Material.Glass
+	)
+	-- Bedside ECG heart-rate monitor with live readout.
+	local mon = bedPart(
+		"VitalsMonitor",
+		Vector3.new(4.2, 3.2, 1.2),
+		Vector3.new(7.4, 6.2, -5.0),
+		Color3.fromRGB(32, 42, 52),
+		Enum.Material.Metal
+	)
+	bedPart(
+		"MonitorStand",
+		Vector3.new(0.45, 4.8, 0.45),
+		Vector3.new(7.4, 2.4, -5.0),
+		Color3.fromRGB(178, 188, 198),
+		Enum.Material.Metal
+	)
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = Enum.NormalId.Back
+	sg.Parent = mon
+	local vitals = Instance.new("TextLabel")
+	vitals.Size = UDim2.fromScale(1, 1)
+	vitals.BackgroundColor3 = Color3.fromRGB(14, 26, 30)
+	vitals.TextColor3 = Color3.fromRGB(92, 238, 162)
+	vitals.Font = Enum.Font.FredokaOne
+	vitals.TextScaled = true
+	vitals.Text = `PATIENT #07\nTARGET: {stage.shortLabel}\n--/\\/\\--/\\/\\--`
+	vitals.Parent = sg
+	ArenaBuilder.makeLabel(pHead, "PATIENT #07 (DEFEND)", 3.0, 230, 56, false)
+
+	-- Class Selection NPC (left) & Level/Organ Selection NPC (right).
+	buildDoctorNpc(
 		arena,
-		`{prefix}Floor`,
-		3,
-		math.max(rx, rz) * 2.15,
-		CFrame.new(center + Vector3.new(0, -1.5, 0)),
-		floorColor,
-		"BioLabMembrane",
-		Enum.Material.Slate,
+		"NpcClassSelect",
+		"DR. HALE · IMMUNOLOGY",
+		HUB_CENTER + Vector3.new(-20, 0, -2),
+		HUB_SPAWN_POS,
+		Color3.fromRGB(82, 206, 238),
+		"Select Class",
+		function(plr)
+			callbacks.onOpenMenu(plr, "class")
+		end
+	)
+	local classDesk = Instance.new("Part")
+	classDesk.Size = Vector3.new(5.5, 3.4, 2.8)
+	classDesk.Position = HUB_CENTER + Vector3.new(-20, 1.7, 2.5)
+	classDesk.Anchored = true
+	classDesk.Color = Color3.fromRGB(114, 148, 168)
+	classDesk.Parent = arena
+
+	buildDoctorNpc(
+		arena,
+		"NpcStageSelect",
+		"DR. PARK · DIAGNOSTICS",
+		HUB_CENTER + Vector3.new(20, 0, -2),
+		HUB_SPAWN_POS,
+		Color3.fromRGB(238, 118, 134),
+		"Select Organ / Deploy",
+		function(plr)
+			callbacks.onOpenMenu(plr, "stage")
+		end
+	)
+	local stageDesk = Instance.new("Part")
+	stageDesk.Size = Vector3.new(5.5, 3.4, 2.8)
+	stageDesk.Position = HUB_CENTER + Vector3.new(20, 1.7, 2.5)
+	stageDesk.Anchored = true
+	stageDesk.Color = Color3.fromRGB(114, 148, 168)
+	stageDesk.Parent = arena
+
+	-- GIANT WALK-IN GLASS TEST TUBE PORTAL leading to the Testing Lab!
+	local tubePos = HUB_CENTER + Vector3.new(-32, 0, 20)
+	local tubeBase = makeCylinder(
+		arena,
+		"TestTubeBase",
+		1.4,
+		14,
+		CFrame.new(tubePos + Vector3.new(0, 0.7, 0)),
+		Color3.fromRGB(168, 182, 196),
+		"__none__",
+		Enum.Material.Metal,
 		true
 	)
-	local segs = 22
+	local tubeGlass = makeCylinder(
+		arena,
+		"TestTubeWall",
+		20,
+		12.6,
+		CFrame.new(tubePos + Vector3.new(0, 10.6, 0)),
+		Color3.fromRGB(142, 232, 246),
+		"__none__",
+		Enum.Material.Glass,
+		false
+	)
+	tubeGlass.Transparency = 0.62
+	tubeGlass.CanQuery = false
+	local tubeCap = makeCylinder(
+		arena,
+		"TestTubeCap",
+		1.8,
+		14.2,
+		CFrame.new(tubePos + Vector3.new(0, 21.2, 0)),
+		Color3.fromRGB(142, 160, 176),
+		"__none__",
+		Enum.Material.Metal,
+		false
+	)
+	tubeCap.CanQuery = false
+	local tubeEm = Instance.new("ParticleEmitter")
+	tubeEm.Color = ColorSequence.new(Color3.fromRGB(132, 242, 255), Color3.fromRGB(255, 255, 255))
+	tubeEm.Size = NumberSequence.new(0.45, 0)
+	tubeEm.Transparency = NumberSequence.new(0.2, 1)
+	tubeEm.Rate = 20
+	tubeEm.Speed = NumberRange.new(3, 7)
+	tubeEm.Lifetime = NumberRange.new(2, 3.5)
+	tubeEm.Parent = tubeBase
+	ArenaBuilder.makeLabel(tubeCap, "TESTING LAB", 3.2, 184, 44, false)
+	local trigger = Instance.new("Part")
+	trigger.Name = "TestTubeTrigger"
+	trigger.Size = Vector3.new(9.5, 10, 9.5)
+	trigger.Position = tubePos + Vector3.new(0, 5.2, 0)
+	trigger.Anchored = true
+	trigger.CanCollide = false
+	trigger.CanQuery = false
+	trigger.Transparency = 1
+	trigger.Parent = arena
+	trigger.Touched:Connect(function(hit)
+		if not callbacks.isHubPhase() then
+			return
+		end
+		local plr = Players:GetPlayerFromCharacter(hit.Parent)
+		if plr then
+			callbacks.onEnterLab(plr)
+		end
+	end)
+end
+
+-- Build the Testing Lab as a giant illuminated walk-in glass test tube chamber.
+local function buildTestTubeLab(arena: Folder, callbacks: BuildCallbacks)
+	makeCylinder(
+		arena,
+		"LabFloor",
+		2.5,
+		138,
+		CFrame.new(LAB_CENTER + Vector3.new(0, -1.25, 0)),
+		Color3.fromRGB(106, 134, 148),
+		"__none__",
+		Enum.Material.SmoothPlastic,
+		true
+	)
+	makeCylinder(
+		arena,
+		"LabRimBase",
+		3.5,
+		144,
+		CFrame.new(LAB_CENTER + Vector3.new(0, 0.5, 0)),
+		Color3.fromRGB(92, 112, 126),
+		"__none__",
+		Enum.Material.Metal,
+		true
+	).Transparency =
+		0.05
+	-- Translucent curved glass tube walls with a soft clinical outer backdrop cylinder.
+	local outer = Instance.new("Part")
+	outer.Name = "LabExteriorBackdrop"
+	outer.Shape = Enum.PartType.Cylinder
+	outer.Size = Vector3.new(52, 162, 162)
+	outer.CFrame = CFrame.new(LAB_CENTER + Vector3.new(0, 24, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+	outer.Anchored = true
+	outer.CanCollide = false
+	outer.CanQuery = false
+	outer.Material = Enum.Material.SmoothPlastic
+	outer.Color = Color3.fromRGB(48, 76, 88)
+	outer.Parent = arena
+	local segs = 28
 	for i = 0, segs - 1 do
 		local a = (i / segs) * math.pi * 2
-		local x = center.X + math.cos(a) * rx
-		local z = center.Z + math.sin(a) * rz
-		makeCylinder(
+		local x = LAB_CENTER.X + math.cos(a) * 66
+		local z = LAB_CENTER.Z + math.sin(a) * 66
+		local wall = makeCylinder(
 			arena,
-			`{prefix}Wall_{i}`,
-			height + 4,
-			22,
-			CFrame.new(x, height * 0.5, z),
-			wallColor,
-			"BioLabMembrane",
-			Enum.Material.Slate,
+			`LabTubeWall_{i}`,
+			42,
+			18,
+			CFrame.new(x, 21, z),
+			Color3.fromRGB(118, 214, 232),
+			"__none__",
+			Enum.Material.Glass,
 			true
 		)
+		wall.Transparency = 0.72
 	end
-	makeBlob(
+	local lid = makeCylinder(
 		arena,
-		`{prefix}Dome`,
-		Vector3.new(rx * 2.45, 22, rz * 2.45),
-		CFrame.new(center + Vector3.new(0, height + 2, 0)),
-		Color3.fromRGB(28, 18, 24),
-		"BioLabMembrane",
-		Enum.Material.Slate,
+		"LabCap",
+		4,
+		142,
+		CFrame.new(LAB_CENTER + Vector3.new(0, 44, 0)),
+		Color3.fromRGB(96, 116, 130),
+		"__none__",
+		Enum.Material.Metal,
 		false
 	)
 	local lamp = makeBlob(
 		arena,
-		`{prefix}Lamp`,
-		Vector3.new(8, 3, 8),
-		CFrame.new(center + Vector3.new(0, height - 2, 0)),
-		lightColor,
-		"BioLabMembrane",
+		"LabLight",
+		Vector3.new(18, 4, 18),
+		CFrame.new(LAB_CENTER + Vector3.new(0, 40, 0)),
+		Color3.fromRGB(204, 242, 252),
+		"__none__",
 		Enum.Material.Neon,
 		false
 	)
-	lamp.Transparency = 0.25
 	local pl = Instance.new("PointLight")
-	pl.Color = lightColor
-	pl.Brightness = 2.0
-	pl.Range = math.max(rx, rz) * 2.3
+	pl.Color = Color3.fromRGB(204, 238, 250)
+	pl.Brightness = 1.45
+	pl.Range = 135
 	pl.Parent = lamp
-	addVolumetricShaft(
+	local _ = lid
+
+	-- Walk-in return-to-Hub mini glass tube exit.
+	local exitPos = LAB_CENTER + Vector3.new(0, 0, 50)
+	local exitBase = makeCylinder(
 		arena,
-		`{prefix}VolShaft`,
-		center + Vector3.new(0, height - 2, 0),
-		center + Vector3.new(0, 0.5, 0),
-		lightColor,
-		10,
-		42,
-		0.18
+		"LabExitPad",
+		1.2,
+		13,
+		CFrame.new(exitPos + Vector3.new(0, 0.6, 0)),
+		Color3.fromRGB(92, 222, 134),
+		"__none__",
+		Enum.Material.Neon,
+		true
 	)
+	exitBase.Transparency = 0.25
+	ArenaBuilder.makeLabel(exitBase, "RETURN TO HUB", 4.5, 190, 38, false)
+	exitBase.Touched:Connect(function(hit)
+		local plr = Players:GetPlayerFromCharacter(hit.Parent)
+		if plr then
+			callbacks.onReturnHub(plr)
+		end
+	end)
 end
 
 function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): BuiltWorld
 	local obstacles: { CoverObstacle } = {}
+	local shiftingObstacles: { ShiftingObstacle } = {}
 	local breathingParts: { BreathingPart } = {}
 	local spawnPoints: { SpawnPoint } = {}
 	local stagePads: { [string]: BasePart } = {}
@@ -1127,6 +1624,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 			Color3.fromRGB(178, 134, 172),
 			wallHeight,
 			obstacles,
+			shiftingObstacles,
 			breathingParts,
 			spawnPoints
 		)
@@ -1164,6 +1662,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 			Color3.fromRGB(208, 144, 102),
 			wallHeight,
 			obstacles,
+			shiftingObstacles,
 			breathingParts,
 			spawnPoints
 		)
@@ -1201,6 +1700,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 			Color3.fromRGB(204, 114, 134),
 			wallHeight,
 			obstacles,
+			shiftingObstacles,
 			breathingParts,
 			spawnPoints
 		)
@@ -1216,178 +1716,8 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 		)
 	end
 
-	buildRoundedRoom(
-		arena,
-		"Hub",
-		HUB_CENTER,
-		56,
-		46,
-		28,
-		Color3.fromRGB(196, 176, 190),
-		Color3.fromRGB(168, 148, 164),
-		Color3.fromRGB(236, 198, 212)
-	)
-	local hubSpawn = Instance.new("SpawnLocation")
-	hubSpawn.Name = "HubSpawn"
-	hubSpawn.Shape = Enum.PartType.Cylinder
-	hubSpawn.Size = Vector3.new(1, 13, 13)
-	hubSpawn.CFrame = CFrame.new(0, 0.5, HUB_SPAWN_POS.Z) * CFrame.Angles(0, 0, math.rad(90))
-	hubSpawn.Anchored = true
-	hubSpawn.Neutral = true
-	hubSpawn.Color = Color3.fromRGB(118, 44, 58)
-	applyBioMaterial(hubSpawn, "BioLabMembrane", Enum.Material.SmoothPlastic)
-	hubSpawn.Parent = arena
-
-	local classPadInfo = {
-		{ def = Classes.ROSTER[1], x = -20, z = 4, color = Color3.fromRGB(64, 178, 220) },
-		{ def = Classes.ROSTER[2], x = 0, z = 4, color = Color3.fromRGB(238, 184, 72) },
-		{ def = Classes.ROSTER[3], x = 20, z = 4, color = Color3.fromRGB(72, 54, 62) },
-	}
-	for _, info in classPadInfo do
-		local def = info.def
-		local pad = makeCylinder(
-			arena,
-			`Pad_{def.id}`,
-			1,
-			14,
-			CFrame.new(HUB_CENTER + Vector3.new(info.x, 0.5, info.z)),
-			info.color,
-			"BioLabMembrane",
-			if def.unlocked then Enum.Material.Neon else Enum.Material.SmoothPlastic,
-			true
-		)
-		if def.unlocked then
-			pad.Material = Enum.Material.Neon
-			pad.Transparency = 0.28
-		end
-		local tag = if def.unlocked then def.displayName else `{def.displayName}\n[LOCKED]`
-		ArenaBuilder.makeLabel(pad, tag, 4.5, 190, 26, false)
-		addPadSurfaceText(pad, tag, 32)
-		if def.unlocked then
-			pad.Touched:Connect(function(hit)
-				if not callbacks.isHubPhase() then
-					return
-				end
-				local plr = Players:GetPlayerFromCharacter(hit.Parent)
-				if plr then
-					callbacks.onSelectClass(plr, def.id)
-				end
-			end)
-		end
-	end
-
-	for i, st in Stages.LIST do
-		local x = (i - 2) * 20
-		local c = Color3.new(st.padColor[1], st.padColor[2], st.padColor[3])
-		local pad = makeCylinder(
-			arena,
-			`StagePad_{st.id}`,
-			1,
-			12,
-			CFrame.new(HUB_CENTER + Vector3.new(x, 0.5, -13)),
-			c,
-			"BioLabMembrane",
-			Enum.Material.Neon,
-			true
-		)
-		pad.Material = Enum.Material.Neon
-		pad.Transparency = if st.id == stage.id then 0.08 else 0.5
-		ArenaBuilder.makeLabel(pad, `STAGE: {st.shortLabel}`, 4.2, 190, 26, false)
-		addPadSurfaceText(pad, st.shortLabel, 32)
-		stagePads[st.id] = pad
-		pad.Touched:Connect(function(hit)
-			if not callbacks.isHubPhase() then
-				return
-			end
-			local plr = Players:GetPlayerFromCharacter(hit.Parent)
-			if plr then
-				callbacks.onSelectStage(plr, st.id)
-			end
-		end)
-	end
-
-	local deployPad = makeCylinder(
-		arena,
-		"Pad_DEPLOY",
-		1.2,
-		14,
-		CFrame.new(HUB_CENTER + Vector3.new(-13, 0.6, -28)),
-		Color3.fromRGB(92, 222, 134),
-		"BioLabMembrane",
-		Enum.Material.Neon,
-		true
-	)
-	deployPad.Material = Enum.Material.Neon
-	deployPad.Transparency = 0.22
-	ArenaBuilder.makeLabel(deployPad, "STEP TO DEPLOY", 4.5, 200, 26, false)
-	addPadSurfaceText(deployPad, "DEPLOY", 32)
-	deployPad.Touched:Connect(function(hit)
-		if not callbacks.isHubPhase() then
-			return
-		end
-		local plr = Players:GetPlayerFromCharacter(hit.Parent)
-		if plr then
-			callbacks.onDeploy(plr)
-		end
-	end)
-
-	local labPad = makeCylinder(
-		arena,
-		"Pad_TESTING_LAB",
-		1.2,
-		14,
-		CFrame.new(HUB_CENTER + Vector3.new(13, 0.6, -28)),
-		Color3.fromRGB(239, 222, 152),
-		"BioLabMembrane",
-		Enum.Material.Neon,
-		true
-	)
-	labPad.Material = Enum.Material.Neon
-	labPad.Transparency = 0.22
-	ArenaBuilder.makeLabel(labPad, "TESTING LAB", 4.5, 190, 26, false)
-	addPadSurfaceText(labPad, "TEST LAB", 32)
-	labPad.Touched:Connect(function(hit)
-		if not callbacks.isHubPhase() then
-			return
-		end
-		local plr = Players:GetPlayerFromCharacter(hit.Parent)
-		if plr then
-			callbacks.onEnterLab(plr)
-		end
-	end)
-
-	buildRoundedRoom(
-		arena,
-		"Lab",
-		LAB_CENTER,
-		76,
-		66,
-		34,
-		Color3.fromRGB(205, 188, 200),
-		Color3.fromRGB(185, 168, 180),
-		Color3.fromRGB(244, 228, 232)
-	)
-	local labExit = makeCylinder(
-		arena,
-		"LabExitPad",
-		1,
-		13,
-		CFrame.new(LAB_CENTER + Vector3.new(0, 0.5, 50)),
-		Color3.fromRGB(118, 44, 58),
-		"BioLabMembrane",
-		Enum.Material.Neon,
-		true
-	)
-	labExit.Material = Enum.Material.Neon
-	labExit.Transparency = 0.25
-	ArenaBuilder.makeLabel(labExit, "RETURN TO HUB", 4.0, 190, 26, false)
-	addPadSurfaceText(labExit, "HUB", 32)
-	labExit.Touched:Connect(function(hit)
-		local plr = Players:GetPlayerFromCharacter(hit.Parent)
-		if plr then
-			callbacks.onReturnHub(plr)
-		end
-	end)
+	buildHospitalHub(arena, stage, callbacks)
+	buildTestTubeLab(arena, callbacks)
 
 	local allyModel = Instance.new("Model")
 	allyModel.Name = "AllyDummy"
@@ -1413,6 +1743,7 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 	return {
 		organPart = organPart,
 		obstacles = obstacles,
+		shiftingObstacles = shiftingObstacles,
 		breathingParts = breathingParts,
 		spawnPoints = spawnPoints,
 		wallHeight = wallHeight,

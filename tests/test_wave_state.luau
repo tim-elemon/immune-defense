@@ -18,6 +18,7 @@ local st = WaveState.new(2)
 assert(st.phase == "Hub" and st.stageId == "heart")
 assert(WaveState.ENEMIES.Spore == nil)
 for _, stage in Stages.LIST do
+	assert(#stage.enemies >= 4, "expected at least 4 enemy types on " .. stage.id)
 	for _, eid in stage.enemies do
 		assert(WaveState.ENEMIES[eid] ~= nil, "missing enemy def: " .. eid)
 	end
@@ -29,7 +30,7 @@ assert(st.phase == "Testing")
 WaveState.damageOrgan(st, 999)
 assert(st.phase == "Testing")
 
--- Lungs stage progression (10 waves, adaptation every 2 waves = 4 picks).
+-- Lungs stage progression (10 waves, adaptation every 2 waves = 4 picks, organ persists across waves).
 WaveState.resetToHub(st, 2)
 WaveState.setStage(st, "lungs")
 assert(st.stageId == "lungs" and st.organHp == Stages.getById("lungs").organMaxHp)
@@ -38,6 +39,12 @@ for w = 1, 10 do
 	assert(WaveState.startNextWave(st, 2, if w == 1 then "lungs" else nil))
 	if w == 1 then
 		assert(st.remainingSpawns[1] == "Streptococcus")
+		WaveState.damageOrgan(st, 40)
+		local afterDmg = st.organHp
+		WaveState.healOrgan(st, 5)
+		assert(st.organHp == afterDmg + 5)
+	elseif w == 2 then
+		assert(st.organHp < st.organMaxHp, "organ must not auto-heal to full between waves")
 	end
 	drainWave(st, { 1, 2 })
 	if w == 10 then

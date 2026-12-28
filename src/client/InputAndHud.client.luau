@@ -28,6 +28,10 @@ local labClassRemote = Remotes.waitFor("LabSetClass")
 local labToggleRemote = Remotes.waitFor("LabToggleAdaptation")
 local labDummyRemote = Remotes.waitFor("LabSpawnDummy")
 local returnHubRemote = Remotes.waitFor("ReturnToHub")
+local openMenuRemote = Remotes.waitFor("OpenHubMenu")
+local selectClassRemote = Remotes.waitFor("SelectClass")
+local selectStageRemote = Remotes.waitFor("SelectStage")
+local deployRemote = Remotes.waitFor("DeployToLevel")
 
 -- Modern Audio API (AudioPlayer -> Wire -> AudioDeviceOutput), balanced weakpoint kill volume.
 local audioOut = Instance.new("AudioDeviceOutput")
@@ -53,6 +57,7 @@ local sfxShoot = makeSfx("ShootSfx", "rbxassetid://9113663566", 0.42, 1.65)
 local sfxHit = makeSfx("HitSfx", "rbxassetid://9114635920", 0.40, 1.2)
 local sfxWeak = makeSfx("WeakpointSfx", "rbxassetid://89379271486236", 0.34, 1.1)
 local sfxKill = makeSfx("KillSfx", "rbxassetid://9114540316", 0.36, 1.0)
+local sfxKillBody = makeSfx("KillBodySfx", "rbxassetid://132948338000932", 0.38, 0.95)
 local sfxReload = makeSfx("ReloadSfx", "rbxassetid://9114622480", 0.38, 1.35)
 local sfxReloadSquish = makeSfx("ReloadSquishSfx", "rbxassetid://9113660936", 0.30, 1.25)
 
@@ -206,7 +211,7 @@ topTitle.Size = UDim2.new(1, -148, 0, 22)
 topTitle.Position = UDim2.fromOffset(18, 7)
 topTitle.BackgroundTransparency = 1
 topTitle.TextColor3 = C.Text
-topTitle.Font = Enum.Font.GothamBlack
+topTitle.Font = UiStyle.FONT_TITLE
 topTitle.TextSize = 15
 topTitle.TextXAlignment = Enum.TextXAlignment.Left
 topTitle.Text = "HUB"
@@ -218,7 +223,7 @@ enemyBadge.Position = UDim2.new(1, -124, 0, 8)
 enemyBadge.BackgroundColor3 = C.Danger
 enemyBadge.BackgroundTransparency = 0.14
 enemyBadge.TextColor3 = C.Text
-enemyBadge.Font = Enum.Font.GothamBlack
+enemyBadge.Font = UiStyle.FONT_TITLE
 enemyBadge.TextSize = 11
 enemyBadge.Text = "0 LEFT"
 enemyBadge.Parent = topPill
@@ -248,7 +253,7 @@ local organHpText = Instance.new("TextLabel")
 organHpText.Size = UDim2.new(1, 0, 1, 0)
 organHpText.BackgroundTransparency = 1
 organHpText.TextColor3 = C.Text
-organHpText.Font = Enum.Font.GothamBold
+organHpText.Font = UiStyle.FONT_TITLE
 organHpText.TextSize = 9
 organHpText.Text = ""
 organHpText.Parent = organBarBg
@@ -266,7 +271,7 @@ local rallyText = Instance.new("TextLabel")
 rallyText.Size = UDim2.fromScale(1, 1)
 rallyText.BackgroundTransparency = 1
 rallyText.TextColor3 = C.Gold
-rallyText.Font = Enum.Font.GothamBlack
+rallyText.Font = UiStyle.FONT_TITLE
 rallyText.TextSize = 11
 rallyText.Text = "RALLYING LIGANDS · 6.0s"
 rallyText.Parent = rallyChip
@@ -274,8 +279,8 @@ rallyText.Parent = rallyChip
 -- HUB BOTTOM STRIP.
 local hubStrip = UiStyle.glassPanel(
 	screenGui,
-	UDim2.fromOffset(500, 46),
-	UDim2.new(0.5, -250, 1, -66),
+	UDim2.fromOffset(680, 46),
+	UDim2.new(0.5, -340, 1, -66),
 	14,
 	C.FleshBorder
 )
@@ -287,63 +292,70 @@ hubHint.Size = UDim2.new(1, -28, 1, 0)
 hubHint.Position = UDim2.fromOffset(14, 0)
 hubHint.BackgroundTransparency = 1
 hubHint.TextColor3 = C.Text
-hubHint.Font = Enum.Font.GothamBold
-hubHint.TextSize = 14
+hubHint.Font = UiStyle.FONT_TITLE
+hubHint.TextSize = 13
 hubHint.Text = ""
 hubHint.Parent = hubStrip
 
--- BOTTOM LEFT: Player Health + [F] Ability frame.
+local SharedStages = require(Shared:WaitForChild("Stages"))
+local SharedWaves = require(Shared:WaitForChild("WaveState"))
+
+-- BOTTOM LEFT: Hand-drawn "Cell Integrity:" sprite replacing the flat player health bar + [F] Ability.
 local combatLeft = Instance.new("Frame")
-combatLeft.Size = UDim2.fromOffset(304, 72)
-combatLeft.Position = UDim2.new(0, 20, 1, -94)
+combatLeft.Size = UDim2.fromOffset(252, 134)
+combatLeft.Position = UDim2.new(0, 20, 1, -154)
 combatLeft.BackgroundTransparency = 1
 combatLeft.Visible = false
 combatLeft.Parent = screenGui
 
 local hpCard, hpStroke =
-	UiStyle.glassPanel(combatLeft, UDim2.fromOffset(204, 68), UDim2.fromOffset(0, 2), 14, C.Health)
+	UiStyle.glassPanel(combatLeft, UDim2.fromOffset(146, 130), UDim2.fromOffset(0, 0), 16, C.Health)
 UiStyle.addDroplets(hpCard, 2)
 
+local integrityTitle = Instance.new("TextLabel")
+integrityTitle.Size = UDim2.new(1, -12, 0, 18)
+integrityTitle.Position = UDim2.fromOffset(6, 6)
+integrityTitle.BackgroundTransparency = 1
+integrityTitle.TextColor3 = C.Text
+integrityTitle.Font = UiStyle.FONT_TITLE
+integrityTitle.TextSize = 13
+integrityTitle.Text = "Cell Integrity:"
+integrityTitle.Parent = hpCard
+
+local cellIcon = Instance.new("ImageLabel")
+cellIcon.Size = UDim2.fromOffset(78, 78)
+cellIcon.AnchorPoint = Vector2.new(0.5, 0)
+cellIcon.Position = UDim2.new(0.5, 0, 0, 25)
+cellIcon.BackgroundTransparency = 1
+cellIcon.ScaleType = Enum.ScaleType.Fit
+cellIcon.Image = UiStyle.CELL_HEALTHY_IMAGE
+cellIcon.Parent = hpCard
+
 local classChip = Instance.new("TextLabel")
-classChip.Size = UDim2.new(1, -24, 0, 18)
-classChip.Position = UDim2.fromOffset(14, 9)
+classChip.Size = UDim2.new(1, -46, 0, 16)
+classChip.Position = UDim2.new(0, 10, 1, -21)
 classChip.BackgroundTransparency = 1
 classChip.TextColor3 = C.Muted
-classChip.Font = Enum.Font.GothamBold
-classChip.TextSize = 11
+classChip.Font = UiStyle.FONT_BODY
+classChip.TextSize = 10
 classChip.TextXAlignment = Enum.TextXAlignment.Left
+classChip.TextTruncate = Enum.TextTruncate.AtEnd
 classChip.Text = "MACROPHAGE"
 classChip.Parent = hpCard
 
 local playerHpValue = Instance.new("TextLabel")
-playerHpValue.Size = UDim2.fromOffset(82, 22)
-playerHpValue.Position = UDim2.new(1, -96, 0, 7)
+playerHpValue.Size = UDim2.fromOffset(42, 20)
+playerHpValue.Position = UDim2.new(1, -50, 1, -24)
 playerHpValue.BackgroundTransparency = 1
 playerHpValue.TextColor3 = C.Text
-playerHpValue.Font = Enum.Font.GothamBlack
-playerHpValue.TextSize = 18
+playerHpValue.Font = UiStyle.FONT_TITLE
+playerHpValue.TextSize = 16
 playerHpValue.TextXAlignment = Enum.TextXAlignment.Right
 playerHpValue.Text = "100"
 playerHpValue.Parent = hpCard
 
-local playerHpBg = Instance.new("Frame")
-playerHpBg.Size = UDim2.new(1, -28, 0, 14)
-playerHpBg.Position = UDim2.fromOffset(14, 39)
-playerHpBg.BackgroundColor3 = Color3.fromRGB(36, 18, 24)
-playerHpBg.BorderSizePixel = 0
-playerHpBg.Parent = hpCard
-UiStyle.corner(playerHpBg, 7)
-UiStyle.stroke(playerHpBg, C.Ink, 1, 0.35)
-
-local playerHpFill = Instance.new("Frame")
-playerHpFill.Size = UDim2.fromScale(1, 1)
-playerHpFill.BackgroundColor3 = C.Health
-playerHpFill.BorderSizePixel = 0
-playerHpFill.Parent = playerHpBg
-UiStyle.corner(playerHpFill, 7)
-
 local abilityCard, abilityStroke =
-	UiStyle.glassPanel(combatLeft, UDim2.fromOffset(90, 68), UDim2.fromOffset(214, 2), 14, C.Gold)
+	UiStyle.glassPanel(combatLeft, UDim2.fromOffset(96, 72), UDim2.fromOffset(156, 58), 14, C.Gold)
 abilityCard.ClipsDescendants = true
 
 local abilityWipe = Instance.new("Frame")
@@ -360,7 +372,7 @@ abilityKey.Size = UDim2.fromOffset(22, 18)
 abilityKey.Position = UDim2.fromOffset(6, 5)
 abilityKey.BackgroundColor3 = C.Gold
 abilityKey.TextColor3 = C.Ink
-abilityKey.Font = Enum.Font.GothamBlack
+abilityKey.Font = UiStyle.FONT_TITLE
 abilityKey.TextSize = 11
 abilityKey.Text = "F"
 abilityKey.ZIndex = 2
@@ -372,7 +384,7 @@ abilityName.Size = UDim2.new(1, -10, 0, 26)
 abilityName.Position = UDim2.fromOffset(5, 24)
 abilityName.BackgroundTransparency = 1
 abilityName.TextColor3 = C.Text
-abilityName.Font = Enum.Font.GothamBold
+abilityName.Font = UiStyle.FONT_TITLE
 abilityName.TextSize = 9
 abilityName.TextWrapped = true
 abilityName.Text = "ABILITY"
@@ -384,7 +396,7 @@ abilityCdText.Size = UDim2.new(1, -8, 0, 14)
 abilityCdText.Position = UDim2.new(0, 4, 1, -17)
 abilityCdText.BackgroundTransparency = 1
 abilityCdText.TextColor3 = C.Gold
-abilityCdText.Font = Enum.Font.GothamBlack
+abilityCdText.Font = UiStyle.FONT_TITLE
 abilityCdText.TextSize = 11
 abilityCdText.Text = "READY"
 abilityCdText.ZIndex = 2
@@ -402,7 +414,7 @@ keyStrip.Size = UDim2.fromOffset(560, 18)
 keyStrip.Position = UDim2.new(0.5, -280, 1, -22)
 keyStrip.BackgroundTransparency = 1
 keyStrip.TextColor3 = C.Muted
-keyStrip.Font = Enum.Font.GothamBold
+keyStrip.Font = UiStyle.FONT_TITLE
 keyStrip.TextSize = 11
 keyStrip.Text =
 	"1-3/WHEEL: AMMO  ·  RMB: ADS  ·  SHIFT: SPRINT  ·  C/CTRL: CROUCH/SLIDE  ·  R: RELOAD"
@@ -423,7 +435,7 @@ sidebarHeader.Size = UDim2.new(1, -20, 0, 18)
 sidebarHeader.Position = UDim2.fromOffset(12, 7)
 sidebarHeader.BackgroundTransparency = 1
 sidebarHeader.TextColor3 = C.Gold
-sidebarHeader.Font = Enum.Font.GothamBlack
+sidebarHeader.Font = UiStyle.FONT_TITLE
 sidebarHeader.TextSize = 10
 sidebarHeader.TextXAlignment = Enum.TextXAlignment.Left
 sidebarHeader.Text = "ADAPTATIONS"
@@ -501,7 +513,7 @@ local function rebuildHotbar(classId: string, activeModeId: string)
 		keyPill.Position = UDim2.new(0.5, 0, 0.20, 0)
 		keyPill.BackgroundColor3 = if isActive then accent else Color3.fromRGB(48, 28, 36)
 		keyPill.TextColor3 = if isActive then C.Ink else C.Text
-		keyPill.Font = Enum.Font.GothamBlack
+		keyPill.Font = UiStyle.FONT_TITLE
 		keyPill.TextSize = 10
 		keyPill.Text = tostring(i)
 		keyPill.ZIndex = 3
@@ -514,7 +526,7 @@ local function rebuildHotbar(classId: string, activeModeId: string)
 		lbl.Position = UDim2.fromScale(0.5, 0.54)
 		lbl.BackgroundTransparency = 1
 		lbl.TextColor3 = if isActive then C.Text else C.Muted
-		lbl.Font = Enum.Font.GothamBlack
+		lbl.Font = UiStyle.FONT_TITLE
 		lbl.TextSize = if isActive then 11 else 10
 		lbl.TextWrapped = true
 		lbl.Text = string.upper(mode.label)
@@ -527,7 +539,7 @@ local function rebuildHotbar(classId: string, activeModeId: string)
 		sub.Position = UDim2.fromScale(0.5, 0.72)
 		sub.BackgroundTransparency = 1
 		sub.TextColor3 = if isActive then accent else C.Muted
-		sub.Font = Enum.Font.GothamBold
+		sub.Font = UiStyle.FONT_TITLE
 		sub.TextSize = 9
 		sub.Text = if isActive then "ACTIVE" else mode.role
 		sub.ZIndex = 3
@@ -548,7 +560,7 @@ ammoBig.Size = UDim2.fromOffset(84, 40)
 ammoBig.Position = UDim2.fromOffset(14, 7)
 ammoBig.BackgroundTransparency = 1
 ammoBig.TextColor3 = C.Text
-ammoBig.Font = Enum.Font.GothamBlack
+ammoBig.Font = UiStyle.FONT_TITLE
 ammoBig.TextSize = 34
 ammoBig.TextXAlignment = Enum.TextXAlignment.Right
 ammoBig.Text = "24"
@@ -559,7 +571,7 @@ ammoRes.Size = UDim2.fromOffset(52, 22)
 ammoRes.Position = UDim2.fromOffset(102, 21)
 ammoRes.BackgroundTransparency = 1
 ammoRes.TextColor3 = C.Muted
-ammoRes.Font = Enum.Font.GothamBold
+ammoRes.Font = UiStyle.FONT_TITLE
 ammoRes.TextSize = 16
 ammoRes.TextXAlignment = Enum.TextXAlignment.Left
 ammoRes.Text = "/ 24"
@@ -596,7 +608,7 @@ hitmarker.AnchorPoint = Vector2.new(0.5, 0.5)
 hitmarker.Position = UDim2.fromScale(0.5, 0.5)
 hitmarker.BackgroundTransparency = 1
 hitmarker.TextColor3 = C.Gold
-hitmarker.Font = Enum.Font.GothamBlack
+hitmarker.Font = UiStyle.FONT_TITLE
 hitmarker.TextSize = 26
 hitmarker.Text = "×"
 hitmarker.Visible = false
@@ -616,7 +628,7 @@ local adaptHeader = Instance.new("TextLabel")
 adaptHeader.Size = UDim2.new(1, 0, 0, 32)
 adaptHeader.BackgroundTransparency = 1
 adaptHeader.TextColor3 = C.Text
-adaptHeader.Font = Enum.Font.GothamBlack
+adaptHeader.Font = UiStyle.FONT_TITLE
 adaptHeader.TextSize = 24
 adaptHeader.Text = "SELECT AN ADAPTATION"
 adaptHeader.Parent = adaptGroup
@@ -626,7 +638,7 @@ adaptSub.Size = UDim2.new(1, 0, 0, 20)
 adaptSub.Position = UDim2.fromOffset(0, 30)
 adaptSub.BackgroundTransparency = 1
 adaptSub.TextColor3 = C.Gold
-adaptSub.Font = Enum.Font.GothamBold
+adaptSub.Font = UiStyle.FONT_TITLE
 adaptSub.TextSize = 13
 adaptSub.Text = "25s remaining"
 adaptSub.Parent = adaptGroup
@@ -659,7 +671,7 @@ confirmBtn.AnchorPoint = Vector2.new(0.5, 0)
 confirmBtn.Position = UDim2.new(0.5, 0, 1, -54)
 confirmBtn.BackgroundColor3 = C.FleshShadow
 confirmBtn.TextColor3 = C.Muted
-confirmBtn.Font = Enum.Font.GothamBlack
+confirmBtn.Font = UiStyle.FONT_TITLE
 confirmBtn.TextSize = 16
 confirmBtn.Text = "CHOOSE A CARD"
 confirmBtn.Active = false
@@ -716,7 +728,7 @@ for i = 1, 3 do
 	badge.Position = UDim2.new(0.5, 0, 0, 18)
 	badge.BackgroundColor3 = C.Gold
 	badge.TextColor3 = C.Ink
-	badge.Font = Enum.Font.GothamBlack
+	badge.Font = UiStyle.FONT_TITLE
 	badge.TextSize = 10
 	badge.Text = "TRAIT"
 	badge.Parent = btn
@@ -727,7 +739,7 @@ for i = 1, 3 do
 	title.Position = UDim2.fromOffset(14, 54)
 	title.BackgroundTransparency = 1
 	title.TextColor3 = C.Text
-	title.Font = Enum.Font.GothamBlack
+	title.Font = UiStyle.FONT_TITLE
 	title.TextSize = 17
 	title.TextWrapped = true
 	title.Text = ""
@@ -738,7 +750,7 @@ for i = 1, 3 do
 	desc.Position = UDim2.fromOffset(15, 108)
 	desc.BackgroundTransparency = 1
 	desc.TextColor3 = C.Muted
-	desc.Font = Enum.Font.GothamMedium
+	desc.Font = UiStyle.FONT_BODY
 	desc.TextSize = 13
 	desc.TextWrapped = true
 	desc.TextYAlignment = Enum.TextYAlignment.Top
@@ -750,7 +762,7 @@ for i = 1, 3 do
 	pickCue.Position = UDim2.new(0, 10, 1, -28)
 	pickCue.BackgroundTransparency = 1
 	pickCue.TextColor3 = C.RoseSheen
-	pickCue.Font = Enum.Font.GothamBold
+	pickCue.Font = UiStyle.FONT_TITLE
 	pickCue.TextSize = 10
 	pickCue.Text = "CLICK TO SELECT"
 	pickCue.Parent = btn
@@ -798,7 +810,7 @@ labTitle.Size = UDim2.new(1, -120, 0, 28)
 labTitle.Position = UDim2.fromOffset(20, 14)
 labTitle.BackgroundTransparency = 1
 labTitle.TextColor3 = C.Text
-labTitle.Font = Enum.Font.GothamBlack
+labTitle.Font = UiStyle.FONT_TITLE
 labTitle.TextSize = 18
 labTitle.TextXAlignment = Enum.TextXAlignment.Left
 labTitle.Text = "TESTING LAB"
@@ -810,7 +822,7 @@ labKeyHint.Size = UDim2.fromOffset(120, 22)
 labKeyHint.Position = UDim2.new(1, -138, 0, 17)
 labKeyHint.BackgroundColor3 = C.FleshShadow
 labKeyHint.TextColor3 = C.Text
-labKeyHint.Font = Enum.Font.GothamBold
+labKeyHint.Font = UiStyle.FONT_TITLE
 labKeyHint.TextSize = 11
 labKeyHint.Text = "[TAB / B] CLOSE"
 labKeyHint.ZIndex = 5
@@ -822,7 +834,7 @@ labClassBtnM.Size = UDim2.fromOffset(168, 34)
 labClassBtnM.Position = UDim2.fromOffset(20, 52)
 labClassBtnM.BackgroundColor3 = Color3.fromRGB(48, 128, 158)
 labClassBtnM.TextColor3 = C.Text
-labClassBtnM.Font = Enum.Font.GothamBlack
+labClassBtnM.Font = UiStyle.FONT_TITLE
 labClassBtnM.TextSize = 13
 labClassBtnM.Text = "MACROPHAGE"
 labClassBtnM.Modal = true
@@ -838,7 +850,7 @@ labClassBtnN.Size = UDim2.fromOffset(168, 34)
 labClassBtnN.Position = UDim2.fromOffset(198, 52)
 labClassBtnN.BackgroundColor3 = Color3.fromRGB(168, 106, 36)
 labClassBtnN.TextColor3 = C.Text
-labClassBtnN.Font = Enum.Font.GothamBlack
+labClassBtnN.Font = UiStyle.FONT_TITLE
 labClassBtnN.TextSize = 13
 labClassBtnN.Text = "NEUTROPHIL"
 labClassBtnN.ZIndex = 5
@@ -853,7 +865,7 @@ labCountBadge.Size = UDim2.fromOffset(194, 34)
 labCountBadge.Position = UDim2.fromOffset(376, 52)
 labCountBadge.BackgroundColor3 = C.FleshShadow
 labCountBadge.TextColor3 = C.Gold
-labCountBadge.Font = Enum.Font.GothamBold
+labCountBadge.Font = UiStyle.FONT_TITLE
 labCountBadge.TextSize = 12
 labCountBadge.Text = "0 ACTIVE ADAPTATIONS"
 labCountBadge.ZIndex = 5
@@ -885,7 +897,7 @@ for _, sp in spawnSpecs do
 	sb.Size = UDim2.fromOffset(86, 30)
 	sb.BackgroundColor3 = C.FleshShadow
 	sb.TextColor3 = C.Text
-	sb.Font = Enum.Font.GothamBold
+	sb.Font = UiStyle.FONT_TITLE
 	sb.TextSize = 10
 	sb.Text = sp.label
 	sb.ZIndex = 5
@@ -915,7 +927,7 @@ labHubBtn.AnchorPoint = Vector2.new(0.5, 1)
 labHubBtn.Position = UDim2.new(0.5, 0, 1, -14)
 labHubBtn.BackgroundColor3 = C.FleshBorder
 labHubBtn.TextColor3 = C.Text
-labHubBtn.Font = Enum.Font.GothamBlack
+labHubBtn.Font = UiStyle.FONT_TITLE
 labHubBtn.TextSize = 14
 labHubBtn.Text = "RETURN TO HUB"
 labHubBtn.ZIndex = 5
@@ -959,7 +971,7 @@ local function rebuildLabList()
 		b.Position = UDim2.fromOffset(8, (i - 1) * 48 + 6)
 		b.BackgroundColor3 = if has then Color3.fromRGB(36, 72, 48) else Color3.fromRGB(32, 18, 24)
 		b.TextColor3 = C.Text
-		b.Font = Enum.Font.GothamBold
+		b.Font = UiStyle.FONT_TITLE
 		b.TextSize = 12
 		b.TextXAlignment = Enum.TextXAlignment.Left
 		b.TextWrapped = true
@@ -997,7 +1009,7 @@ endTitle.Size = UDim2.new(1, -24, 0, 48)
 endTitle.Position = UDim2.fromOffset(12, 24)
 endTitle.BackgroundTransparency = 1
 endTitle.TextColor3 = C.Text
-endTitle.Font = Enum.Font.GothamBlack
+endTitle.Font = UiStyle.FONT_TITLE
 endTitle.TextSize = 32
 endTitle.Text = "VICTORY"
 endTitle.ZIndex = 5
@@ -1008,7 +1020,7 @@ endSub.Size = UDim2.new(1, -24, 0, 24)
 endSub.Position = UDim2.fromOffset(12, 74)
 endSub.BackgroundTransparency = 1
 endSub.TextColor3 = C.Muted
-endSub.Font = Enum.Font.GothamBold
+endSub.Font = UiStyle.FONT_TITLE
 endSub.TextSize = 14
 endSub.Text = ""
 endSub.ZIndex = 5
@@ -1020,7 +1032,7 @@ endBtn.AnchorPoint = Vector2.new(0.5, 1)
 endBtn.Position = UDim2.new(0.5, 0, 1, -24)
 endBtn.BackgroundColor3 = C.FleshBorder
 endBtn.TextColor3 = C.Text
-endBtn.Font = Enum.Font.GothamBlack
+endBtn.Font = UiStyle.FONT_TITLE
 endBtn.TextSize = 16
 endBtn.Text = "RETURN TO HUB"
 endBtn.Modal = true
@@ -1048,7 +1060,7 @@ deathTitle.Size = UDim2.new(1, -24, 0, 34)
 deathTitle.Position = UDim2.fromOffset(12, 12)
 deathTitle.BackgroundTransparency = 1
 deathTitle.TextColor3 = C.Danger
-deathTitle.Font = Enum.Font.GothamBlack
+deathTitle.Font = UiStyle.FONT_TITLE
 deathTitle.TextSize = 26
 deathTitle.Text = "CELL DESTROYED"
 deathTitle.ZIndex = 7
@@ -1059,7 +1071,7 @@ deathTimerLbl.Size = UDim2.new(1, -24, 0, 28)
 deathTimerLbl.Position = UDim2.fromOffset(12, 46)
 deathTimerLbl.BackgroundTransparency = 1
 deathTimerLbl.TextColor3 = C.Gold
-deathTimerLbl.Font = Enum.Font.GothamBlack
+deathTimerLbl.Font = UiStyle.FONT_TITLE
 deathTimerLbl.TextSize = 20
 deathTimerLbl.Text = "RESPAWNING IN 10s"
 deathTimerLbl.ZIndex = 7
@@ -1070,7 +1082,7 @@ spectateTargetLbl.Size = UDim2.new(1, -24, 0, 22)
 spectateTargetLbl.Position = UDim2.fromOffset(12, 80)
 spectateTargetLbl.BackgroundTransparency = 1
 spectateTargetLbl.TextColor3 = C.Text
-spectateTargetLbl.Font = Enum.Font.GothamBold
+spectateTargetLbl.Font = UiStyle.FONT_TITLE
 spectateTargetLbl.TextSize = 13
 spectateTargetLbl.Text = "SPECTATING: ORGAN VIEW"
 spectateTargetLbl.ZIndex = 7
@@ -1082,7 +1094,7 @@ spectateCycleBtn.AnchorPoint = Vector2.new(0.5, 1)
 spectateCycleBtn.Position = UDim2.new(0.5, 0, 1, -12)
 spectateCycleBtn.BackgroundColor3 = C.FleshShadow
 spectateCycleBtn.TextColor3 = C.Muted
-spectateCycleBtn.Font = Enum.Font.GothamBold
+spectateCycleBtn.Font = UiStyle.FONT_TITLE
 spectateCycleBtn.TextSize = 11
 spectateCycleBtn.Text = "[A / D] SWITCH SPECTATE"
 spectateCycleBtn.ZIndex = 7
@@ -1124,15 +1136,438 @@ spectateCycleBtn.Activated:Connect(function()
 	end
 end)
 
+local syncCameraLock: () -> ()
+
+local function makeModelViewport(
+	parent: Instance,
+	size: UDim2,
+	pos: UDim2,
+	modelName: string?,
+	camDist: number,
+	tintBg: Color3?
+): ViewportFrame
+	local vp = Instance.new("ViewportFrame")
+	vp.Size = size
+	vp.Position = pos
+	vp.BackgroundColor3 = tintBg or Color3.fromRGB(20, 14, 18)
+	vp.BackgroundTransparency = 0.15
+	vp.BorderSizePixel = 0
+	vp.Ambient = Color3.fromRGB(210, 210, 220)
+	vp.LightColor = Color3.fromRGB(255, 245, 235)
+	vp.Parent = parent
+	UiStyle.corner(vp, 12)
+	UiStyle.stroke(vp, C.FleshBorder, 1.4, 0.3)
+
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 45
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+
+	local tpl = modelName and Assets and Assets:FindFirstChild(modelName)
+	if tpl and tpl:IsA("Model") then
+		local clone = tpl:Clone()
+		clone:PivotTo(CFrame.Angles(0, math.rad(135), 0))
+		clone.Parent = vp
+		local _, sz = clone:GetBoundingBox()
+		local d = math.max(sz.X, sz.Y, sz.Z, 1) * camDist
+		cam.CFrame = CFrame.lookAt(Vector3.new(d * 0.72, d * 0.34, d * 0.85), Vector3.zero)
+	end
+	return vp
+end
+
+-- HUB NPC MENU: CLASS SELECTION (Dr. Hale).
+local classMenu = UiStyle.glassPanel(
+	screenGui,
+	UDim2.fromOffset(780, 460),
+	UDim2.new(0.5, -390, 0.5, -230),
+	20,
+	C.Accent
+)
+UiStyle.addDroplets(classMenu, 5)
+classMenu.Visible = false
+classMenu.ZIndex = 5
+
+local cmTitle = Instance.new("TextLabel")
+cmTitle.Size = UDim2.new(1, -140, 0, 34)
+cmTitle.Position = UDim2.fromOffset(24, 16)
+cmTitle.BackgroundTransparency = 1
+cmTitle.TextColor3 = C.Text
+cmTitle.Font = UiStyle.FONT_TITLE
+cmTitle.TextSize = 24
+cmTitle.TextXAlignment = Enum.TextXAlignment.Left
+cmTitle.Text = "DR. HALE  ·  SELECT IMMUNE CLASS"
+cmTitle.ZIndex = 6
+cmTitle.Parent = classMenu
+
+local cmClose = Instance.new("TextButton")
+cmClose.Size = UDim2.fromOffset(88, 30)
+cmClose.Position = UDim2.new(1, -108, 0, 18)
+cmClose.BackgroundColor3 = C.FleshShadow
+cmClose.TextColor3 = C.Text
+cmClose.Font = UiStyle.FONT_TITLE
+cmClose.TextSize = 13
+cmClose.Text = "CLOSE"
+cmClose.Modal = true
+cmClose.ZIndex = 6
+cmClose.Parent = classMenu
+UiStyle.corner(cmClose, 12)
+
+local classModelNames = {
+	Macrophage = "MacrophageGunModel",
+	Neutrophil = "NeutrophilSmgModel",
+}
+for idx, cDef in Classes.ROSTER do
+	local card = UiStyle.glassPanel(
+		classMenu,
+		UDim2.fromOffset(232, 376),
+		UDim2.fromOffset(22 + (idx - 1) * 252, 62),
+		16,
+		if cDef.unlocked then C.Accent else C.FleshShadow
+	)
+	card.ZIndex = 6
+	local vp = makeModelViewport(
+		card,
+		UDim2.new(1, -24, 0, 130),
+		UDim2.fromOffset(12, 12),
+		classModelNames[cDef.id],
+		1.25,
+		Color3.fromRGB(22, 32, 40)
+	)
+	vp.ZIndex = 7
+	if not cDef.unlocked then
+		local qLbl = Instance.new("TextLabel")
+		qLbl.Size = UDim2.fromScale(1, 1)
+		qLbl.BackgroundTransparency = 1
+		qLbl.TextColor3 = C.Muted
+		qLbl.Font = UiStyle.FONT_TITLE
+		qLbl.TextSize = 44
+		qLbl.Text = "?"
+		qLbl.ZIndex = 8
+		qLbl.Parent = vp
+	end
+
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.Size = UDim2.new(1, -24, 0, 26)
+	nameLbl.Position = UDim2.fromOffset(12, 150)
+	nameLbl.BackgroundTransparency = 1
+	nameLbl.TextColor3 = if cDef.unlocked then C.Text else C.Muted
+	nameLbl.Font = UiStyle.FONT_TITLE
+	nameLbl.TextSize = 20
+	nameLbl.Text = cDef.displayName
+	nameLbl.ZIndex = 7
+	nameLbl.Parent = card
+
+	local descLbl = Instance.new("TextLabel")
+	descLbl.Size = UDim2.new(1, -24, 0, 88)
+	descLbl.Position = UDim2.fromOffset(12, 180)
+	descLbl.BackgroundTransparency = 1
+	descLbl.TextColor3 = C.Muted
+	descLbl.Font = UiStyle.FONT_BODY
+	descLbl.TextSize = 13
+	descLbl.TextWrapped = true
+	descLbl.TextYAlignment = Enum.TextYAlignment.Top
+	descLbl.Text = cDef.summary
+	descLbl.ZIndex = 7
+	descLbl.Parent = card
+
+	local traitLbl = Instance.new("TextLabel")
+	traitLbl.Size = UDim2.new(1, -24, 0, 44)
+	traitLbl.Position = UDim2.fromOffset(12, 270)
+	traitLbl.BackgroundTransparency = 1
+	traitLbl.TextColor3 = C.Gold
+	traitLbl.Font = UiStyle.FONT_BODY
+	traitLbl.TextSize = 12
+	traitLbl.TextWrapped = true
+	traitLbl.Text = if cDef.ability then `Ability [F]: {cDef.ability.name}` else "In Development"
+	traitLbl.ZIndex = 7
+	traitLbl.Parent = card
+
+	local pickBtn = Instance.new("TextButton")
+	pickBtn.Size = UDim2.new(1, -28, 0, 38)
+	pickBtn.Position = UDim2.new(0, 14, 1, -50)
+	pickBtn.BackgroundColor3 = if cDef.unlocked then C.Health else C.FleshShadow
+	pickBtn.TextColor3 = if cDef.unlocked then C.Ink else C.Muted
+	pickBtn.Font = UiStyle.FONT_TITLE
+	pickBtn.TextSize = 15
+	pickBtn.Text = if cDef.unlocked then "SELECT CLASS" else "LOCKED"
+	pickBtn.Active = cDef.unlocked
+	pickBtn.ZIndex = 7
+	pickBtn.Parent = card
+	UiStyle.corner(pickBtn, 14)
+	if cDef.unlocked then
+		pickBtn.Activated:Connect(function()
+			selectClassRemote:FireServer(cDef.id)
+			classMenu.Visible = false
+			syncCameraLock()
+		end)
+	end
+end
+
+-- HUB NPC MENU: ORGAN / LEVEL SELECTION (Dr. Park) with arena preview & 3D enemy roster!
+local stageMenu = UiStyle.glassPanel(
+	screenGui,
+	UDim2.fromOffset(820, 490),
+	UDim2.new(0.5, -410, 0.5, -245),
+	20,
+	C.Danger
+)
+UiStyle.addDroplets(stageMenu, 5)
+stageMenu.Visible = false
+stageMenu.ZIndex = 5
+
+local smTitle = Instance.new("TextLabel")
+smTitle.Size = UDim2.new(1, -140, 0, 34)
+smTitle.Position = UDim2.fromOffset(24, 16)
+smTitle.BackgroundTransparency = 1
+smTitle.TextColor3 = C.Text
+smTitle.Font = UiStyle.FONT_TITLE
+smTitle.TextSize = 24
+smTitle.TextXAlignment = Enum.TextXAlignment.Left
+smTitle.Text = "DR. PARK  ·  SELECT TARGET ORGAN"
+smTitle.ZIndex = 6
+smTitle.Parent = stageMenu
+
+local smClose = Instance.new("TextButton")
+smClose.Size = UDim2.fromOffset(88, 30)
+smClose.Position = UDim2.new(1, -108, 0, 18)
+smClose.BackgroundColor3 = C.FleshShadow
+smClose.TextColor3 = C.Text
+smClose.Font = UiStyle.FONT_TITLE
+smClose.TextSize = 13
+smClose.Text = "CLOSE"
+smClose.Modal = true
+smClose.ZIndex = 6
+smClose.Parent = stageMenu
+UiStyle.corner(smClose, 12)
+
+local enemyAssetMap = {
+	EColi = "EColiModel",
+	Staphylococcus = "StaphModel",
+	Streptococcus = "StrepModel",
+	Tuberculosis = "TuberculosisModel",
+	Salmonella = "SalmonellaModel",
+	Klebsiella = "KlebsiellaModel",
+}
+local stageBgMap = {
+	heart = Color3.fromRGB(78, 30, 42),
+	lungs = Color3.fromRGB(56, 48, 66),
+	liver = Color3.fromRGB(76, 44, 34),
+}
+
+local stageCards: { [string]: { stroke: UIStroke, btn: TextButton, label: string, color: Color3 } } =
+	{}
+
+local function addStylizedOrganPreview(vp: ViewportFrame, stageId: string)
+	local m = Instance.new("Model")
+	local function addPart(sz: Vector3, pos: Vector3, col: Color3, shape: Enum.PartType?)
+		local p = Instance.new("Part")
+		p.Shape = shape or Enum.PartType.Ball
+		p.Size = sz
+		p.Position = pos
+		p.Anchored = true
+		p.Color = col
+		p.Material = Enum.Material.SmoothPlastic
+		p.Parent = m
+	end
+	if stageId == "lungs" then
+		addPart(
+			Vector3.new(2.2, 3.2, 2.0),
+			Vector3.new(-1.35, -0.2, 0),
+			Color3.fromRGB(214, 152, 168)
+		)
+		addPart(
+			Vector3.new(2.2, 3.2, 2.0),
+			Vector3.new(1.35, -0.2, 0),
+			Color3.fromRGB(214, 152, 168)
+		)
+		addPart(
+			Vector3.new(0.75, 2.0, 0.75),
+			Vector3.new(0, 1.5, 0),
+			Color3.fromRGB(232, 206, 212),
+			Enum.PartType.Cylinder
+		)
+	elseif stageId == "liver" then
+		addPart(Vector3.new(3.6, 2.2, 2.2), Vector3.new(-0.7, 0.1, 0), Color3.fromRGB(168, 86, 62))
+		addPart(
+			Vector3.new(2.3, 1.8, 1.8),
+			Vector3.new(1.4, -0.2, 0.1),
+			Color3.fromRGB(186, 98, 72)
+		)
+	end
+	m.Parent = vp
+	if vp.CurrentCamera then
+		vp.CurrentCamera.CFrame = CFrame.lookAt(Vector3.new(0, 0.8, 7.2), Vector3.zero)
+	end
+end
+
+local function refreshStageSelectionUi()
+	local selId = tostring(Workspace:GetAttribute("StageId") or "heart")
+	for sid, entry in stageCards do
+		local isSel = (sid == selId)
+		entry.stroke.Color = if isSel then C.Health else entry.color
+		entry.stroke.Thickness = if isSel then 3 else 1.5
+		entry.btn.BackgroundColor3 = if isSel then C.Health else entry.color
+		entry.btn.Text = if isSel then `✓ {entry.label} SELECTED` else `SELECT {entry.label}`
+	end
+end
+
+for idx, stDef in SharedStages.LIST do
+	local baseCol = Color3.new(stDef.padColor[1], stDef.padColor[2], stDef.padColor[3])
+	local card, cardStroke = UiStyle.glassPanel(
+		stageMenu,
+		UDim2.fromOffset(248, 344),
+		UDim2.fromOffset(22 + (idx - 1) * 264, 62),
+		16,
+		baseCol
+	)
+	card.ZIndex = 6
+
+	-- Stylized miniature arena preview swatch.
+	local arenaVp = makeModelViewport(
+		card,
+		UDim2.new(1, -24, 0, 92),
+		UDim2.fromOffset(12, 10),
+		if stDef.id == "heart" then "OrganModel" else nil,
+		1.95,
+		stageBgMap[stDef.id]
+	)
+	arenaVp.ZIndex = 7
+	if stDef.id ~= "heart" then
+		addStylizedOrganPreview(arenaVp, stDef.id)
+	end
+	local shapeTag = Instance.new("TextLabel")
+	shapeTag.Size = UDim2.new(1, -12, 0, 22)
+	shapeTag.Position = UDim2.fromOffset(6, 64)
+	shapeTag.BackgroundTransparency = 0.35
+	shapeTag.BackgroundColor3 = C.Ink
+	shapeTag.TextColor3 = C.Text
+	shapeTag.Font = UiStyle.FONT_TITLE
+	shapeTag.TextSize = 12
+	shapeTag.Text = `{stDef.shortLabel}  ·  HP {stDef.organMaxHp}`
+	shapeTag.ZIndex = 8
+	shapeTag.Parent = arenaVp
+	UiStyle.corner(shapeTag, 8)
+
+	local header = Instance.new("TextLabel")
+	header.Size = UDim2.new(1, -24, 0, 18)
+	header.Position = UDim2.fromOffset(12, 106)
+	header.BackgroundTransparency = 1
+	header.TextColor3 = C.Gold
+	header.Font = UiStyle.FONT_TITLE
+	header.TextSize = 11
+	header.TextXAlignment = Enum.TextXAlignment.Left
+	header.Text = "ENCOUNTERED PATHOGENS:"
+	header.ZIndex = 7
+	header.Parent = card
+
+	-- 4 pathogen rows with miniature 3D ViewportFrame previews + MELEE/RANGED badge.
+	for ei, eid in stDef.enemies do
+		local eDef = SharedWaves.ENEMIES[eid]
+		if eDef then
+			local row = Instance.new("Frame")
+			row.Size = UDim2.new(1, -24, 0, 34)
+			row.Position = UDim2.fromOffset(12, 128 + (ei - 1) * 38)
+			row.BackgroundColor3 = Color3.fromRGB(28, 18, 24)
+			row.BorderSizePixel = 0
+			row.ZIndex = 7
+			row.Parent = card
+			UiStyle.corner(row, 8)
+			local eVp = makeModelViewport(
+				row,
+				UDim2.fromOffset(30, 30),
+				UDim2.fromOffset(2, 2),
+				enemyAssetMap[eid],
+				1.3,
+				Color3.fromRGB(20, 14, 18)
+			)
+			eVp.ZIndex = 8
+			local eLbl = Instance.new("TextLabel")
+			eLbl.Size = UDim2.new(1, -94, 1, 0)
+			eLbl.Position = UDim2.fromOffset(38, 0)
+			eLbl.BackgroundTransparency = 1
+			eLbl.TextColor3 = C.Text
+			eLbl.Font = UiStyle.FONT_TITLE
+			eLbl.TextSize = 11
+			eLbl.TextXAlignment = Enum.TextXAlignment.Left
+			eLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			eLbl.Text = eDef.label
+			eLbl.ZIndex = 8
+			eLbl.Parent = row
+			local badge = Instance.new("TextLabel")
+			badge.Size = UDim2.fromOffset(50, 18)
+			badge.Position = UDim2.new(1, -54, 0.5, -9)
+			badge.BackgroundColor3 = if eDef.attackKind == "ranged" then C.BioPurple else C.Danger
+			badge.TextColor3 = C.Text
+			badge.Font = UiStyle.FONT_BODY
+			badge.TextSize = 9
+			badge.Text = string.upper(eDef.attackKind)
+			badge.ZIndex = 8
+			badge.Parent = row
+			UiStyle.corner(badge, 6)
+		end
+	end
+
+	local selBtn = Instance.new("TextButton")
+	selBtn.Size = UDim2.new(1, -24, 0, 34)
+	selBtn.Position = UDim2.new(0, 12, 1, -44)
+	selBtn.BackgroundColor3 = baseCol
+	selBtn.TextColor3 = C.Ink
+	selBtn.Font = UiStyle.FONT_TITLE
+	selBtn.TextSize = 13
+	selBtn.Text = `SELECT {stDef.shortLabel}`
+	selBtn.ZIndex = 7
+	selBtn.Parent = card
+	UiStyle.corner(selBtn, 12)
+	selBtn.Activated:Connect(function()
+		selectStageRemote:FireServer(stDef.id)
+	end)
+	stageCards[stDef.id] = {
+		stroke = cardStroke,
+		btn = selBtn,
+		label = stDef.shortLabel,
+		color = baseCol,
+	}
+end
+refreshStageSelectionUi()
+Workspace:GetAttributeChangedSignal("StageId"):Connect(refreshStageSelectionUi)
+
+local deployBtn = Instance.new("TextButton")
+deployBtn.Size = UDim2.fromOffset(260, 44)
+deployBtn.AnchorPoint = Vector2.new(0.5, 1)
+deployBtn.Position = UDim2.new(0.5, 0, 1, -22)
+deployBtn.BackgroundColor3 = C.Health
+deployBtn.TextColor3 = C.Ink
+deployBtn.Font = UiStyle.FONT_TITLE
+deployBtn.TextSize = 18
+deployBtn.Text = "DEPLOY TO SELECTED ORGAN"
+deployBtn.ZIndex = 6
+deployBtn.Parent = stageMenu
+UiStyle.corner(deployBtn, 20)
+deployBtn.Activated:Connect(function()
+	stageMenu.Visible = false
+	deployRemote:FireServer()
+	syncCameraLock()
+end)
+
+cmClose.Activated:Connect(function()
+	classMenu.Visible = false
+	syncCameraLock()
+end)
+smClose.Activated:Connect(function()
+	stageMenu.Visible = false
+	syncCameraLock()
+end)
+
 local function isModalOpen(): boolean
 	local phase = Workspace:GetAttribute("Phase") or "Hub"
 	return (phase == "Adaptation" and adaptGroup.Visible)
 		or (phase == "Testing" and labFrame.Visible)
+		or (phase == "Hub" and (classMenu.Visible or stageMenu.Visible))
 		or (phase == "Victory")
 		or (phase == "Defeat")
 end
 
-local function syncCameraLock()
+syncCameraLock = function()
 	local phase = Workspace:GetAttribute("Phase") or "Hub"
 	local inHub = (phase == "Hub")
 	local isEnd = (phase == "Victory" or phase == "Defeat")
@@ -1151,7 +1586,7 @@ local function syncCameraLock()
 	modalUnlock.Visible = modalOpen
 	UiStyle.tween(modalBlur, UiStyle.FAST_TWEEN, { Size = if modalOpen then 12 else 0 })
 
-	hubStrip.Visible = inHub and not dead
+	hubStrip.Visible = inHub and not dead and not modalOpen
 	topPill.Visible = not modalOpen
 	combatLeft.Visible = not inHub and not modalOpen and not dead
 	hotbarFrame.Visible = not inHub and not modalOpen and not dead
@@ -1227,11 +1662,12 @@ local function refreshHud()
 	organHpText.Text = `{hp} / {maxHp}`
 
 	if phase == "Hub" then
-		topTitle.Text = `CLASS HUB  ·  {organName}`
+		topTitle.Text = `HOSPITAL LAB HUB  ·  {organName}`
 		enemyBadge.Visible = false
 		organBarBg.Visible = false
 		topPill.Size = UDim2.fromOffset(520, 38)
-		hubHint.Text = `{classLabel}  ·  Step on Class / Stage / Deploy / Lab pads`
+		hubHint.Text =
+			`{classLabel}  ·  [E] Dr. Hale (Class)  ·  [E] Dr. Park (Organ/Deploy)  ·  Test Tube (Lab)`
 	elseif phase == "Testing" then
 		topTitle.Text = `TESTING LAB  ·  [TAB / B] MENU`
 		enemyBadge.Visible = false
@@ -1340,7 +1776,7 @@ local function refreshHud()
 				lbl.Position = UDim2.fromOffset(17, 0)
 				lbl.BackgroundTransparency = 1
 				lbl.TextColor3 = C.Text
-				lbl.Font = Enum.Font.GothamBold
+				lbl.Font = UiStyle.FONT_TITLE
 				lbl.TextSize = 11
 				lbl.TextXAlignment = Enum.TextXAlignment.Left
 				lbl.TextTruncate = Enum.TextTruncate.AtEnd
@@ -1377,12 +1813,17 @@ feedbackRemote.OnClientEvent:Connect(function(kind: string)
 		hitmarker.TextSize = 36
 		playSfx(sfxWeak, 0.26)
 		task.delay(0.05, function()
+			sfxKill.PlaybackSpeed = 1.0
 			playSfx(sfxKill, 0.34)
 		end)
 	elseif kind == "kill" then
 		hitmarker.TextColor3 = Color3.fromRGB(255, 72, 64)
 		hitmarker.TextSize = 32
-		playSfx(sfxKill, 0.36)
+		playSfx(sfxKillBody, 0.38)
+		task.delay(0.03, function()
+			sfxKill.PlaybackSpeed = 0.82
+			playSfx(sfxKill, 0.24)
+		end)
 	elseif kind == "weakpoint" then
 		hitmarker.TextColor3 = C.Gold
 		hitmarker.TextSize = 34
@@ -1522,6 +1963,15 @@ player:GetAttributeChangedSignal("Reloading"):Connect(function()
 	refreshHud()
 end)
 
+openMenuRemote.OnClientEvent:Connect(function(kind: string)
+	if Workspace:GetAttribute("Phase") ~= "Hub" then
+		return
+	end
+	classMenu.Visible = (kind == "class")
+	stageMenu.Visible = (kind == "stage")
+	syncCameraLock()
+end)
+
 offerRemote.OnClientEvent:Connect(function(picks)
 	if not picks or #picks == 0 then
 		return
@@ -1653,16 +2103,21 @@ RunService.RenderStepped:Connect(function(dt)
 		UserInputService.MouseIconEnabled = true
 	end
 
+	if phase ~= "Hub" then
+		classMenu.Visible = false
+		stageMenu.Visible = false
+	end
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum and combatLeft.Visible then
 		local r = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
-		playerHpFill.Size = UDim2.fromScale(r, 1)
+		cellIcon.Image = UiStyle.cellImageForRatio(r)
+		local pulse = if r <= 0.25 then 1 + math.sin(now * 10) * 0.06 else 1
+		cellIcon.Size = UDim2.fromOffset(78 * pulse, 78 * pulse)
 		playerHpValue.Text = tostring(math.ceil(hum.Health))
-		local hpCol = if r > 0.55 then C.Health elseif r > 0.25 then C.Gold else C.Danger
-		playerHpFill.BackgroundColor3 = hpCol
+		local hpCol = if r > 0.50 then C.Health elseif r > 0.25 then C.Gold else C.Danger
 		hpStroke.Color = hpCol
-		hpStroke.Transparency = if r < 0.3 then 0.05 else 0.32
+		hpStroke.Transparency = if r < 0.3 then 0.05 else 0.28
 	end
 
 	-- Update [F] Ability card: HP-cost display (Neutrophil) vs cooldown wipe (Macrophage).

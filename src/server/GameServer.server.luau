@@ -136,6 +136,7 @@ local state = WaveState.new(1)
 local spawnCooldown = 0
 local betweenWaveTimer = 0
 local deployDebounce = 0
+local organRegenAcc = 0
 local BETWEEN_WAVE_DELAY = 2.2
 local ORGAN_RADIUS = 11.5
 local world: ArenaBuilder.BuiltWorld
@@ -165,7 +166,7 @@ local function makeHealthBar(parent: BasePart, offsetY: number, speciesLabel: st
 	nameLbl.TextColor3 = Color3.fromRGB(248, 240, 228)
 	nameLbl.TextStrokeColor3 = Color3.fromRGB(18, 11, 14)
 	nameLbl.TextStrokeTransparency = 0.1
-	nameLbl.Font = Enum.Font.GothamBlack
+	nameLbl.Font = Enum.Font.FredokaOne
 	nameLbl.TextScaled = true
 	nameLbl.Text = speciesLabel
 	nameLbl.Parent = gui
@@ -377,12 +378,29 @@ local function offerAdaptationsToAll()
 	end
 end
 
+local function applyArenaVariation(waveIndex: number)
+	if not world or not world.shiftingObstacles then
+		return
+	end
+	local varIdx = ArenaBuilder.getVariationIndex(waveIndex)
+	for _, so in world.shiftingObstacles do
+		local v = so.variants[varIdx]
+		if v then
+			so.targetPos = v.pos
+			if so.obstacleIndex and world.obstacles[so.obstacleIndex] then
+				world.obstacles[so.obstacleIndex].topY = v.topY
+			end
+		end
+	end
+end
+
 local function startWaveIfReady()
 	local squad = getConnectedPlayers()
 	if #squad == 0 then
 		return
 	end
 	WaveState.startNextWave(state, #squad, state.stageId)
+	applyArenaVariation(state.waveIndex)
 	spawnCooldown = 0.5
 	syncAttributes()
 end
@@ -1108,6 +1126,9 @@ local function rebuildWorldAndHub(stageId: string)
 			rebuildWorldAndHub(newStageId)
 			syncAttributes()
 		end,
+		onOpenMenu = function(plr, kind)
+			remotes.OpenHubMenu:FireClient(plr, kind)
+		end,
 		onDeploy = function()
 			if (time() - deployDebounce) < 1.2 then
 				return
@@ -1551,6 +1572,23 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 			table.insert(exclude, tr.tether)
 		end
 	end
+	for _, tp in trapProjectiles do
+		table.insert(exclude, tp.part)
+	end
+	for _, ep in enemyProjectiles do
+		table.insert(exclude, ep.part)
+	end
+	local arenaFolder = Workspace:FindFirstChild("ImmuneArena")
+	if arenaFolder then
+		local tFolder = arenaFolder:FindFirstChild("SpawnTunnels")
+		if tFolder then
+			table.insert(exclude, tFolder)
+		end
+		local vFolder = arenaFolder:FindFirstChild("ProceduralBioVfx")
+		if vFolder then
+			table.insert(exclude, vFolder)
+		end
+	end
 	rayParams.FilterDescendantsInstances = exclude
 
 	local result = Workspace:Raycast(origin, unitDir * mode.range, rayParams)
@@ -1726,6 +1764,33 @@ RunService.Heartbeat:Connect(function(dt)
 		if now >= puddles[i].expiresAt then
 			puddles[i].part:Destroy()
 			table.remove(puddles, i)
+		end
+	end
+
+	-- Passive 1 HP/s Organ regeneration across active rounds (no full reset between waves).
+	if state.phase == "Wave" or state.phase == "Waiting" or state.phase == "Adaptation" then
+		organRegenAcc += dt
+		if organRegenAcc >= 1.0 then
+			local healAmt = math.floor(organRegenAcc)
+			organRegenAcc -= healAmt
+			WaveState.healOrgan(state, healAmt)
+		end
+	else
+		organRegenAcc = 0
+	end
+
+	-- Smoothly shift interior cover/pillars between the 4 wave arena variations.
+	for _, so in world.shiftingObstacles do
+		if (so.targetPos - so.currentPos).Magnitude > 0.05 then
+			so.currentPos = so.currentPos:Lerp(so.targetPos, math.min(1, dt * 1.45))
+			for _, item in so.parts do
+				if item.part.Parent then
+					item.part.Position = so.currentPos + item.offset
+				end
+			end
+			if so.obstacleIndex and world.obstacles[so.obstacleIndex] then
+				world.obstacles[so.obstacleIndex].pos = so.currentPos
+			end
 		end
 	end
 

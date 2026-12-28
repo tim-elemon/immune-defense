@@ -58,11 +58,11 @@ WaveState.ENEMIES = {
 		speed = 8.6,
 		organDamage = 12,
 		playerDamage = 8,
-		attackCooldown = 2.35,
+		attackCooldown = 3.8,
 		attackKind = "ranged",
 		rangedRange = 64,
 		rangedDamage = 5,
-		rangedOrganDamage = 8,
+		rangedOrganDamage = 7,
 		sizeScale = 2.2,
 		color = { 0.54, 0.24, 0.68 },
 	},
@@ -106,11 +106,11 @@ WaveState.ENEMIES = {
 		speed = 5.8,
 		organDamage = 18,
 		playerDamage = 12,
-		attackCooldown = 2.75,
+		attackCooldown = 4.4,
 		attackKind = "ranged",
 		rangedRange = 72,
-		rangedDamage = 7,
-		rangedOrganDamage = 11,
+		rangedDamage = 6,
+		rangedOrganDamage = 9,
 		sizeScale = 2.3,
 		color = { 0.72, 0.84, 0.76 },
 	},
@@ -138,56 +138,111 @@ WaveState.ENEMIES = {
 		speed = 6.8,
 		organDamage = 18,
 		playerDamage = 13,
-		attackCooldown = 2.5,
+		attackCooldown = 4.0,
 		attackKind = "ranged",
 		rangedRange = 56,
 		rangedDamage = 6,
-		rangedOrganDamage = 10,
+		rangedOrganDamage = 8,
 		sizeScale = 2.35,
 		color = { 0.62, 0.76, 0.32 },
 	},
 } :: { [string]: EnemyDef }
 
+-- 4 species per organ stage, weighted heavily toward aggressive melee (~75% melee / ~25% ranged).
 local function buildWavesForStage(stageId: string): { WaveDef }
 	local st = Stages.getById(stageId)
 	local e1 = st.enemies[1]
 	local e2 = st.enemies[2]
+	local e3 = st.enemies[3] or e1
+	local e4 = st.enemies[4] or e2
 	return {
-		{ spawns = { { enemyId = e1, count = 8 } }, spawnInterval = 0.90 },
 		{
-			spawns = { { enemyId = e1, count = 7 }, { enemyId = e2, count = 6 } },
+			spawns = {
+				{ enemyId = e1, count = 4 },
+				{ enemyId = e2, count = 3 },
+				{ enemyId = e4, count = 1 },
+			},
+			spawnInterval = 0.90,
+		},
+		{
+			spawns = {
+				{ enemyId = e1, count = 4 },
+				{ enemyId = e2, count = 4 },
+				{ enemyId = e3, count = 3 },
+				{ enemyId = e4, count = 2 },
+			},
 			spawnInterval = 0.78,
 		},
 		{
-			spawns = { { enemyId = e1, count = 10 }, { enemyId = e2, count = 8 } },
+			spawns = {
+				{ enemyId = e1, count = 6 },
+				{ enemyId = e2, count = 5 },
+				{ enemyId = e3, count = 5 },
+				{ enemyId = e4, count = 2 },
+			},
 			spawnInterval = 0.68,
 		},
 		{
-			spawns = { { enemyId = e1, count = 12 }, { enemyId = e2, count = 10 } },
+			spawns = {
+				{ enemyId = e1, count = 7 },
+				{ enemyId = e2, count = 6 },
+				{ enemyId = e3, count = 6 },
+				{ enemyId = e4, count = 3 },
+			},
 			spawnInterval = 0.60,
 		},
 		{
-			spawns = { { enemyId = e1, count = 13 }, { enemyId = e2, count = 13 } },
+			spawns = {
+				{ enemyId = e1, count = 8 },
+				{ enemyId = e2, count = 7 },
+				{ enemyId = e3, count = 7 },
+				{ enemyId = e4, count = 4 },
+			},
 			spawnInterval = 0.54,
 		},
 		{
-			spawns = { { enemyId = e1, count = 15 }, { enemyId = e2, count = 15 } },
+			spawns = {
+				{ enemyId = e1, count = 9 },
+				{ enemyId = e2, count = 8 },
+				{ enemyId = e3, count = 8 },
+				{ enemyId = e4, count = 5 },
+			},
 			spawnInterval = 0.48,
 		},
 		{
-			spawns = { { enemyId = e1, count = 18 }, { enemyId = e2, count = 16 } },
+			spawns = {
+				{ enemyId = e1, count = 10 },
+				{ enemyId = e2, count = 9 },
+				{ enemyId = e3, count = 10 },
+				{ enemyId = e4, count = 5 },
+			},
 			spawnInterval = 0.44,
 		},
 		{
-			spawns = { { enemyId = e1, count = 20 }, { enemyId = e2, count = 18 } },
+			spawns = {
+				{ enemyId = e1, count = 12 },
+				{ enemyId = e2, count = 10 },
+				{ enemyId = e3, count = 10 },
+				{ enemyId = e4, count = 6 },
+			},
 			spawnInterval = 0.40,
 		},
 		{
-			spawns = { { enemyId = e1, count = 22 }, { enemyId = e2, count = 22 } },
+			spawns = {
+				{ enemyId = e1, count = 14 },
+				{ enemyId = e2, count = 12 },
+				{ enemyId = e3, count = 12 },
+				{ enemyId = e4, count = 6 },
+			},
 			spawnInterval = 0.36,
 		},
 		{
-			spawns = { { enemyId = e1, count = 26 }, { enemyId = e2, count = 26 } },
+			spawns = {
+				{ enemyId = e1, count = 16 },
+				{ enemyId = e2, count = 14 },
+				{ enemyId = e3, count = 14 },
+				{ enemyId = e4, count = 8 },
+			},
 			spawnInterval = 0.32,
 		},
 	}
