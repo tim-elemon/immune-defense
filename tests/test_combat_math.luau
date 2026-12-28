@@ -140,10 +140,23 @@ local cx, cy, cz = CombatMath.steerAroundObstacles3D(
 assert(math.abs(cx) > 0.2 and cy > 0.1, "expected sideways + climb around mound")
 assert(math.abs(cx * cx + cy * cy + cz * cz - 1) < 0.01, "expected unit 3D steer")
 
--- MW slide curve bursts high and decays smoothly to crouch speed.
-assert(CombatMath.sampleSlideSpeed(0, 0.62) == 38)
-assert(CombatMath.sampleSlideSpeed(0.62, 0.62) == 10)
-assert(CombatMath.sampleSlideSpeed(0.31, 0.62) > 25)
+-- Uneven arrival never drops a shot, and a client that spams cannot beat the weapon's rate.
+local lastShot, accepted = 0, 0
+for shot = 1, 50 do
+	local at = shot * 0.07 + (if shot % 2 == 0 then 0.02 else -0.02)
+	local stored = CombatMath.acceptShot(at, lastShot, 0.07)
+	assert(stored, `shot {shot} dropped`)
+	lastShot = stored
+end
+lastShot = 0
+for tick = 1, 1000 do
+	local stored = CombatMath.acceptShot(tick * 0.01, lastShot, 0.1)
+	if stored then
+		lastShot = stored
+		accepted += 1
+	end
+end
+assert(accepted <= 101, `spam fired {accepted} shots in 10 s`)
 
 -- Shared swim pose stays bounded and matches rooted quiver vs rod/cocci bob.
 local bobY, pitch, swayYaw, roll = CombatMath.sampleSwimPose(1.1, true, false)
@@ -151,9 +164,6 @@ assert(math.abs(bobY) <= 0.75 and math.abs(pitch) <= 0.1 and math.abs(swayYaw) <
 assert(math.abs(roll) <= 0.1)
 local rBob = CombatMath.sampleSwimPose(1.1, true, true)
 assert(math.abs(rBob) <= 0.15)
-
--- Jump & wall-jump constants sanity check.
-assert(CombatMath.JUMP_POWER > 50 and CombatMath.WALL_JUMP_UP > 50 and CombatMath.SLIDE_SPEED >= 40)
 
 -- B-Cell sniper class, Clonal Strike kill scaling (+5% per 10 kills), chain & evasive reload.
 local antibody = Classes.getMode("BCell", "Antibody")

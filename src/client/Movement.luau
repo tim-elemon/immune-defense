@@ -1,0 +1,387 @@
+--!strict
+-- Fast momentum movement for the local player. It owns the velocity every physics step; the Humanoid only
+-- stands, animates and replicates. The Character Controller Library was still a Studio beta when written.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local MoveMath = require(Shared:WaitForChild("MoveMath"))
+local M = require(Shared:WaitForChild("Tuning")).Movement
+
+local player = Players.LocalPlayer
+
+local BODY_RADIUS = 0.7 -- of the ground probe
+local WALL_CONTACT = 1.7 -- closer than this the wall stops velocity
+local WALL_RAYS = 16
+local STEP_DOWN = 1.8 -- how far below the feet the ground may drop before you leave it
+local SLIPPERY = PhysicalProperties.new(0.7, 0, 0, 100, 100)
+local WALKABLE_Y = math.cos(math.rad(M.WalkableSlope))
+
+local Movement = {
+	-- Set by InputAndHud every frame.
+	enabled = false,
+	calm = true, -- hub: plain walking and jumping
+	aiming = false,
+	speedMult = 1,
+	slideHeld = (function()
+		return false
+	end) :: () -> boolean,
+	onEvent = (function() end) :: (kind: string, strength: number) -> (), -- jump, land, slide, walljump, dash
+
+	-- Read by the HUD, camera and touch controls.
+	sliding = false,
+	grounded = false,
+	velocity = Vector3.zero,
+	wallSide = 0, -- -1 wall on the left, 1 on the right, 0 none
+	dashes = M.Dashes,
+}
+
+local setUpHumanoid: Humanoid? = nil
+local params = RaycastParams.new()
+params.FilterType = Enum.RaycastFilterType.Exclude
+params.RespectCanCollide = true
+
+local lastSetY = 0
+local lastSpeed = 0
+local launch: Vector3? = nil
+local jumpHeldAt = -1
+local jumpPressedAt = -1
+local groundedAt = -1
+local leftGroundAt = -1
+local wallJumpedAt = -1
+local wallJumps = 0
+local wallSeenAt = -1
+local wallNormal = Vector3.xAxis
+local wallVelocity = Vector3.zero
+local dashUntil = -1
+local dashDir = Vector3.zAxis
+local dashExitSpeed = 0
+local fallSpeed = 0
+local lastY = 0
+local heldUp = 0 -- seconds spent not falling although nothing walkable is below
+
+local function flatUnit(v: Vector3): Vector3
+	local flat = Vector3.new(v.X, 0, v.Z)
+	return if flat.Magnitude > 0.05 then flat.Unit else Vector3.zero
+end
+
+local function setUp(character: Model, humanoid: Humanoid)
+	setUpHumanoid = humanoid
+	params.FilterDescendantsInstances = { character }
+	for _, state in
+		{
+			Enum.HumanoidStateType.Jumping,
+			Enum.HumanoidStateType.FallingDown,
+			Enum.HumanoidStateType.Ragdoll,
+			Enum.HumanoidStateType.Climbing,
+		}
+	do
+		humanoid:SetStateEnabled(state, false)
+	end
+	humanoid.AutoJumpEnabled = false
+	humanoid.MaxSlopeAngle = M.WalkableSlope
+	for _, part in character:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CustomPhysicalProperties = SLIPPERY
+		end
+	end
+end
+
+-- Solid surfaces around the body that are too steep to stand on, nearest first.
+local function findWalls(from: Vector3): { RaycastResult }
+	local found: { RaycastResult } = {}
+	for i = 1, WALL_RAYS do
+		local a = i / WALL_RAYS * math.pi * 2
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a)) * M.WallReach
+		local hit = Workspace:Raycast(from, dir, params)
+		if hit and math.abs(hit.Normal.Y) < WALKABLE_Y then
+			table.insert(found, hit)
+		end
+	end
+	table.sort(found, function(p, q)
+		return p.Distance < q.Distance
+	end)
+	return found
+end
+
+-- The only way to be thrown from outside, for example by the grapple.
+function Movement.launch(velocity: Vector3)
+	launch = velocity
+end
+
+function Movement.dash()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or not Movement.enabled or Movement.calm or Movement.dashes < 1 then
+		return
+	end
+	local wish = flatUnit(humanoid.MoveDirection)
+	dashDir = if wish.Magnitude > 0
+		then wish
+		else flatUnit(Workspace.CurrentCamera.CFrame.LookVector)
+	dashExitSpeed =
+		math.max(M.RunSpeed, Vector3.new(Movement.velocity.X, 0, Movement.velocity.Z).Magnitude)
+	dashUntil = time() + M.DashTime
+	Movement.dashes -= 1
+	Movement.onEvent("dash", 1)
+end
+
+RunService.PreSimulation:Connect(function(dt)
+	dt = math.min(dt, 0.05)
+	Movement.dashes = math.min(M.Dashes, Movement.dashes + dt / M.DashRefill)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not character or not humanoid or not root or humanoid.Health <= 0 or root.Anchored then
+		Movement.sliding = false
+		return
+	end
+	if setUpHumanoid ~= humanoid then
+		setUp(character, humanoid)
+	end
+
+	local now = time()
+	local free = Movement.enabled and not Movement.calm
+	local wish = if Movement.enabled then flatUnit(humanoid.MoveDirection) else Vector3.zero
+	local velocity = root.AssemblyLinearVelocity
+	local flown = Vector3.new(velocity.X, 0, velocity.Z)
+	if flown.Magnitude > lastSpeed then
+		-- Being pushed out of a wall must never add speed; collisions can only take it away.
+		velocity = flown.Unit * lastSpeed + Vector3.yAxis * velocity.Y
+	end
+	if launch then
+		velocity = launch
+		launch = nil
+		Movement.grounded = false
+		dashUntil = -1
+		leftGroundAt = now
+	end
+
+	-- Humanoid.Jump works for keyboard, gamepad and touch, but blinks off for a frame when its state changes.
+	local jumpHeld = Movement.enabled and humanoid.Jump
+	if jumpHeld then
+		if now - jumpHeldAt > 0.05 then
+			jumpPressedAt = now
+		end
+		jumpHeldAt = now
+	end
+
+	-- Ground: walkable, within reach, and not just left by a jump or the grapple.
+	local footDrop = humanoid.HipHeight + root.Size.Y / 2
+	local wasGrounded = Movement.grounded
+	local floor =
+		Workspace:Spherecast(root.Position, BODY_RADIUS, Vector3.yAxis * -(footDrop + 3), params)
+	local floorVelocity = Vector3.zero
+	local slopeRise = 0
+	local gap = math.huge
+	local grounded = false
+	if floor and floor.Normal.Y >= WALKABLE_Y and now - leftGroundAt > 0.12 then
+		local n = floor.Normal
+		floorVelocity = floor.Instance.AssemblyLinearVelocity
+		local rel = velocity - floorVelocity
+		slopeRise = -(rel.X * n.X + rel.Z * n.Z) / n.Y
+		gap = floor.Distance + BODY_RADIUS / n.Y - footDrop
+		if wasGrounded then
+			grounded = gap < STEP_DOWN
+		else
+			grounded = gap < 0.5 and rel.Y < slopeRise + 6
+		end
+	end
+	-- Wedged in a crevice or on a steep edge: whatever stops the fall counts as ground, so you can jump out.
+	local blocked = lastSetY < -8 and root.Position.Y - lastY > lastSetY * dt * 0.4
+	heldUp = if grounded or now - leftGroundAt < 0.2
+		then 0
+		elseif blocked then math.min(heldUp + dt, 0.2)
+		else math.max(0, heldUp - dt)
+	lastY = root.Position.Y
+	local perched = not grounded and heldUp > 0.07
+	if perched then
+		grounded = true
+		floorVelocity = Vector3.zero
+		slopeRise = 0
+	end
+	local carry = if grounded then floorVelocity else Vector3.zero
+	local flat = Vector3.new(velocity.X - carry.X, 0, velocity.Z - carry.Z)
+	if grounded then
+		groundedAt = now
+		wallJumps = 0
+		if not wasGrounded then
+			Movement.onEvent("land", fallSpeed)
+		end
+	else
+		fallSpeed = math.max(0, -velocity.Y)
+	end
+
+	local walls = findWalls(root.Position)
+	local wall = walls[1]
+	if wall then
+		wallSeenAt = now
+		wallNormal = flatUnit(wall.Normal)
+		wallVelocity = wall.Instance.AssemblyLinearVelocity
+	end
+
+	-- Horizontal velocity: dash, slide, run or air steering.
+	local slideHeld = free and Movement.slideHeld()
+	local dashing = now < dashUntil
+	local sliding = grounded and slideHeld and not dashing
+	if dashUntil > 0 and (not dashing or slideHeld) then
+		dashUntil = -1
+		dashing = false
+		flat = dashDir * dashExitSpeed
+	end
+	if dashing then
+		flat = dashDir * M.DashSpeed
+	elseif sliding then
+		if not Movement.sliding then
+			if not wasGrounded and floor then
+				-- Landing on a down slope turns the fall into slide speed.
+				local rel = velocity - floorVelocity
+				local along = rel - floor.Normal * rel:Dot(floor.Normal)
+				if Vector3.new(along.X, 0, along.Z).Magnitude > flat.Magnitude then
+					flat = Vector3.new(along.X, 0, along.Z)
+				end
+			end
+			if flat.Magnitude < 8 then
+				flat = if wish.Magnitude > 0
+					then wish
+					else flatUnit(Workspace.CurrentCamera.CFrame.LookVector)
+			end
+			Movement.onEvent("slide", 1)
+		end
+		local speed = MoveMath.slideSpeed(
+			math.max(flat.Magnitude, M.SlideSpeed),
+			if flat.Magnitude > 1 then slopeRise / flat.Magnitude else 0,
+			M.SlideSpeed,
+			M.SlideSlopePull,
+			M.SlideDrag,
+			M.MaxSpeed,
+			dt
+		)
+		if wish.Magnitude > 0 then
+			local x, z = MoveMath.steer(flat.X, flat.Z, wish.X, wish.Z, speed, M.SlideTurn, 0, dt)
+			flat = Vector3.new(x, 0, z)
+		end
+		flat = flatUnit(flat) * speed
+	elseif grounded or wish.Magnitude > 0 then
+		local goal = (
+			if Movement.calm
+				then M.HubSpeed
+				elseif Movement.aiming and grounded then M.AimSpeed
+				else M.RunSpeed
+		) * Movement.speedMult
+		local x, z = MoveMath.steer(
+			flat.X,
+			flat.Z,
+			wish.X,
+			wish.Z,
+			goal,
+			if grounded then M.GroundAccel else M.AirAccel,
+			if grounded then M.GroundDrag else M.AirDrag,
+			dt
+		)
+		flat = Vector3.new(x, 0, z)
+	end
+
+	-- Jumps: ground first, then walls. A held key hops off the ground but never climbs walls by itself.
+	local pressed = now - jumpPressedAt < M.JumpBuffer
+	local rise: number? = nil
+	if
+		(grounded or now - groundedAt < M.Coyote)
+		and now - leftGroundAt > M.Coyote + 0.05
+		and (pressed or (M.AutoHop and jumpHeld))
+	then
+		rise = (if sliding then M.SlideJumpSpeed else M.JumpSpeed)
+			+ math.max(0, floorVelocity.Y) * M.SurfaceLift
+		if sliding or dashing then
+			local speed = math.max(if dashing then dashExitSpeed else flat.Magnitude, M.SlideSpeed)
+			flat = flatUnit(flat) * math.max(speed, math.min(M.MaxSpeed, speed + M.SlideJumpBoost))
+		end
+		flat += Vector3.new(carry.X, 0, carry.Z)
+		Movement.onEvent("jump", 1)
+	elseif
+		free
+		and pressed
+		and not grounded
+		and now - wallSeenAt < M.Coyote
+		and now - wallJumpedAt > 0.15
+		and wallJumps < M.WallJumps
+	then
+		local x, z = MoveMath.wallJump(
+			flat.X,
+			flat.Z,
+			wallNormal.X,
+			wallNormal.Z,
+			wish.X,
+			wish.Z,
+			M.WallJumpPush + math.max(0, wallVelocity:Dot(wallNormal)) * M.SurfaceLift,
+			M.WallJumpSteer,
+			M.MaxSpeed
+		)
+		flat = Vector3.new(x, 0, z)
+		rise = M.WallJumpUp
+		wallJumps += 1
+		wallJumpedAt = now
+		wallSeenAt = -1
+		Movement.onEvent("walljump", 1)
+	end
+	if rise then
+		jumpPressedAt = -1
+		leftGroundAt = now
+		dashUntil = -1
+		grounded = false
+		sliding = false
+	end
+
+	-- Never press into a wall: slide along it, and move with it when it bulges.
+	local pressingWall = false
+	for _ = 1, 2 do -- twice, so leaving one side of a corner does not push into the other
+		for _, side in walls do
+			if side.Distance < WALL_CONTACT then
+				local n = flatUnit(side.Normal)
+				local out = n * math.max(0, (side.Instance.AssemblyLinearVelocity - carry):Dot(n))
+				local x, z = MoveMath.clip(flat.X - out.X, flat.Z - out.Z, n.X, n.Z)
+				flat = Vector3.new(x + out.X, 0, z + out.Z)
+				pressingWall = pressingWall or wish:Dot(n) < -0.3
+			end
+		end
+	end
+
+	local walk = flat -- relative to the ground
+	local y = velocity.Y
+	if rise then
+		y = rise
+	elseif perched then
+		y = -9 -- keeps testing whether something still holds the player up
+	elseif grounded and floor then
+		-- Follow the slope and the moving surface, and pull down onto it when it drops away.
+		local n = floor.Normal
+		y = floorVelocity.Y
+			- (flat.X * n.X + flat.Z * n.Z) / n.Y
+			- math.clamp((gap - 0.25) * 12, 0, 24)
+		flat += Vector3.new(carry.X, 0, carry.Z)
+	elseif dashing then
+		y = 0
+	elseif pressingWall and free then
+		y = math.max(y, -M.WallFallSpeed)
+	end
+	lastSetY = y
+	lastSpeed = flat.Magnitude
+
+	-- The Humanoid drives toward WalkSpeed itself, so give it the same goal instead of fighting it.
+	root.AssemblyLinearVelocity = Vector3.new(flat.X, y, flat.Z)
+	humanoid.WalkSpeed = walk.Magnitude
+	humanoid:Move(flatUnit(walk))
+
+	Movement.grounded = grounded
+	Movement.sliding = sliding
+	Movement.velocity = Vector3.new(flat.X, y, flat.Z)
+	Movement.wallSide = if wall
+			and not grounded
+			and wall.Distance < 2.6
+		then -math.sign(wallNormal:Dot(root.CFrame.RightVector))
+		else 0
+end)
+
+return Movement

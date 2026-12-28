@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 
 local Classes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Classes"))
 local Tuning = require(ReplicatedStorage.Shared:WaitForChild("Tuning"))
+local Movement = require(script.Parent:WaitForChild("Movement"))
 local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 
 local C = UiStyle.COLORS
@@ -34,7 +35,7 @@ local function press(actionName: string): (boolean) -> ()
 		binding:Fire(down)
 	end
 end
-local fire, aim, sprint = press("Fire"), press("ADS"), press("Sprint")
+local fire, aim, dash = press("Fire"), press("ADS"), press("Dash")
 local inspect, labMenu = press("InspectAdapt"), press("LabMenu")
 
 local gui = Instance.new("ScreenGui")
@@ -142,16 +143,32 @@ end, function()
 	end
 end)
 
-local reload, crouch, ability = press("Reload"), press("Crouch"), press("Ability")
+local reload, slide, ability = press("Reload"), press("Slide"), press("Ability")
 addButton("RELOAD", Vector2.new(-160, -54), 50, function()
 	reload(true)
 end, function()
 	reload(false)
 end)
-addButton("SLIDE", Vector2.new(-162, 6), 50, function()
-	crouch(true)
+-- One thumb cannot hold SLIDE and press jump, so a tapped slide stays on until the next jump out of it.
+local sliding = false
+local wasSliding = false
+local slideButton: TextButton
+local function setSlide(on: boolean)
+	sliding = on
+	slide(on)
+	slideButton.TextColor3 = if on then C.Accent else C.Text
+end
+slideButton = addButton("SLIDE", Vector2.new(-162, 6), 56, function()
+	setSlide(if T.SlideToggle then not sliding else true)
 end, function()
-	crouch(false)
+	if not T.SlideToggle then
+		setSlide(false)
+	end
+end)
+addButton("DASH", Vector2.new(-222, -14), 50, function()
+	dash(true)
+end, function()
+	dash(false)
 end)
 
 local autoButton: TextButton
@@ -223,6 +240,9 @@ local function refresh()
 	if not gui.Enabled and aiming then
 		setAim(false)
 	end
+	if not gui.Enabled and sliding then
+		setSlide(false)
+	end
 
 	-- Mirrors the size rule in Roblox's own TouchJump script.
 	local screen = gui.AbsoluteSize
@@ -274,9 +294,11 @@ end
 RunService.RenderStepped:Connect(function()
 	if not gui.Enabled then
 		fire(false)
-		sprint(false)
 		return
 	end
+	if sliding and T.SlideToggle and wasSliding and Movement.velocity.Y > 30 then
+		setSlide(false)
+	end
+	wasSliding = Movement.sliding
 	fire(fireHeld or (autoFire and crosshairOnEnemy()))
-	sprint(T.AutoSprint)
 end)

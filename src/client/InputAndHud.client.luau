@@ -18,6 +18,9 @@ local Adaptations = require(Shared:WaitForChild("Adaptations"))
 local Classes = require(Shared:WaitForChild("Classes"))
 local CombatMath = require(Shared:WaitForChild("CombatMath"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local Tuning = require(Shared:WaitForChild("Tuning"))
+local GunFeel = require(script.Parent:WaitForChild("GunFeel"))
+local Movement = require(script.Parent:WaitForChild("Movement"))
 local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 
 local C = UiStyle.COLORS
@@ -115,13 +118,10 @@ local adsAction = makeAction(
 	Enum.InputActionType.Bool,
 	{ Enum.KeyCode.MouseRightButton, Enum.KeyCode.ButtonL2 }
 )
-local sprintAction = makeAction(
-	"Sprint",
-	Enum.InputActionType.Bool,
-	{ Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3 }
-)
-local crouchAction = makeAction(
-	"Crouch",
+local dashAction =
+	makeAction("Dash", Enum.InputActionType.Bool, { Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3 })
+local slideAction = makeAction(
+	"Slide",
 	Enum.InputActionType.Bool,
 	{ Enum.KeyCode.C, Enum.KeyCode.LeftControl, Enum.KeyCode.ButtonB }
 )
@@ -189,6 +189,12 @@ local vmChamber =
 local vmMuzzleFlash =
 	vmPart(Vector3.new(0.24, 0.24, 0.24), Color3.fromRGB(255, 236, 150), Enum.Material.Neon)
 vmMuzzleFlash.Transparency = 1
+local muzzleLight = Instance.new("PointLight")
+muzzleLight.Color = vmMuzzleFlash.Color
+muzzleLight.Brightness = 3
+muzzleLight.Range = 14
+muzzleLight.Enabled = false
+muzzleLight.Parent = vmMuzzleFlash
 fallbackVm.Parent = camera
 
 local screenGui = Instance.new("ScreenGui")
@@ -398,8 +404,7 @@ keyStrip.BackgroundTransparency = 1
 keyStrip.TextColor3 = C.Muted
 keyStrip.Font = UiStyle.FONT_TITLE
 keyStrip.TextSize = 11
-keyStrip.Text =
-	"1-3/WHEEL: AMMO  ·  RMB: ADS  ·  SHIFT: SPRINT  ·  C/CTRL: CROUCH/SLIDE  ·  R: RELOAD"
+keyStrip.Text = "1-3/WHEEL: AMMO  ·  RMB: ADS  ·  SHIFT: DASH  ·  C/CTRL: SLIDE  ·  R: RELOAD"
 keyStrip.Visible = false
 keyStrip.Parent = screenGui
 
@@ -2027,18 +2032,11 @@ end
 
 local hitmarkerUntil = 0
 local muzzleFlashUntil = 0
-local recoilOffset = 0
 local localFireCooldown = 0
 local adsAlpha = 0
-local sprintAlpha = 0
-local crouchAlpha = 0
 local slideAlpha = 0
-local isCrouching = false
-local isSliding = false
-local slideDir = Vector3.new(0, 0, -1)
-local hopVel: Vector3? = nil
-local lastWallJumpAt = -10
 local bobPhase = 0
+local speedFov = 0
 local reloadStartedAt = 0
 
 feedbackRemote.OnClientEvent:Connect(function(kind: string)
@@ -2139,82 +2137,20 @@ abilityAction.Pressed:Connect(function()
 		abilityRemote:FireServer(cf.Position, cf.LookVector)
 	end
 end)
-crouchAction.Pressed:Connect(function()
-	if isModalOpen() or isDeadState() then
-		return
+dashAction.Pressed:Connect(Movement.dash)
+Movement.slideHeld = function()
+	return slideAction:GetState() == true
+end
+Movement.onEvent = function(kind, strength)
+	GunFeel.onMove(kind, strength)
+	if kind == "slide" or kind == "walljump" then
+		playSfx(sfxReloadSquish, 0.24)
+	elseif kind == "dash" then
+		playSfx(sfxReloadSquish, 0.32)
+	elseif kind == "land" and strength > 40 then
+		playSfx(sfxReloadSquish, 0.14)
 	end
-	local ch = player.Character
-	local h = ch and ch:FindFirstChildOfClass("Humanoid")
-	local hrp = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not h or not hrp then
-		return
-	end
-	local mv = h.MoveDirection
-	if mv.Magnitude > 0.1 and h.FloorMaterial ~= Enum.Material.Air then
-		isSliding = true
-		isCrouching = true
-		slideDir = Vector3.new(mv.X, 0, mv.Z).Unit
-		playSfx(sfxReloadSquish, 0.20)
-	else
-		isCrouching = not isCrouching
-	end
-end)
-UserInputService.JumpRequest:Connect(function()
-	local ch = player.Character
-	local h = ch and ch:FindFirstChildOfClass("Humanoid")
-	local hrp = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not h or not hrp then
-		return
-	end
-	local now = time()
-	if isSliding then
-		-- Slide-Hop: keep horizontal slide speed while leaping upward!
-		isSliding = false
-		isCrouching = false
-		hopVel = slideDir * CombatMath.SLIDE_SPEED
-		hrp.AssemblyLinearVelocity = Vector3.new(hopVel.X, CombatMath.JUMP_POWER * 0.92, hopVel.Z)
-		return
-	end
-	if
-		h.FloorMaterial == Enum.Material.Air
-		and (now - lastWallJumpAt) >= CombatMath.WALL_JUMP_COOLDOWN
-	then
-		-- Wall Jump: probe 8 horizontal directions around the player for nearby solid wall/terrain!
-		local rp = RaycastParams.new()
-		rp.FilterType = Enum.RaycastFilterType.Exclude
-		local ex: { Instance } = { ch }
-		local fxF = Workspace:FindFirstChild("ImmuneActiveFx")
-		if fxF then
-			table.insert(ex, fxF)
-		end
-		rp.FilterDescendantsInstances = ex
-		local bestNormal: Vector3? = nil
-		local bestDist = CombatMath.WALL_DETECT_DIST
-		for k = 0, 7 do
-			local a = (k / 8) * math.pi * 2
-			local dir = Vector3.new(math.cos(a), 0, math.sin(a)) * CombatMath.WALL_DETECT_DIST
-			local hit = Workspace:Raycast(hrp.Position, dir, rp)
-			if hit and hit.Instance.CanCollide and math.abs(hit.Normal.Y) < 0.45 then
-				local d = (hit.Position - hrp.Position).Magnitude
-				if d < bestDist then
-					bestDist = d
-					bestNormal = Vector3.new(hit.Normal.X, 0, hit.Normal.Z).Unit
-				end
-			end
-		end
-		if bestNormal then
-			lastWallJumpAt = now
-			hopVel = bestNormal * CombatMath.WALL_JUMP_PUSH
-			hrp.AssemblyLinearVelocity = Vector3.new(hopVel.X, CombatMath.WALL_JUMP_UP, hopVel.Z)
-			recoilOffset = 0.14
-			playSfx(sfxReloadSquish, 0.24)
-			return
-		end
-	end
-	if isCrouching then
-		isCrouching = false
-	end
-end)
+end
 labMenuAction.Pressed:Connect(function()
 	if Workspace:GetAttribute("Phase") == "Testing" and not isDeadState() then
 		labFrame.Visible = not labFrame.Visible
@@ -2254,8 +2190,9 @@ grapplePullRemote.OnClientEvent:Connect(function(anchorPos: Vector3)
 	end
 	local delta = anchorPos - hrp.Position
 	if delta.Magnitude > 1 then
-		hrp.AssemblyLinearVelocity = delta.Unit * math.clamp(delta.Magnitude * 2.2, 68, 128)
-			+ Vector3.new(0, 14, 0)
+		Movement.launch(
+			delta.Unit * math.clamp(delta.Magnitude * 2.2, 68, 128) + Vector3.new(0, 14, 0)
+		)
 		playSfx(sfxReloadSquish, 0.36)
 	end
 end)
@@ -2375,8 +2312,7 @@ RunService.RenderStepped:Connect(function(dt)
 
 	-- Spectate-only camera & live countdown while dead during active match (never sticks in Hub/End).
 	if dead and phase ~= "Hub" and phase ~= "Victory" and phase ~= "Defeat" then
-		isSliding = false
-		isCrouching = false
+		Movement.enabled = false
 		local rem = math.max(
 			0,
 			((player:GetAttribute("RespawnAt") or 0) :: number) - Workspace:GetServerTimeNow()
@@ -2535,80 +2471,31 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	local aiming = inCombat and not modalOpen and not reloading and adsAction:GetState() == true
-	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if isSliding and hrp and hum and inCombat and not modalOpen then
-		if crouchAction:GetState() ~= true then
-			isSliding = false
-			isCrouching = false
-		else
-			hrp.AssemblyLinearVelocity = Vector3.new(
-				slideDir.X * CombatMath.SLIDE_SPEED,
-				hrp.AssemblyLinearVelocity.Y,
-				slideDir.Z * CombatMath.SLIDE_SPEED
-			)
-		end
-	elseif hopVel and hrp and hum then
-		if hum.FloorMaterial ~= Enum.Material.Air then
-			hopVel = nil
-		else
-			hrp.AssemblyLinearVelocity =
-				Vector3.new(hopVel.X, hrp.AssemblyLinearVelocity.Y, hopVel.Z)
-		end
-	end
-	local sprinting = inCombat
-		and not modalOpen
-		and not aiming
-		and not isSliding
-		and not isCrouching
-		and sprintAction:GetState() == true
-		and hum ~= nil
-		and hum.MoveDirection.Magnitude > 0.1
-	local moving = hum ~= nil and hum.MoveDirection.Magnitude > 0.1
-	if hum then
-		local speedMult = if rallyActive then CombatMath.RALLY_SPEED_MULT else 1.0
-		hum.WalkSpeed = (
-			if isSliding
-				then 10
-				elseif sprinting then 28
-				elseif aiming then 14
-				elseif isCrouching then 13
-				else 24
-		) * speedMult
-		hum.UseJumpPower = true
-		hum.JumpPower = CombatMath.JUMP_POWER
-		hum.MaxSlopeAngle = 82
-	end
+	Movement.enabled = not modalOpen and not dead
+	Movement.calm = not inCombat
+	Movement.aiming = aiming
+	Movement.speedMult = if rallyActive then CombatMath.RALLY_SPEED_MULT else 1
+	local sliding = Movement.sliding
+	local moving = Movement.grounded and Movement.velocity.Magnitude > 4
 
 	adsAlpha += ((if aiming then 1 else 0) - adsAlpha) * math.min(1, dt * 16)
-	sprintAlpha += ((if sprinting then 1 else 0) - sprintAlpha) * math.min(1, dt * 12)
-	crouchAlpha += ((if isCrouching and not isSliding then 1 else 0) - crouchAlpha) * math.min(
-		1,
-		dt * 14
-	)
-	slideAlpha += ((if isSliding then 1 else 0) - slideAlpha) * math.min(1, dt * 16)
+	slideAlpha += ((if sliding then 1 else 0) - slideAlpha) * math.min(1, dt * 16)
 
-	-- MW-style head bob & subtle tactical sprint shake (dampened sharply while ADS).
-	local bobSpeed = if sprinting then 14.0 elseif moving and not isSliding then 9.2 else 1.5
-	bobPhase += dt * bobSpeed
-	local bobScale = (1 - adsAlpha * 0.85) * (if moving and not isSliding then 1 else 0)
-	local bobAmpY = if sprinting then 0.22 elseif isCrouching then 0.05 else 0.08
-	local bobAmpX = if sprinting then 0.14 elseif isCrouching then 0.025 else 0.04
-	local bobY = math.abs(math.sin(bobPhase)) * bobAmpY * bobScale
-	local bobX = math.cos(bobPhase * 0.5) * bobAmpX * bobScale
-	local camRoll = (if sprinting then math.cos(bobPhase * 0.5) * 0.022 * bobScale else 0)
-		+ slideAlpha * 0.11
-	local camDrop = crouchAlpha * -1.65 + slideAlpha * -2.15
-	if hum and inCombat then
-		hum.CameraOffset = Vector3.new(bobX, camDrop + bobY, 0)
-	elseif hum then
-		hum.CameraOffset = Vector3.zero
+	-- Light head bob on the ground, almost gone while aiming.
+	bobPhase += dt * (if moving and not sliding then 13 else 1.5)
+	local bobScale = (1 - adsAlpha * 0.85)
+		* (if moving and not sliding then 1 else 0)
+		* Tuning.Feel.Bob
+	local bobY = math.abs(math.sin(bobPhase)) * 0.12 * bobScale
+	local bobX = math.cos(bobPhase * 0.5) * 0.08 * bobScale
+	if hum then
+		hum.CameraOffset = if inCombat
+			then Vector3.new(bobX, slideAlpha * -2.15 + bobY, 0)
+			else Vector3.zero
 	end
 
-	local baseFov = 78
-		+ sprintAlpha * 6
-		+ slideAlpha * 9
-		- crouchAlpha * 3
-		+ (if rallyActive then 4 else 0)
+	speedFov += (GunFeel.speedFov() - speedFov) * math.min(1, dt * 9)
+	local baseFov = Tuning.Feel.FieldOfView + speedFov + (if rallyActive then 4 else 0)
 	camera.FieldOfView = if mode then (baseFov + (mode.adsFov - baseFov) * adsAlpha) else baseFov
 	local scopedIn = inCombat and not modalOpen and classId == "BCell" and adsAlpha > 0.65
 	sniperScope.Visible = scopedIn
@@ -2627,31 +2514,25 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	recoilOffset = math.max(0, recoilOffset - dt * 1.6)
 	if now >= hitmarkerUntil then
 		hitmarker.Visible = false
 	end
 	vmMuzzleFlash.Transparency = if now < muzzleFlashUntil then 0.1 else 1
+	muzzleLight.Enabled = now < muzzleFlashUntil
 
-	local cf = camera.CFrame * CFrame.Angles(0, 0, camRoll)
+	local gunOffset = GunFeel.update(dt, camera, adsAlpha, inCombat)
+	local cf = camera.CFrame
 	local hipPos = Vector3.new(0.82, -0.68, -1.65)
 	local adsPos = Vector3.new(0.0, -0.84, -1.75)
-	local sprintTilt = sprintAlpha * 0.34
 	local slideTilt = slideAlpha * 0.28
-	local vmOffset = hipPos:Lerp(adsPos, adsAlpha)
-		+ Vector3.new(
-			sprintAlpha * 0.14 - slideAlpha * 0.10 + bobX * 0.28,
-			-sprintAlpha * 0.09 - crouchAlpha * 0.06 - slideAlpha * 0.14 + bobY * 0.28,
-			recoilOffset
-		)
-		+ reloadPos
 	local vmCf = cf
-		* CFrame.new(vmOffset)
-		* CFrame.Angles(
-			recoilOffset * 0.55 - sprintTilt * 0.32 + slideTilt * 0.15,
-			sprintTilt,
-			-sprintTilt * 0.42 - slideTilt * 0.65
+		* CFrame.new(
+			hipPos:Lerp(adsPos, adsAlpha)
+				+ Vector3.new(-slideAlpha * 0.10 + bobX * 0.4, -slideAlpha * 0.14 + bobY * 0.4, 0)
+				+ reloadPos
 		)
+		* gunOffset
+		* CFrame.Angles(slideTilt * 0.15, 0, -slideTilt * 0.65)
 		* reloadRot
 
 	local activeVm = vmModels[classId]
@@ -2676,15 +2557,18 @@ RunService.RenderStepped:Connect(function(dt)
 		and mode
 	then
 		local savageActive = serverNow < ((player:GetAttribute("SavageUntil") or 0) :: number)
-		localFireCooldown = CombatMath.getEffectiveFireCooldown(
+		-- Adding keeps the leftover part of a frame, so fire rate does not depend on frame rate.
+		localFireCooldown += CombatMath.getEffectiveFireCooldown(
 			mode.fireCooldown,
 			rallyActive or savageActive,
 			parseOwnedSet(),
 			if hum then hum.Health / math.max(1, hum.MaxHealth) else 1
 		)
 		muzzleFlashUntil = now + 0.045
-		recoilOffset = math.min(0.24, recoilOffset + mode.recoilKick)
-		camera.CFrame = cf * CFrame.Angles(mode.recoilPitch * (1 - adsAlpha * 0.35), 0, 0)
+		vmMuzzleFlash.Size = Vector3.one * (0.2 + math.random() * 0.22)
+		GunFeel.kick(mode, adsAlpha)
+		GunFeel.fire(mode, cf, vmMuzzleFlash.Position)
+		sfxShoot.PlaybackSpeed = 1.65 * (0.95 + math.random() * 0.1)
 		playSfx(sfxShoot)
 		fireRemote:FireServer(cf.Position, cf.LookVector)
 	end

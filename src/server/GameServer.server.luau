@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Adaptations = require(Shared:WaitForChild("Adaptations"))
 local Classes = require(Shared:WaitForChild("Classes"))
 local CombatMath = require(Shared:WaitForChild("CombatMath"))
+local Flesh = require(Shared:WaitForChild("Flesh"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Stages = require(Shared:WaitForChild("Stages"))
 local WaveState = require(Shared:WaitForChild("WaveState"))
@@ -345,10 +346,60 @@ local function syncPlayerLife(player: Player, data: PlayerData)
 	player:SetAttribute("RespawnAt", data.respawnAt)
 end
 
--- Ground-raycasted safe spawn position so players NEVER spawn trapped inside shifting spheres.
+-- The living arena rests in the replicated world and moves on each player's device. For hit tests the server
+-- moves this private copy to where the flesh is right now.
+local fleshCopy = Instance.new("WorldModel")
+fleshCopy.Name = "FleshCopy"
+fleshCopy.Parent = game:GetService("ServerStorage")
+local fleshEntries: { Flesh.Entry } = {}
+local fleshPosedAt = 0
+
+local function copyFlesh()
+	fleshCopy:ClearAllChildren()
+	table.clear(fleshEntries)
+	local arena = Workspace:FindFirstChild("ImmuneArena")
+	local flesh = arena and arena:FindFirstChild("Flesh")
+	for _, part in if flesh then flesh:GetDescendants() else {} do
+		if part:IsA("BasePart") and part.CanCollide then
+			local entry = Flesh.entry(part)
+			local copy = part:Clone()
+			copy:ClearAllChildren()
+			copy:RemoveTag(Flesh.TAG)
+			copy.Parent = fleshCopy
+			entry.part = copy
+			table.insert(fleshEntries, entry)
+		end
+	end
+	fleshPosedAt = 0
+end
+
+-- Workspace:Raycast, but against the arena as players see it. Pass the usual exclude list.
+local function castWorld(origin: Vector3, ray: Vector3, exclude: { Instance }): RaycastResult?
+	local now = Workspace:GetServerTimeNow()
+	if now - fleshPosedAt > 0.03 then
+		fleshPosedAt = now
+		Flesh.pose(fleshCopy, fleshEntries, state.stageId, now)
+	end
+	local arena = Workspace:FindFirstChild("ImmuneArena")
+	local still = arena and arena:FindFirstChild("Flesh")
+	if still and not table.find(exclude, still) then
+		table.insert(exclude, still)
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = exclude
+	local hit = Workspace:Raycast(origin, ray, params)
+	local wall = fleshCopy:Raycast(origin, ray)
+	if hit and wall then
+		return if (wall.Position - origin).Magnitude < (hit.Position - origin).Magnitude
+			then wall
+			else hit
+	end
+	return hit or wall
+end
+
+-- Safe spawn on the ground as it is right now, never inside the moving flesh.
 local function getSafeSpawnPos(pos: Vector3): Vector3
-	local rp = RaycastParams.new()
-	rp.FilterType = Enum.RaycastFilterType.Exclude
 	local ex: { Instance } = {}
 	for _, p in getConnectedPlayers() do
 		if p.Character then
@@ -367,9 +418,8 @@ local function getSafeSpawnPos(pos: Vector3): Vector3
 			end
 		end
 	end
-	rp.FilterDescendantsInstances = ex
 	-- Start just above target height so enclosed Hub/Lab ceilings are never hit.
-	local hit = Workspace:Raycast(Vector3.new(pos.X, pos.Y + 20, pos.Z), Vector3.new(0, -64, 0), rp)
+	local hit = castWorld(Vector3.new(pos.X, pos.Y + 20, pos.Z), Vector3.new(0, -64, 0), ex)
 	if hit then
 		return Vector3.new(pos.X, hit.Position.Y + 4.5, pos.Z)
 	end
@@ -448,13 +498,9 @@ local function offerAdaptationsToAll()
 end
 
 local function applyArenaVariation(waveIndex: number)
-	if not world or not world.shiftingTerrain then
-		return
-	end
-	local varIdx = ArenaBuilder.getVariationIndex(waveIndex)
-	for _, st in world.shiftingTerrain do
-		local offY = st.variantOffsetsY[varIdx] or 0
-		st.targetY = st.baseY + offY
+	local layout = ArenaBuilder.getVariationIndex(waveIndex)
+	if layout ~= (Workspace:GetAttribute("LayoutTo") or 1) then
+		Flesh.setLayout(layout, Workspace:GetServerTimeNow())
 	end
 end
 
@@ -493,7 +539,17 @@ local function setPlayerClass(player: Player, classId: string)
 	syncPlayerAmmo(player, data)
 end
 
-local function spawnTracer(a: Vector3, b: Vector3, color: Color3, thick: number?, dur: number?)
+-- The server sees a fast player's head a little late, so a shot may start this far from it.
+local MAX_SHOT_OFFSET = 28
+
+local function spawnTracer(
+	a: Vector3,
+	b: Vector3,
+	color: Color3,
+	thick: number?,
+	dur: number?,
+	shooter: Player?
+)
 	local dist = (b - a).Magnitude
 	if dist < 0.1 then
 		return
@@ -512,6 +568,9 @@ local function spawnTracer(a: Vector3, b: Vector3, color: Color3, thick: number?
 	halo.Transparency = 0.62
 	halo.Size = Vector3.new(w * 1.75, w * 1.75, dist)
 	halo.CFrame = cf
+	if shooter then
+		halo:SetAttribute("Shooter", shooter.UserId)
+	end
 	halo.Parent = getActiveFxFolder()
 	table.insert(fxParts, { part = halo, expiresAt = Workspace:GetServerTimeNow() + life })
 	-- Bright white-hot inner core beam.
@@ -525,6 +584,9 @@ local function spawnTracer(a: Vector3, b: Vector3, color: Color3, thick: number?
 	core.Transparency = 0.05
 	core.Size = Vector3.new(w, w, dist)
 	core.CFrame = cf
+	if shooter then
+		core:SetAttribute("Shooter", shooter.UserId)
+	end
 	core.Parent = getActiveFxFolder()
 	table.insert(fxParts, { part = core, expiresAt = Workspace:GetServerTimeNow() + life * 0.85 })
 end
@@ -1292,6 +1354,8 @@ end
 
 local function rebuildWorldAndHub(stageId: string)
 	WaveState.setStage(state, stageId)
+	Workspace:SetAttribute("LayoutFrom", 1)
+	Workspace:SetAttribute("LayoutTo", 1)
 	world = ArenaBuilder.buildWorld(stageId, {
 		isHubPhase = function()
 			return state.phase == "Hub"
@@ -1362,6 +1426,7 @@ local function rebuildWorldAndHub(stageId: string)
 			syncAttributes()
 		end,
 	})
+	copyFlesh()
 end
 
 rebuildWorldAndHub("heart")
@@ -1414,9 +1479,6 @@ local function onPlayerReady(player: Player)
 		end)
 		local hum = char:WaitForChild("Humanoid", 5) :: Humanoid?
 		if hum then
-			hum.MaxSlopeAngle = 82
-			hum.UseJumpPower = true
-			hum.JumpPower = CombatMath.JUMP_POWER
 			hum.Died:Connect(function()
 				local d = playerData[player]
 				if not d then
@@ -1645,15 +1707,12 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, _origin, dir)
 			else root.CFrame.LookVector.Unit
 		local hookRange = CombatMath.getHookRange(data.owned)
 		local eye = root.Position + Vector3.new(0, 1.5, 0)
-		local rp = RaycastParams.new()
-		rp.FilterType = Enum.RaycastFilterType.Exclude
 		local ex: { Instance } = { char }
 		local fxF = Workspace:FindFirstChild("ImmuneActiveFx")
 		if fxF then
 			table.insert(ex, fxF)
 		end
-		rp.FilterDescendantsInstances = ex
-		local res = Workspace:Raycast(eye, aimDir * hookRange, rp)
+		local res = castWorld(eye, aimDir * hookRange, ex)
 		if not res or not res.Instance then
 			return
 		end
@@ -1838,11 +1897,12 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		data.owned,
 		hpRatio
 	)
-	if now < data.reloadingUntil or (now - data.lastFireTime) < effCooldown then
+	local shotTime = CombatMath.acceptShot(now, data.lastFireTime, effCooldown)
+	if now < data.reloadingUntil or not shotTime then
 		return
 	end
 	local head = char and char:FindFirstChild("Head") :: BasePart?
-	if not head or (origin - head.Position).Magnitude > 14 then
+	if not head or (origin - head.Position).Magnitude > MAX_SHOT_OFFSET then
 		return
 	end
 
@@ -1852,7 +1912,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		beginReload(player, data)
 		return
 	end
-	data.lastFireTime = now
+	data.lastFireTime = shotTime
 	data.shotCounter += 1
 	if not bottomless then
 		data.magAmmo[data.ammoMode] = ammo - 1
@@ -1863,8 +1923,6 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	end
 
 	local unitDir = dir.Unit
-	local rayParams = RaycastParams.new()
-	rayParams.FilterType = Enum.RaycastFilterType.Exclude
 	local exclude: { Instance } = { char }
 	for _, p in puddles do
 		table.insert(exclude, p.part)
@@ -1895,9 +1953,8 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 			table.insert(exclude, vFolder)
 		end
 	end
-	rayParams.FilterDescendantsInstances = exclude
 
-	local result = Workspace:Raycast(origin, unitDir * mode.range, rayParams)
+	local result = castWorld(origin, unitDir * mode.range, exclude)
 	local endPos = if result then result.Position else origin + unitDir * mode.range
 	local right = unitDir:Cross(Vector3.yAxis)
 	local side = if right.Magnitude > 0.01 then right.Unit else Vector3.xAxis
@@ -1915,9 +1972,9 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 			local sx = (math.random() - 0.5) * 2 * spread
 			local sy = (math.random() - 0.5) * 2 * spread
 			local pDir = (unitDir + side * sx + up * sy).Unit
-			local pRes = Workspace:Raycast(origin, pDir * mode.range, rayParams)
+			local pRes = castWorld(origin, pDir * mode.range, exclude)
 			local pEnd = if pRes then pRes.Position else origin + pDir * mode.range
-			spawnTracer(muzzleStart, pEnd, color3FromRgb(mode.color), 0.06, 0.08)
+			spawnTracer(muzzleStart, pEnd, color3FromRgb(mode.color), 0.06, 0.08, player)
 			if pRes and pRes.Instance then
 				local pModel = findEnemyAncestor(pRes.Instance)
 				if pModel and pModel:GetAttribute("IsEnemy") then
@@ -1963,7 +2020,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		return
 	end
 
-	spawnTracer(muzzleStart, endPos, color3FromRgb(mode.color))
+	spawnTracer(muzzleStart, endPos, color3FromRgb(mode.color), nil, nil, player)
 	if not result or not result.Instance then
 		return
 	end
@@ -2191,40 +2248,6 @@ RunService.Heartbeat:Connect(function(dt)
 		organRegenAcc = 0
 	end
 
-	-- Smoothly shift floor hills and ceiling domes vertically across the 4 wave variations.
-	for idx, st in world.shiftingTerrain do
-		if st.part.Parent then
-			local prevY = st.part.Position.Y
-			local nextY = prevY + (st.targetY - prevY) * math.min(1, dt * 1.15)
-			if st.isFloor and idx % 2 == 0 then
-				nextY += math.sin(now * 0.78 + idx * 0.9) * 0.03
-			end
-			local deltaY = nextY - prevY
-			if math.abs(deltaY) > 0.001 then
-				st.part.Position = Vector3.new(st.part.Position.X, nextY, st.part.Position.Z)
-				-- Gently lift standing players if a floor dome rises beneath them.
-				if st.isFloor and deltaY > 0 then
-					for _, p in getConnectedPlayers() do
-						local ch = p.Character
-						local rt = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
-						if rt then
-							local dx = rt.Position.X - st.part.Position.X
-							local dz = rt.Position.Z - st.part.Position.Z
-							local horiz = math.sqrt(dx * dx + dz * dz)
-							if horiz < st.radius * 0.92 then
-								local surfY = nextY
-									+ math.sqrt(math.max(0, st.radius * st.radius - horiz * horiz))
-								if rt.Position.Y >= surfY - 4 and rt.Position.Y <= surfY + 6 then
-									rt.CFrame += Vector3.new(0, deltaY, 0)
-								end
-							end
-						end
-					end
-				end
-			end
-		end
-	end
-
 	-- Update flying 3D NETosis Trap projectiles (stops on enemy contact, terrain, or medium range).
 	for tpi = #trapProjectiles, 1, -1 do
 		local proj = trapProjectiles[tpi]
@@ -2242,14 +2265,11 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 		end
 		if not hitPos then
-			local rp = RaycastParams.new()
-			rp.FilterType = Enum.RaycastFilterType.Exclude
 			local ex: { Instance } = { proj.part }
 			if proj.owner.Character then
 				table.insert(ex, proj.owner.Character)
 			end
-			rp.FilterDescendantsInstances = ex
-			local r = Workspace:Raycast(proj.pos, proj.dir * stepDist, rp)
+			local r = castWorld(proj.pos, proj.dir * stepDist, ex)
 			if r then
 				hitPos = r.Position
 			end
@@ -2544,6 +2564,7 @@ RunService.Heartbeat:Connect(function(dt)
 				local moveDir = Vector3.new(sx, sy, sz)
 				local nextPos = ePos + moveDir * speed * dt
 				local minY = ArenaBuilder.getFloorY(state.stageId, nextPos.X, nextPos.Z)
+					+ Flesh.floorOffset(state.stageId, nextPos.X, nextPos.Z, now)
 					+ 3.6 * enemy.scale
 				local maxY = world.wallHeight - 10
 				nextPos = Vector3.new(nextPos.X, math.clamp(nextPos.Y, minY, maxY), nextPos.Z)

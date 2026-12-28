@@ -316,6 +316,14 @@ function CombatMath.getEffectiveFireCooldown(
 	return cd
 end
 
+-- Shots reach the server unevenly, so one may come a little early. Returns the time to store as the last
+-- shot, or nil when it is too soon. An early shot is stored at its due time, so the average rate holds.
+CombatMath.FIRE_EARLY_GRACE = 0.06
+function CombatMath.acceptShot(now: number, lastShot: number, cooldown: number): number?
+	local due = lastShot + cooldown
+	return if now < due - CombatMath.FIRE_EARLY_GRACE then nil else math.max(now, due)
+end
+
 function CombatMath.canPayAbilityHp(hp: number, hpCost: number): boolean
 	if hpCost <= 0 then
 		return true
@@ -418,21 +426,6 @@ function CombatMath.steerAroundObstacles3D(
 		return 0, 0, -1, sign
 	end
 	return vx / vLen, vy / vLen, vz / vLen, sign
-end
-
--- High-jump & wall-jump movement constants (paired with infinite momentum slide).
-CombatMath.SLIDE_SPEED = 44
-CombatMath.JUMP_POWER = 66
-CombatMath.WALL_JUMP_UP = 62
-CombatMath.WALL_JUMP_PUSH = 44
-CombatMath.WALL_DETECT_DIST = 4.6
-CombatMath.WALL_JUMP_COOLDOWN = 0.16
-
--- MW-style slide speed curve: strong burst decaying smoothly down to crouch speed.
-function CombatMath.sampleSlideSpeed(elapsed: number, duration: number): number
-	local t = math.clamp(elapsed / math.max(0.05, duration), 0, 1)
-	local easeOut = 1 - (t * t)
-	return 10 + 28 * easeOut
 end
 
 -- Tangent-sliding obstacle steering: glides smoothly around cover without head-on stalling.

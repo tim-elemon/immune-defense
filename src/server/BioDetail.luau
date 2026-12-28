@@ -2,9 +2,11 @@
 -- ProceduralModel generator for the small living detail in an organ: hanging tendons, glowing
 -- capillaries that climb the walls, villi and lipid beads. Seeded, so a stage always looks the same.
 -- Every repeated piece shares one mesh and material, so the engine draws them as instances.
--- Nothing here collides or blocks shots. Pieces sit only on arena parts that never move between waves.
+-- Nothing here collides or blocks shots. Pieces are fixed to the flesh they grow on and move with it.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+
+local Flesh = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Flesh"))
 
 local BioDetail = {}
 
@@ -25,11 +27,10 @@ type Params = {
 	Pause: (self: any) -> (),
 }
 
-local STATIC_SURFACES = { "OrgWall_", "OrganPillar_", "TissueMound_", "FloorCenterCrest" }
-
 function BioDetail.OnGenerate(params: Params, target: Instance)
 	local arena = Workspace:FindFirstChild("ImmuneArena")
-	if not arena then
+	local flesh = arena and arena:FindFirstChild("Flesh")
+	if not arena or not flesh then
 		return
 	end
 	local a = params.Attributes
@@ -40,14 +41,11 @@ function BioDetail.OnGenerate(params: Params, target: Instance)
 	walls.FilterType = Enum.RaycastFilterType.Include
 	local surfaces = RaycastParams.new()
 	surfaces.FilterType = Enum.RaycastFilterType.Include
+	walls:AddToFilter(flesh:WaitForChild("Wall"))
+	surfaces:AddToFilter({ flesh:WaitForChild("Wall"), flesh:WaitForChild("Floor") })
 	for _, part in arena:GetChildren() do
-		for _, prefix in STATIC_SURFACES do
-			if string.sub(part.Name, 1, #prefix) == prefix then
-				surfaces:AddToFilter(part)
-				if prefix == "OrgWall_" then
-					walls:AddToFilter(part)
-				end
-			end
+		if string.find(part.Name, "OrganPillar_", 1, true) == 1 then
+			surfaces:AddToFilter(part)
 		end
 	end
 
@@ -56,7 +54,13 @@ function BioDetail.OnGenerate(params: Params, target: Instance)
 		return Workspace:Raycast(Vector3.new(0, y, 0), out, walls)
 	end
 
-	local function finish(part: BasePart, name: string, color: Color3, variant: string?)
+	local function finish(
+		part: BasePart,
+		name: string,
+		color: Color3,
+		variant: string?,
+		host: Instance?
+	)
 		part.Name = name
 		part.Color = color
 		part.Anchored = true
@@ -66,6 +70,9 @@ function BioDetail.OnGenerate(params: Params, target: Instance)
 		part.CastShadow = false
 		part.Material = if variant then Enum.Material.Leather else Enum.Material.Neon
 		part.MaterialVariant = variant or ""
+		if host and host:IsA("BasePart") and host:HasTag(Flesh.TAG) then
+			Flesh.attach(part, host)
+		end
 		part.Parent = target
 	end
 
@@ -74,7 +81,8 @@ function BioDetail.OnGenerate(params: Params, target: Instance)
 		size: Vector3,
 		cf: CFrame,
 		color: Color3,
-		variant: string?
+		variant: string?,
+		host: Instance?
 	): Part
 		local part = Instance.new("Part")
 		part.Size = size
@@ -82,7 +90,7 @@ function BioDetail.OnGenerate(params: Params, target: Instance)
 		local mesh = Instance.new("SpecialMesh")
 		mesh.MeshType = Enum.MeshType.Sphere
 		mesh.Parent = part
-		finish(part, name, color, variant)
+		finish(part, name, color, variant, host)
 		return part
 	end
 
@@ -94,18 +102,23 @@ function BioDetail.OnGenerate(params: Params, target: Instance)
 		local length = rng:NextNumber(14, 34)
 		local width = rng:NextNumber(1.8, 4.2)
 		local tilt = CFrame.Angles(rng:NextNumber(-0.14, 0.14), 0, rng:NextNumber(-0.14, 0.14))
-		local phase = rng:NextNumber(0, math.pi * 2)
 		local wall = wallAt(angle, height * 0.5)
 		if wall then
 			local x, z = wall.Position.X * reach, wall.Position.Z * reach
 			local cf = CFrame.new(x, height - length * 0.36, z) * tilt
 			local size = Vector3.new(width, length, width)
 			local tendon = bead("Tendon", size, cf, a.TissueColor, a.TissueVariant)
-			tendon:SetAttribute("BioPulse", "sway")
-			tendon:SetAttribute("BioPhase", phase)
+			Flesh.mark(tendon, "ceiling", true)
 			if i % 3 == 0 then
 				local tip = cf * CFrame.new(0, -length * 0.5, 0)
-				bead("Droplet", Vector3.new(0.8, 1.1, 0.8) * width * 0.5, tip, a.LipidColor)
+				bead(
+					"Droplet",
+					Vector3.new(0.8, 1.1, 0.8) * width * 0.5,
+					tip,
+					a.LipidColor,
+					nil,
+					tendon
+				)
 			end
 		end
 	end
@@ -124,7 +137,7 @@ function BioDetail.OnGenerate(params: Params, target: Instance)
 				part.Size = Vector3.new((point - last).Magnitude + width * 0.7, width, width)
 				part.CFrame = CFrame.lookAt((point + last) / 2, point)
 					* CFrame.Angles(0, math.pi / 2, 0)
-				finish(part, "Capillary", a.VeinColor)
+				finish(part, "Capillary", a.VeinColor, nil, hit and hit.Instance)
 				if width > 0.6 and rng:NextNumber() < 0.16 then
 					capillary(angle, y, width * 0.6, 7, -turn + rng:NextNumber(-0.01, 0.01))
 				end
@@ -190,14 +203,16 @@ function BioDetail.OnGenerate(params: Params, target: Instance)
 						local part = villus:Clone()
 						part.Size = Vector3.new(tall * 0.3, tall, tall * 0.2)
 						part.CFrame = cf * CFrame.new(0, tall * 0.45, 0)
-						finish(part, "Villus", a.VillusColor, a.VillusVariant)
+						finish(part, "Villus", a.VillusColor, a.VillusVariant, hit.Instance)
 						if i % 4 == 0 then
 							local size = Vector3.one * tall * 0.1
 							bead(
 								"VillusTip",
 								size,
 								cf * CFrame.new(0, tall * 0.95, 0),
-								a.LipidColor
+								a.LipidColor,
+								nil,
+								hit.Instance
 							)
 						end
 					end
@@ -215,7 +230,14 @@ function BioDetail.OnGenerate(params: Params, target: Instance)
 				local hit = spread(spot, 1.8)
 				if hit then
 					local s = rng:NextNumber(0.7, 2)
-					bead("Lipid", Vector3.new(s, s * 0.7, s), upright(hit), a.LipidColor)
+					bead(
+						"Lipid",
+						Vector3.new(s, s * 0.7, s),
+						upright(hit),
+						a.LipidColor,
+						nil,
+						hit.Instance
+					)
 				end
 			end
 		end

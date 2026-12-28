@@ -4,10 +4,67 @@ local Tuning = {}
 
 Tuning.Touch = {
 	AutoFire = false, -- starting state of the on-screen AUTO button (fires while the crosshair is on an enemy)
-	AutoSprint = true, -- sprint whenever moving (aiming and crouching still slow you); false: always walk
+	SlideToggle = true, -- true: tap SLIDE and it holds until you jump or tap again; false: hold it
 	AimToggle = true, -- true: tap AIM to stay zoomed; false: hold it
 	FireDragLook = 1, -- how fast dragging off FIRE turns the camera (0 turns it off)
 	ButtonScale = 1,
+}
+
+-- Speeds are studs per second. The hub always uses a calm HubSpeed walk without slide, dash or wall jump.
+Tuning.Movement = {
+	RunSpeed = 38,
+	AimSpeed = 26,
+	HubSpeed = 24,
+	GroundAccel = 380, -- how hard the ground run starts, stops and turns
+	GroundDrag = 60, -- how fast extra speed fades while running
+	AirAccel = 150, -- steering strength in the air
+	AirDrag = 3,
+	MaxSpeed = 95, -- limit for speed gained by sliding and jumping
+	WalkableSlope = 58, -- steeper ground (degrees) counts as a wall you can jump off
+
+	JumpSpeed = 64,
+	AutoHop = true, -- holding jump keeps hopping; false: one jump per press
+	JumpBuffer = 0.14, -- a jump pressed this early still happens on contact
+	Coyote = 0.12, -- a jump pressed this late after leaving a ledge or wall still counts
+	SurfaceLift = 1, -- how much of a rising surface's speed a jump off it keeps
+
+	SlideSpeed = 56, -- slowest slide; faster landings keep their speed
+	SlideTurn = 110,
+	SlideDrag = 5,
+	SlideSlopePull = 70, -- speed gained per second on a slope that drops 1 stud per stud
+	SlideJumpBoost = 6, -- speed added by jumping out of a slide
+	SlideJumpSpeed = 56,
+
+	WallJumps = 4, -- before you must touch the ground
+	WallJumpUp = 58,
+	WallJumpPush = 46,
+	WallJumpSteer = 16, -- how much the held direction bends a wall jump
+	WallReach = 3.6,
+	WallFallSpeed = 16, -- fall speed while pushing against a wall
+
+	Dashes = 2, -- 0 turns the dash off
+	DashSpeed = 120,
+	DashTime = 0.14,
+	DashRefill = 1.1, -- seconds per dash
+}
+
+-- 1 is the intended strength for each of these and 0 turns it off (useful for motion sickness).
+Tuning.Feel = {
+	Recoil = 1, -- camera kick per shot, most of which settles back
+	GunKick = 1,
+	GunSway = 1, -- the gun trailing behind your aim and movement
+	Bob = 1,
+	Tilt = 1, -- camera lean when strafing, sliding and jumping off walls
+	Landing = 1,
+	SpeedFov = 1,
+	FieldOfView = 84,
+}
+
+-- The living arena. All players and the server must share these values.
+Tuning.Arena = {
+	Motion = 1, -- how far floor, walls and ceiling move; 0 holds them still
+	Speed = 1, -- how fast
+	LayoutTime = 7, -- seconds the floor takes to change shape between waves
 }
 
 -- 1 is the intended look for each of these and 0 turns that layer off.

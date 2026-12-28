@@ -5,7 +5,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning"))
+local OrganMotion = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("OrganMotion"))
+local Tuning = require(ReplicatedStorage.Shared:WaitForChild("Tuning"))
 
 -- Client-side 60+ FPS fluid "swimming" enemy animator (zero extra network bandwidth).
 -- Drives buoyant vertical bob, organic S-curve yaw/roll/pitch undulation, smooth turn banking,
@@ -38,7 +39,6 @@ type BioInst = {
 	kind: string,
 	phase: number,
 	baseCf: CFrame,
-	baseSize: Vector3?,
 }
 local bioParts: { BioInst } = {}
 
@@ -54,7 +54,6 @@ local function registerBio(inst: Instance)
 			kind = kind,
 			phase = ph,
 			baseCf = inst.CFrame,
-			baseSize = inst.Size,
 		})
 	elseif inst:IsA("Model") then
 		table.insert(bioParts, {
@@ -62,7 +61,6 @@ local function registerBio(inst: Instance)
 			kind = kind,
 			phase = ph,
 			baseCf = inst:GetPivot(),
-			baseSize = nil,
 		})
 	end
 end
@@ -241,16 +239,13 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	-- Periodic organic terrain breathing / heartbeat / fluid sway (zero physics jitter).
+	-- The same pulse that moves the arena also moves the heart and flushes the capillaries.
 	local tNow = time()
-	-- Double lub-dub: moves the heart and flushes the capillaries in the tissue.
-	local beat = (tNow * 1.15) % 1.0
-	local lubDub = if beat < 0.14
-		then math.sin(beat / 0.14 * math.pi) * 0.65
-		elseif beat > 0.20 and beat < 0.34 then math.sin((beat - 0.20) / 0.14 * math.pi) * 0.38
-		else 0
+	local stageId = tostring(Workspace:GetAttribute("StageId") or "heart")
+	local pulse = 0.65
+		* OrganMotion.pulse(stageId, Workspace:GetServerTimeNow() * Tuning.Arena.Speed)
 	for _, tissue in GLOWING_TISSUE do
-		tissue.EmissiveStrength = Tuning.Visuals.VeinGlow * (1 + lubDub * Tuning.Visuals.VeinPulse)
+		tissue.EmissiveStrength = Tuning.Visuals.VeinGlow * (1 + pulse * Tuning.Visuals.VeinPulse)
 	end
 	for i = #bioParts, 1, -1 do
 		local bp = bioParts[i]
@@ -259,10 +254,7 @@ RunService.RenderStepped:Connect(function(dt)
 			continue
 		end
 		if bp.kind == "heartbeat" and bp.inst:IsA("Model") then
-			bp.inst:PivotTo(bp.baseCf * CFrame.new(0, lubDub, 0))
-		elseif bp.kind == "swell" and bp.inst:IsA("BasePart") and bp.baseSize then
-			local s = 1 + math.sin(tNow * 0.9 + bp.phase) * 0.055
-			bp.inst.Size = bp.baseSize * s
+			bp.inst:PivotTo(bp.baseCf * CFrame.new(0, pulse, 0))
 		elseif bp.kind == "sway" and bp.inst:IsA("BasePart") then
 			local sx = math.sin(tNow * 0.72 + bp.phase) * 0.06
 			local sz = math.cos(tNow * 0.58 + bp.phase) * 0.06

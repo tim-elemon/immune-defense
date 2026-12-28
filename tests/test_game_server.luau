@@ -186,7 +186,6 @@ local arenaBuilder = {
 		return {
 			organPart = organ,
 			obstacles = {},
-			shiftingTerrain = {},
 			spawnPoints = {},
 			wallHeight = 120,
 			hubSpawnPos = Vector3.zero,
@@ -218,6 +217,13 @@ local modules = {
 	}, { __index = Adaptations }),
 	Classes = Classes,
 	CombatMath = CombatMath,
+	Flesh = {
+		floorOffset = function()
+			return 0
+		end,
+		pose = function() end,
+		setLayout = function() end,
+	},
 	Stages = Stages,
 	WaveState = WaveState,
 	ArenaBuilder = arenaBuilder,
