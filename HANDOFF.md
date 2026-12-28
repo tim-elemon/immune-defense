@@ -147,7 +147,7 @@ Studio & Git notes:
   - Bottom-right edge-docked **11-bullet cartridge belt** (no numbers, no `"ammo"` text; textured amber-rose parchment backing exposed as % drops; bullets return bottom-to-top during reload).
   - Left **`ADAPTATIONS [V]`** sidebar + **`[V]`** scrollable modal showing full descriptions of chosen adaptations.
   - Roblox default top-right CoreGui health bar is **disabled**.
-- **Movement** (numbers in `Tuning.Movement`): run `38`, no sprint. Slide (`C` / `Ctrl` / gamepad `B`, held, steerable, can be held before landing and turns fall speed into slide speed), jump out of a slide with a boost, up to 4 wall jumps before touching ground, 2 dashes (`Shift` / `L3`, two dots under the crosshair), slow fall along walls, holding jump keeps hopping. There is no standing crouch. The hub uses a calm walk at `24` without slide or dash.
+- **Movement** (numbers in `Tuning.Movement`) keeps its velocity: speed above a run fades by a share per second (`GroundDrag`, `AirDrag`, `SlideDrag`), never in a jump. A dash is a push to `120` that whatever comes next starts from; the part above `MaxSpeed` (`95`) fades faster (`OverDrag`). Letting go of the keys coasts to a stop (`GroundStop`). Run `38`, no sprint. Slide (`C` / `Ctrl` / gamepad `B`, held, steerable, can be held before landing and turns fall speed into slide speed), jump out of a slide with a boost, up to 4 wall jumps before touching ground, 2 dashes (`Shift` / `L3`, two dots under the crosshair), slow fall along walls, holding jump keeps hopping. There is no standing crouch. The hub uses a calm walk at `24` without slide or dash.
 - **Grappling hook:** the server decides what was hit. Enemy: aim assist of `NKT_HOOK_ASSIST` studs, flies in at `NKT_HOOK_PULL_SPEED`, stays stunned `NKT_HOOK_FACE_GAP` studs from your face for `NKT_HOOK_HOLD` seconds and follows you meanwhile. Terrain: `Movement.reel` flies you straight to it; jumping lets go early and keeps the speed. A miss costs no cooldown. `Killer Slam` lands when the pull arrives. Numbers: `CombatMath.NKT_*` and `Tuning.Movement.Hook*`.
 - **Living arena** (`Tuning.Arena`): floor, walls and ceiling follow one motion field per organ. Heart: double thump that spreads outward, walls squeeze and twist. Lungs: the whole room fills and empties. Liver: slow crawling waves. Between waves the floor takes a new shape over 7 seconds.
 
@@ -223,7 +223,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Decided:** the cut Macrophage `Overclocked Golgi` slot stays empty for now.
 - **Decided:** B-Cell kill scaling is additive (`+5%` per `10` kills, capped at `100%`), resets every run, and ignores Testing Lab kills.
 - **Decided:** phones are a target platform. Touch controls were checked in Studio's iPhone 17 Pro simulator, not yet on a real phone.
-- **Next (asked by the user):** movement based on velocity. The player keeps inertia and built-up speed, and a dash flows into what follows instead of dropping back to the old speed. Today `Movement.luau` leaves a dash with `dashExitSpeed` (run speed or the speed before it), and `GroundDrag` bleeds extra speed while running.
+- **Open for the user:** how heavy the velocity movement should feel (`GroundAccel`, `GroundStop`), and how long a dash's speed lasts (`GroundDrag`, `AirDrag`, `OverDrag`).
 - **Not checked:** the reworked adaptation cards, the 24 perks, the 8 mutations, the 4 level 9 guns and the 12 ultimates in a real wave or with a second player. Tests play each one against lab dummies.
 - **First guesses to test:** every perk and mutation number (`Tuning.Perks`), the card numbers in `CombatMath`, `Adaptations.WEIGHT`, everything in `Tuning.Climb` (wall pairs, gap, heights, shelves), `Tuning.Waves`, `Tuning.Sound.Guns`, level costs, `TEAM_SHARE`, `SMALL` and `LARGE` (`Progression.luau`), the three difficulties (`Difficulty.luau`) and each organ's `tough` (`Stages.luau`).
 - **Open options for the user** (all in `Tuning.luau`): auto-fire on by default, aim or slide as hold instead of tap, button size, everything in `Tuning.Movement`, `Tuning.Feel` (set parts to 0 for motion sickness) and `Tuning.Arena`, and the strength of each visual layer (`Tuning.Visuals`: grade, bloom, vein glow and pulse, light shafts, amount of detail).
@@ -286,6 +286,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Judge lighting from the player's position.** A capture from a far camera shows light-grid artefacts that players do not see, and the reverse.
 - **The server must never write a living player's `CFrame`.** The old shifting hills did, from an out-of-date copy, and that was the main cause of getting stuck.
 - **Being unable to fall counts as standing.** Without that rule a player wedged between a hill and a wall is "in the air" for ever and cannot jump.
+- **Standing still on purpose is not being stuck.** Enemies hovering at `Tuning.Enemies.BiteFrom` were thrown about by the rescue for stuck ones, until holding still reset its timer.
 - **Collisions must never add speed.** Physics pushing a player out of a wall turned 56 into 77. Only `Movement` and `Movement.launch` may raise speed.
 - **The floor may not drop faster than gravity**, or players float off it at every beat. A test checks this.
 - **Moving scenery needs no network traffic** when it is a pure function of `GetServerTimeNow()`. The server poses its own copy in a `WorldModel` for hit tests.
@@ -311,7 +312,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **The Character Controller Library is still a Studio beta** (December 2026) that the owner must switch on, so the game does not depend on it. Look again when it leaves beta.
 
 - **An optional argument can hide a reset.** `startNextWave(…, stageId)` called `setStage`, which refilled the organ at every wave, while the test passed because it left the argument out. The argument is gone.
-- **The Humanoid brakes in the air.** With no key held it eats the horizontal speed `Movement` has just set, about 2 studs/s every frame. The swing therefore keeps its own velocity and does not read it back from the body. The planned movement rework needs the same.
+- **The Humanoid brakes in the air.** With no key held it eats the horizontal speed `Movement` has just set, about 2 studs/s every frame. `Movement` therefore keeps its own velocity (`lastFlat`) and reads the body's back only when it moved less than half as far as it should have: then something was in the way.
 - **Speech requests are rationed** (1 + 6 per player each minute). The doctors' lines are fetched one every 10 s from the start of a match, and kept.
 - **`task.wait()` returns a number, which is true.** `task.wait(1) or failing()` never asks the second question.
 - **Run the tests with the real `Travel.luau`.** A Studio shortcut left in it fails the server test.
@@ -360,7 +361,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Reward the next kill, never the wait.** The player should always want to finish this enemy and get to the next. No perk, card or ultimate may pay for keeping an enemy alive, held or merely wounded (the user's rule after the first NKT perks did). Payoffs trigger on the kill, and bigger the faster it comes.
 - **A good card should feel like luck.** Commons are plainly weaker or have a price, rares change the fight. The badge names the strength (rose, cyan, gold), not a category.
 - **Height is grown, not built:** shelves wind up the pillars like bracket fungus, and walls stand in pairs like folds of tissue.
-- **Movement is momentum:** the player keeps speed by chaining slide, jump and wall. No slam, no stamina bar.
+- **Movement is momentum:** the player keeps speed by chaining dash, slide, jump and wall. Only something solid may take it at once. No slam, no stamina bar.
 - **Guns crack, flesh bursts, the ward stays soft.** Combat sounds are close to real guns: instant, bright noise over a low thump, one voice per class. Lobby sounds stay below 1.8 kHz. Nothing squeaky, squelchy or with a high pitch, ever; the generator enforces it.
 - **Guns are grown, not built:** muscle, bone ribs and tendon around a glowing chamber. No metal, no straight edges.
 - **Everything is faceted** (the user's wish): arenas, enemies, guns, props in the hub, and the pieces and sprites of every hit, blast and death. No round, airbrushed shapes. An enemy has 330 to 870 triangles, a gun 1,000 to 2,000.

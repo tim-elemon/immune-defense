@@ -55,7 +55,9 @@ params.FilterType = Enum.RaycastFilterType.Exclude
 params.RespectCanCollide = true
 
 local lastSetY = 0
-local lastSpeed = 0
+local lastFlat = Vector3.zero
+local lastPos = Vector3.zero
+local lastStep = 1 / 60
 local launch: Vector3? = nil
 local jumpWasHeld = false
 local jumpPressedAt = -1
@@ -68,7 +70,7 @@ local wallNormal = Vector3.xAxis
 local wallVelocity = Vector3.zero
 local dashUntil = -1
 local dashDir = Vector3.zAxis
-local dashExitSpeed = 0
+local dashSpeed = 0
 local fallSpeed = 0
 local lastY = 0
 local reelPart: BasePart? = nil
@@ -226,8 +228,8 @@ function Movement.dash()
 	dashDir = if wish.Magnitude > 0
 		then wish
 		else flatUnit(Workspace.CurrentCamera.CFrame.LookVector)
-	dashExitSpeed =
-		math.max(M.RunSpeed, Vector3.new(Movement.velocity.X, 0, Movement.velocity.Z).Magnitude)
+	dashSpeed =
+		math.max(M.DashSpeed, Vector3.new(Movement.velocity.X, 0, Movement.velocity.Z).Magnitude)
 	dashUntil = time() + M.DashTime
 	Movement.dashes -= 1
 	Movement.onEvent("dash", 1)
@@ -242,6 +244,7 @@ RunService.PreSimulation:Connect(function(dt)
 	if not character or not humanoid or not root or humanoid.Health <= 0 or root.Anchored then
 		Movement.sliding = false
 		Movement.reeling = false
+		lastFlat = Vector3.zero
 		return
 	end
 	if setUpHumanoid ~= humanoid then
@@ -256,16 +259,24 @@ RunService.PreSimulation:Connect(function(dt)
 		jumpWasHeld = held
 		if Movement.reeling then
 			humanoid.WalkSpeed = if rope then humanoid.WalkSpeed else 0
+			lastFlat = Vector3.zero
 			return
 		end
 	end
 	local wish = if Movement.enabled then flatUnit(humanoid.MoveDirection) else Vector3.zero
 	local velocity = root.AssemblyLinearVelocity
 	local flown = Vector3.new(velocity.X, 0, velocity.Z)
-	if flown.Magnitude > lastSpeed then
-		-- Being pushed out of a wall must never add speed; collisions can only take it away.
-		velocity = flown.Unit * lastSpeed + Vector3.yAxis * velocity.Y
+	-- The Humanoid brakes by itself when no key is held, so the body's speed cannot be trusted. Only something in the
+	-- way may take speed: then the body has not come along. A push out of a wall must never add any.
+	local moved = (root.Position - lastPos) * Vector3.new(1, 0, 1) / lastStep
+	if moved.Magnitude > lastFlat.Magnitude * 0.5 then
+		flown = lastFlat
+	elseif flown.Magnitude > lastFlat.Magnitude then
+		flown = flown.Unit * lastFlat.Magnitude
 	end
+	lastPos = root.Position
+	lastStep = dt
+	velocity = flown + Vector3.yAxis * velocity.Y
 	if launch then
 		velocity = launch
 		launch = nil
@@ -338,13 +349,19 @@ RunService.PreSimulation:Connect(function(dt)
 	local slideHeld = free and Movement.slideHeld()
 	local dashing = now < dashUntil
 	local sliding = grounded and slideHeld and not dashing
-	if dashUntil > 0 and (not dashing or slideHeld) then
-		dashUntil = -1
-		dashing = false
-		flat = dashDir * dashExitSpeed
+	if dashing then
+		-- A push, not a trip: what comes next starts from this speed.
+		flat = dashDir * dashSpeed
+		if slideHeld then
+			dashUntil = -1
+			dashing = false
+			sliding = grounded
+		end
+	else
+		flat = flatUnit(flat) * MoveMath.bleed(flat.Magnitude, M.MaxSpeed, M.OverDrag, dt)
 	end
 	if dashing then
-		flat = dashDir * M.DashSpeed
+		-- straight on
 	elseif sliding then
 		if not Movement.sliding then
 			if not wasGrounded and floor then
@@ -391,7 +408,10 @@ RunService.PreSimulation:Connect(function(dt)
 			wish.X,
 			wish.Z,
 			goal,
-			if grounded then M.GroundAccel else M.AirAccel,
+			if not grounded
+				then M.AirAccel
+				elseif wish.Magnitude > 0 then M.GroundAccel
+				else M.GroundStop,
 			if grounded then M.GroundDrag else M.AirDrag,
 			dt
 		)
@@ -409,7 +429,7 @@ RunService.PreSimulation:Connect(function(dt)
 		rise = (if sliding then M.SlideJumpSpeed else M.JumpSpeed)
 			+ math.max(0, floorVelocity.Y) * M.SurfaceLift
 		if sliding or dashing then
-			local speed = math.max(if dashing then dashExitSpeed else flat.Magnitude, M.SlideSpeed)
+			local speed = math.max(flat.Magnitude, M.SlideSpeed)
 			flat = flatUnit(flat) * math.max(speed, math.min(M.MaxSpeed, speed + M.SlideJumpBoost))
 		end
 		flat += Vector3.new(carry.X, 0, carry.Z)
@@ -484,7 +504,7 @@ RunService.PreSimulation:Connect(function(dt)
 		y = math.max(y, -Movement.fallLimit)
 	end
 	lastSetY = y
-	lastSpeed = flat.Magnitude
+	lastFlat = flat
 
 	-- The Humanoid drives toward WalkSpeed itself, so give it the same goal instead of fighting it.
 	root.AssemblyLinearVelocity = Vector3.new(flat.X, y, flat.Z)

@@ -15,11 +15,14 @@ Tuning.Movement = {
 	RunSpeed = 38,
 	AimSpeed = 26,
 	HubSpeed = 24,
-	GroundAccel = 380, -- how hard the ground run starts, stops and turns
-	GroundDrag = 60, -- how fast extra speed fades while running
+	GroundAccel = 260, -- how hard the ground run starts and turns; lower feels heavier
+	GroundStop = 130, -- how hard you brake when you let go of the keys; lower slides further
 	AirAccel = 150, -- steering strength in the air
-	AirDrag = 3,
-	MaxSpeed = 95, -- limit for speed gained by sliding and jumping
+	-- Speed above a run fades by this share per second: 1 loses about two thirds of the extra in a second.
+	GroundDrag = 1.1,
+	AirDrag = 0.12,
+	MaxSpeed = 95, -- sliding and jumping build up to this; a dash or a swing may go over it for a moment
+	OverDrag = 2.5, -- how quickly that part above MaxSpeed fades
 	WalkableSlope = 58, -- steeper ground (degrees) counts as a wall you can jump off
 
 	JumpSpeed = 64,
@@ -30,7 +33,7 @@ Tuning.Movement = {
 
 	SlideSpeed = 56, -- slowest slide; faster landings keep their speed
 	SlideTurn = 110,
-	SlideDrag = 5,
+	SlideDrag = 0.25, -- share of the speed above SlideSpeed lost per second
 	SlideSlopePull = 70, -- speed gained per second on a slope that drops 1 stud per stud
 	SlideJumpBoost = 6, -- speed added by jumping out of a slide
 	SlideJumpSpeed = 56,
@@ -43,8 +46,8 @@ Tuning.Movement = {
 	WallFallSpeed = 16, -- fall speed while pushing against a wall
 
 	Dashes = 2, -- 0 turns the dash off
-	DashSpeed = 120,
-	DashTime = 0.14,
+	DashSpeed = 120, -- you keep it afterwards, and it fades like any other speed
+	DashTime = 0.14, -- how long a dash flies dead straight
 	DashRefill = 1.1, -- seconds per dash
 
 	HookSpeed = 150, -- how fast the grapple flies you to what it hit

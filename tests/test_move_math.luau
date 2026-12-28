@@ -10,23 +10,46 @@ local function near(a: number, b: number, why: string)
 	assert(math.abs(a - b) < 0.05, `{why}: {a} ~= {b}`)
 end
 
--- Full run speed inside 0.15 s, full stop inside 0.15 s.
+-- Full run speed inside 0.2 s. Letting go coasts for a moment, longer when fast, but never for a whole second.
 local x, z = 0, 0
-for _ = 1, 9 do
+for _ = 1, 12 do
 	x, z = MoveMath.steer(x, z, 1, 0, M.RunSpeed, M.GroundAccel, M.GroundDrag, DT)
 end
 near(x, M.RunSpeed, "run-up")
-for _ = 1, 9 do
-	x, z = MoveMath.steer(x, z, 0, 0, M.RunSpeed, M.GroundAccel, M.GroundDrag, DT)
+local function stopTime(speed: number): number
+	local vx, vz, t = speed, 0, 0
+	while len(vx, vz) > 0.05 do
+		vx, vz = MoveMath.steer(vx, vz, 0, 0, M.RunSpeed, M.GroundStop, M.GroundDrag, DT)
+		t += DT
+	end
+	return t
 end
-near(len(x, z), 0, "stop")
+assert(stopTime(M.RunSpeed) > 0.15 and stopTime(M.RunSpeed) < 0.4)
+assert(stopTime(M.MaxSpeed) > stopTime(M.RunSpeed) * 2 and stopTime(M.MaxSpeed) < 1)
+
+-- A dash flows into the run: no step may cost more than a few studs per second, and half a second later you
+-- are still much faster than a run. In the air almost all of it stays.
+local function afterDash(accel: number, drag: number, seconds: number): number
+	local speed = M.DashSpeed
+	for _ = 1, seconds / DT do
+		local before = speed
+		speed = MoveMath.bleed(speed, M.MaxSpeed, M.OverDrag, DT)
+		speed = MoveMath.steer(speed, 0, 1, 0, M.RunSpeed, accel, drag, DT)
+		assert(before - speed < 4, `a jolt: {before} to {speed}`)
+	end
+	return speed
+end
+assert(afterDash(M.GroundAccel, M.GroundDrag, 0.5) > M.RunSpeed * 1.6)
+assert(afterDash(M.GroundAccel, M.GroundDrag, 3) < M.RunSpeed * 1.15, "but it does fade")
+assert(afterDash(M.AirAccel, M.AirDrag, 1.5) > M.MaxSpeed * 0.8)
+near(MoveMath.bleed(20, M.RunSpeed, M.GroundDrag, DT), 20, "slower than a run is left alone")
 
 -- A 90 degree air turn keeps the speed, apart from air drag.
 x, z = 70, 0.01
 for _ = 1, 60 do
 	x, z = MoveMath.steer(x, z, 0, 1, M.RunSpeed, M.AirAccel, M.AirDrag, DT)
 end
-assert(z > 70 - M.AirDrag - 0.1 and math.abs(x) < 1, "turning must not cost speed")
+assert(z > 70 - 32 * M.AirDrag and math.abs(x) < 1, "turning must not cost speed")
 
 -- Pulling back brakes instead of teleporting the velocity around.
 x, z = MoveMath.steer(70, 0, -1, 0, M.RunSpeed, M.AirAccel, M.AirDrag, DT)

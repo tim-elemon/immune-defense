@@ -2,6 +2,11 @@
 -- Pure movement maths on plain numbers, so Lune can test it. Speeds are studs per second.
 local MoveMath = {}
 
+-- Speed above `base` fades by the share `drag` per second: a lot at first, then ever more gently, never with a jolt.
+function MoveMath.bleed(speed: number, base: number, drag: number, dt: number): number
+	return if speed > base then base + (speed - base) * math.exp(-drag * dt) else speed
+end
+
 -- Turns and accelerates a horizontal velocity toward the wish direction (a unit vector, or 0,0 to brake).
 -- Extra speed above runSpeed is kept and only bleeds off through `drag`; turning by itself costs nothing.
 function MoveMath.steer(
@@ -16,7 +21,9 @@ function MoveMath.steer(
 ): (number, number)
 	local speed = math.sqrt(vx * vx + vz * vz)
 	local braking = wishX == 0 and wishZ == 0
-	local goal = if braking then 0 else math.max(runSpeed, speed - drag * dt)
+	local goal = if braking
+		then 0
+		else math.max(runSpeed, MoveMath.bleed(speed, runSpeed, drag, dt))
 	local dx, dz = wishX * goal - vx, wishZ * goal - vz
 	local gap = math.sqrt(dx * dx + dz * dz)
 	local move = accel * dt
@@ -72,7 +79,7 @@ function MoveMath.slideSpeed(
 ): number
 	local nextSpeed = speed - climb * slopePull * dt
 	if nextSpeed > base then
-		nextSpeed = math.max(base, nextSpeed - drag * dt)
+		nextSpeed = MoveMath.bleed(nextSpeed, base, drag, dt)
 	end
 	return math.clamp(nextSpeed, base, math.max(maxSpeed, speed))
 end
