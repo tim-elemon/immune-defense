@@ -84,6 +84,9 @@ type TrapEntity = {
 type EnemyProjEntity = {
 	part: BasePart,
 	enemyId: string,
+	sourceEnemy: Model?,
+	parried: boolean?,
+	parryOwner: Player?,
 	pos: Vector3,
 	vel: Vector3,
 	damage: number,
@@ -138,6 +141,8 @@ local spawnCooldown = 0
 local betweenWaveTimer = 0
 local deployDebounce = 0
 local organRegenAcc = 0
+local hitstopUntil = 0
+local lastParryTimes: { [Player]: number } = {}
 local BETWEEN_WAVE_DELAY = 2.2
 local ORGAN_RADIUS = 11.5
 local world: ArenaBuilder.BuiltWorld
@@ -1511,6 +1516,81 @@ remotes.Reload.OnServerEvent:Connect(function(player)
 	end
 end)
 
+remotes.Parry.OnServerEvent:Connect(function(player, origin, lookDir)
+	local data = playerData[player]
+	if
+		not data
+		or data.isDead
+		or (state.phase ~= "Wave" and state.phase ~= "Waiting" and state.phase ~= "Testing")
+	then
+		return
+	end
+	if typeof(origin) ~= "Vector3" or typeof(lookDir) ~= "Vector3" or lookDir.Magnitude < 0.01 then
+		return
+	end
+	local now = time()
+	if (now - (lastParryTimes[player] or 0)) < CombatMath.PARRY_COOLDOWN then
+		return
+	end
+	lastParryTimes[player] = now
+	local fwd = lookDir.Unit
+
+	local parriedAny = false
+	for _, ep in enemyProjectiles do
+		if
+			not ep.parried
+			and CombatMath.canParryProjectile(
+				origin.X,
+				origin.Y,
+				origin.Z,
+				fwd.X,
+				fwd.Y,
+				fwd.Z,
+				ep.pos.X,
+				ep.pos.Y,
+				ep.pos.Z
+			)
+		then
+			-- Pick originating enemy if alive, otherwise closest enemy in front.
+			local targetPos = ep.pos + fwd * 80
+			if ep.sourceEnemy and ep.sourceEnemy.Parent then
+				local srcPart = ep.sourceEnemy:FindFirstChild("Body") :: BasePart?
+				if srcPart then
+					targetPos = srcPart.Position
+				end
+			else
+				local bestD = math.huge
+				for _, e in enemies do
+					local d = (e.primary.Position - ep.pos).Magnitude
+					if d < bestD then
+						bestD = d
+						targetPos = e.primary.Position
+					end
+				end
+			end
+			ep.parried = true
+			ep.parryOwner = player
+			ep.vel = (targetPos - ep.pos).Unit * CombatMath.PARRY_REFLECT_SPEED
+			ep.expiresAt = now + 2.5
+			ep.part.Color = Color3.fromRGB(255, 240, 128)
+			ep.part.Size = Vector3.new(3.6, 3.6, 3.6)
+			parriedAny = true
+			spawnBlastFx(ep.pos, 7.5, Color3.fromRGB(255, 242, 138))
+		end
+	end
+
+	if parriedAny then
+		hitstopUntil = now + CombatMath.PARRY_HITSTOP
+		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if hum and hum.Health > 0 then
+			hum.Health = math.min(hum.MaxHealth, hum.Health + CombatMath.PARRY_HEAL)
+		end
+		remotes.ParryFeedback:FireClient(player, true)
+	else
+		remotes.ParryFeedback:FireClient(player, false)
+	end
+end)
+
 remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	local data = playerData[player]
 	if
@@ -1876,7 +1956,12 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
-	-- Update enemy ranged bio-bolts.
+	-- Ultrakill parry hitstop freeze-frame: briefly pause enemy & projectile simulation on impact.
+	if now < hitstopUntil then
+		return
+	end
+
+	-- Update enemy ranged bio-bolts (and parried gold bolts reflecting back at enemies!).
 	for epi = #enemyProjectiles, 1, -1 do
 		local ep = enemyProjectiles[epi]
 		if now >= ep.expiresAt then
@@ -1885,21 +1970,48 @@ RunService.Heartbeat:Connect(function(dt)
 		else
 			local nextPos = ep.pos + ep.vel * dt
 			local hit = false
-			for _, p in getConnectedPlayers() do
-				local ch = p.Character
-				local rt = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
-				local h = ch and ch:FindFirstChildOfClass("Humanoid")
-				if rt and h and h.Health > 0 and (nextPos - rt.Position).Magnitude <= 3.6 then
-					h:TakeDamage(ep.damage)
-					spawnBlastFx(nextPos, 3.0, ep.part.Color)
-					hit = true
-					break
+			if ep.parried then
+				for ei = #enemies, 1, -1 do
+					local enemy = enemies[ei]
+					if (nextPos - enemy.primary.Position).Magnitude <= (3.8 * enemy.scale) then
+						enemy.hp = math.max(0, enemy.hp - CombatMath.PARRY_DAMAGE)
+						updateHealthBar(enemy, now)
+						spawnBlastFx(nextPos, 9.5, Color3.fromRGB(255, 236, 118))
+						local owner = ep.parryOwner
+						if enemy.hp <= 0 then
+							destroyEnemyAt(ei)
+							if owner then
+								local d = playerData[owner]
+								local m = d and Classes.getMode(d.classId, d.ammoMode)
+								if m then
+									applyKillRewards(owner, m, now)
+								end
+								remotes.ShotFeedback:FireClient(owner, "weakpoint_kill")
+							end
+						elseif owner then
+							remotes.ShotFeedback:FireClient(owner, "weakpoint")
+						end
+						hit = true
+						break
+					end
 				end
-			end
-			if not hit and (nextPos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
-				WaveState.damageOrgan(state, ep.organDamage, ep.enemyId)
-				spawnBlastFx(nextPos, 3.5, ep.part.Color)
-				hit = true
+			else
+				for _, p in getConnectedPlayers() do
+					local ch = p.Character
+					local rt = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
+					local h = ch and ch:FindFirstChildOfClass("Humanoid")
+					if rt and h and h.Health > 0 and (nextPos - rt.Position).Magnitude <= 3.6 then
+						h:TakeDamage(ep.damage)
+						spawnBlastFx(nextPos, 3.0, ep.part.Color)
+						hit = true
+						break
+					end
+				end
+				if not hit and (nextPos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
+					WaveState.damageOrgan(state, ep.organDamage, ep.enemyId)
+					spawnBlastFx(nextPos, 3.5, ep.part.Color)
+					hit = true
+				end
 			end
 			if hit then
 				ep.part:Destroy()
@@ -2223,10 +2335,13 @@ RunService.Heartbeat:Connect(function(dt)
 				bolt.CanQuery = false
 				bolt.Material = Enum.Material.Neon
 				bolt.Color = enemy.color
-				bolt.Parent = Workspace
+				bolt.Parent = getActiveFxFolder()
 				table.insert(enemyProjectiles, {
 					part = bolt,
 					enemyId = enemy.enemyId,
+					sourceEnemy = enemy.model,
+					parried = false,
+					parryOwner = nil,
 					pos = boltOrigin,
 					vel = boltDir * 52,
 					damage = enemy.rangedDamage,

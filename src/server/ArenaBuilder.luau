@@ -272,6 +272,55 @@ local function addVolumetricShaft(
 	beam.Parent = anchor
 end
 
+-- Periodic rising translucent bloodstream bubbles drifting gently through the organ fluid.
+local function addBloodstreamBubbles(parent: Instance, stageId: string, color: Color3)
+	local folder = Instance.new("Folder")
+	folder.Name = "BloodstreamBubbles"
+	folder.Parent = parent
+	local rng =
+		Random.new(if stageId == "lungs" then 701 elseif stageId == "liver" then 809 else 613)
+	for i = 1, 14 do
+		local a = (i / 14) * math.pi * 2 + rng:NextNumber(-0.18, 0.18)
+		local r = stagePerimeterRadius(stageId, a) * rng:NextNumber(0.24, 0.78)
+		local x, z = math.cos(a) * r, math.sin(a) * r
+		local fy = ArenaBuilder.getFloorY(stageId, x, z)
+		local vent = Instance.new("Part")
+		vent.Name = `BubbleVent_{i}`
+		vent.Size = Vector3.new(10, 1, 10)
+		vent.Position = Vector3.new(x, fy + 1.5, z)
+		vent.Anchored = true
+		vent.CanCollide = false
+		vent.CanQuery = false
+		vent.Transparency = 1
+		vent.Parent = folder
+
+		local em = Instance.new("ParticleEmitter")
+		em.Color = ColorSequence.new(Color3.fromRGB(244, 248, 255), color)
+		em.LightEmission = 0.35
+		em.LightInfluence = 0.4
+		em.Shape = Enum.ParticleEmitterShape.Sphere
+		em.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.2),
+			NumberSequenceKeypoint.new(0.25, rng:NextNumber(0.9, 1.8)),
+			NumberSequenceKeypoint.new(0.85, rng:NextNumber(1.1, 2.2)),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		em.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.15, 0.58),
+			NumberSequenceKeypoint.new(0.82, 0.68),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		em.Lifetime = NumberRange.new(5.5, 9.5)
+		em.Rate = 2.4
+		em.Speed = NumberRange.new(6, 13)
+		em.EmissionDirection = Enum.NormalId.Top
+		em.SpreadAngle = Vector2.new(16, 16)
+		em.Acceleration = Vector3.new(0, 2.4, 0)
+		em.Parent = vent
+	end
+end
+
 -- Ambient floating plasma / cellular motes drifting gently through the organ fluid.
 local function addAmbientMotes(parent: Instance, center: Vector3, radius: number, color: Color3)
 	local emitterPart = Instance.new("Part")
@@ -774,7 +823,7 @@ local function buildOrganicChamber(
 			)
 		end
 
-		if i % 7 == 1 then
+		if i % 4 == 1 then
 			local lx, lz = math.cos(theta) * (r * 0.72), math.sin(theta) * (r * 0.72)
 			local lamp = makeBlob(
 				arena,
@@ -786,23 +835,26 @@ local function buildOrganicChamber(
 				Enum.Material.Neon,
 				false
 			)
-			lamp.Transparency = 0.35
+			lamp.Transparency = 0.42
 			local pl = Instance.new("PointLight")
 			pl.Color = lightColor
-			pl.Brightness = 1.35
-			pl.Range = 165
+			pl.Brightness = 0.92
+			pl.Range = 210
+			pl.Shadows = false
 			pl.Parent = lamp
-			-- Volumetric beam angled organically down from selected upper bioluminescent pores.
-			addVolumetricShaft(
-				arena,
-				`VolShaft_{i}`,
-				Vector3.new(lx, wallHeight * 0.76, lz),
-				Vector3.new(lx * 0.62, 0.5, lz * 0.62),
-				lightColor,
-				8,
-				36,
-				0.18
-			)
+			if i % 8 == 1 then
+				-- Volumetric beam angled organically down from selected upper bioluminescent pores.
+				addVolumetricShaft(
+					arena,
+					`VolShaft_{i}`,
+					Vector3.new(lx, wallHeight * 0.76, lz),
+					Vector3.new(lx * 0.62, 0.5, lz * 0.62),
+					lightColor,
+					8,
+					36,
+					0.14
+				)
+			end
 		end
 	end
 
@@ -1038,6 +1090,7 @@ local function buildOrganicChamber(
 		Color3.fromRGB(224, 210, 162)
 	)
 	addAmbientMotes(arena, Vector3.new(0, 46, 0), 155, lightColor)
+	addBloodstreamBubbles(arena, stageId, lightColor)
 end
 
 local function placeOrganObjective(
@@ -1857,7 +1910,7 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 	buildDoctorNpc(
 		arena,
 		"NpcClassSelect",
-		"DR. HALE · IMMUNOLOGY",
+		"DR. RYAN · IMMUNOLOGY",
 		HUB_CENTER + Vector3.new(-20, 0, -2),
 		HUB_SPAWN_POS,
 		Color3.fromRGB(82, 206, 238),
@@ -1872,12 +1925,12 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 	classDesk.Anchored = true
 	classDesk.Color = Color3.fromRGB(114, 148, 168)
 	classDesk.Parent = arena
-	addSurfacePlaque(classDesk, Enum.NormalId.Back, "DR. HALE\nIMMUNOLOGY")
+	addSurfacePlaque(classDesk, Enum.NormalId.Back, "DR. RYAN\nIMMUNOLOGY")
 
 	buildDoctorNpc(
 		arena,
 		"NpcStageSelect",
-		"DR. PARK · DIAGNOSTICS",
+		"DR. BERNSTEIN · DIAGNOSTICS",
 		HUB_CENTER + Vector3.new(20, 0, -2),
 		HUB_SPAWN_POS,
 		Color3.fromRGB(238, 118, 134),
@@ -1892,7 +1945,7 @@ local function buildHospitalHub(arena: Folder, stage: Stages.StageDef, callbacks
 	stageDesk.Anchored = true
 	stageDesk.Color = Color3.fromRGB(114, 148, 168)
 	stageDesk.Parent = arena
-	addSurfacePlaque(stageDesk, Enum.NormalId.Back, "DR. PARK\nDIAGNOSTICS")
+	addSurfacePlaque(stageDesk, Enum.NormalId.Back, "DR. BERNSTEIN\nDIAGNOSTICS")
 
 	-- GIANT WALK-IN GLASS TEST TUBE PORTAL leading to the Testing Lab!
 	local tubePos = HUB_CENTER + Vector3.new(-32, 0, 20)
@@ -2114,16 +2167,18 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 	local stage = Stages.getById(stageId)
 	local organPart: BasePart
 
-	Lighting.ClockTime = 0
+	Lighting.ClockTime = 12
+	Lighting.GlobalShadows = false
+	Lighting.EnvironmentDiffuseScale = 0.72
 	if stage.shape == "corridors" then
 		wallHeight = 116
-		tuneAtmosphere(Color3.fromRGB(238, 232, 238))
-		Lighting.Brightness = 1.4
-		Lighting.Ambient = Color3.fromRGB(82, 74, 86)
-		Lighting.OutdoorAmbient = Color3.fromRGB(58, 52, 62)
-		Lighting.FogColor = Color3.fromRGB(46, 40, 50)
-		Lighting.FogStart = 135
-		Lighting.FogEnd = 490
+		tuneAtmosphere(Color3.fromRGB(242, 238, 244))
+		Lighting.Brightness = 1.65
+		Lighting.Ambient = Color3.fromRGB(142, 134, 148)
+		Lighting.OutdoorAmbient = Color3.fromRGB(118, 110, 126)
+		Lighting.FogColor = Color3.fromRGB(88, 78, 96)
+		Lighting.FogStart = 180
+		Lighting.FogEnd = 640
 		buildOrganicChamber(
 			arena,
 			"lungs",
@@ -2155,13 +2210,13 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 		)
 	elseif stage.shape == "hex_hall" then
 		wallHeight = 120
-		tuneAtmosphere(Color3.fromRGB(242, 232, 224))
-		Lighting.Brightness = 1.42
-		Lighting.Ambient = Color3.fromRGB(88, 66, 56)
-		Lighting.OutdoorAmbient = Color3.fromRGB(64, 48, 40)
-		Lighting.FogColor = Color3.fromRGB(48, 34, 28)
-		Lighting.FogStart = 130
-		Lighting.FogEnd = 480
+		tuneAtmosphere(Color3.fromRGB(244, 238, 232))
+		Lighting.Brightness = 1.65
+		Lighting.Ambient = Color3.fromRGB(146, 124, 114)
+		Lighting.OutdoorAmbient = Color3.fromRGB(122, 102, 92)
+		Lighting.FogColor = Color3.fromRGB(92, 72, 64)
+		Lighting.FogStart = 180
+		Lighting.FogEnd = 640
 		buildOrganicChamber(
 			arena,
 			"liver",
@@ -2193,13 +2248,13 @@ function ArenaBuilder.buildWorld(stageId: string, callbacks: BuildCallbacks): Bu
 		)
 	else
 		wallHeight = 122
-		tuneAtmosphere(Color3.fromRGB(242, 232, 234))
-		Lighting.Brightness = 1.45
-		Lighting.Ambient = Color3.fromRGB(88, 60, 68)
-		Lighting.OutdoorAmbient = Color3.fromRGB(64, 42, 48)
-		Lighting.FogColor = Color3.fromRGB(48, 28, 34)
-		Lighting.FogStart = 130
-		Lighting.FogEnd = 485
+		tuneAtmosphere(Color3.fromRGB(244, 236, 238))
+		Lighting.Brightness = 1.65
+		Lighting.Ambient = Color3.fromRGB(148, 118, 126)
+		Lighting.OutdoorAmbient = Color3.fromRGB(124, 96, 104)
+		Lighting.FogColor = Color3.fromRGB(94, 68, 76)
+		Lighting.FogStart = 180
+		Lighting.FogEnd = 640
 		buildOrganicChamber(
 			arena,
 			"heart",

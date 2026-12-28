@@ -152,4 +152,14 @@ assert(math.abs(roll) <= 0.1)
 local rBob = CombatMath.sampleSwimPose(1.1, true, true)
 assert(math.abs(rBob) <= 0.15)
 
+-- Ultrakill dash & parry helpers.
+assert(CombatMath.sampleDashSpeed(0, CombatMath.DASH_DURATION) == CombatMath.DASH_SPEED)
+assert(
+	CombatMath.sampleDashSpeed(CombatMath.DASH_DURATION, CombatMath.DASH_DURATION)
+		< CombatMath.DASH_SPEED
+)
+assert(CombatMath.canParryProjectile(0, 0, 0, 0, 0, -1, 2, 1, -10) == true)
+assert(CombatMath.canParryProjectile(0, 0, 0, 0, 0, -1, 0, 0, 10) == false)
+assert(CombatMath.canParryProjectile(0, 0, 0, 0, 0, -1, 0, 0, -40) == false)
+
 print("test_combat_math ok")

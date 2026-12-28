@@ -21,6 +21,8 @@ local fireRemote = Remotes.waitFor("FireShot")
 local switchRemote = Remotes.waitFor("SwitchAmmo")
 local reloadRemote = Remotes.waitFor("Reload")
 local abilityRemote = Remotes.waitFor("UseAbility")
+local parryRemote = Remotes.waitFor("Parry")
+local parryFbRemote = Remotes.waitFor("ParryFeedback")
 local pickRemote = Remotes.waitFor("PickAdaptation")
 local offerRemote = Remotes.waitFor("OfferAdaptations")
 local feedbackRemote = Remotes.waitFor("ShotFeedback")
@@ -311,6 +313,28 @@ cellIcon.Parent = combatLeft
 local abilityCard, abilityStroke =
 	UiStyle.glassPanel(combatLeft, UDim2.fromOffset(90, 68), UDim2.fromOffset(124, 38), 14, C.Gold)
 abilityCard.ClipsDescendants = true
+
+-- Minimal 3-pip Ultrakill dash stamina ticks beneath the ability card.
+local staminaPips: { Frame } = {}
+for i = 1, 3 do
+	local pip = Instance.new("Frame")
+	pip.Size = UDim2.fromOffset(26, 5)
+	pip.Position = UDim2.fromOffset(124 + (i - 1) * 32, 112)
+	pip.BackgroundColor3 = C.Accent
+	pip.BorderSizePixel = 0
+	pip.Parent = combatLeft
+	UiStyle.corner(pip, 3)
+	table.insert(staminaPips, pip)
+end
+
+-- Crisp golden parry impact flash overlay (Ultrakill hitstop cue).
+local parryFlash = Instance.new("Frame")
+parryFlash.Size = UDim2.fromScale(1, 1)
+parryFlash.BackgroundColor3 = Color3.fromRGB(255, 240, 148)
+parryFlash.BackgroundTransparency = 1
+parryFlash.BorderSizePixel = 0
+parryFlash.ZIndex = 20
+parryFlash.Parent = screenGui
 
 local abilityWipe = Instance.new("Frame")
 abilityWipe.AnchorPoint = Vector2.new(0, 1)
@@ -1139,7 +1163,7 @@ cmTitle.TextColor3 = C.Text
 cmTitle.Font = UiStyle.FONT_TITLE
 cmTitle.TextSize = 24
 cmTitle.TextXAlignment = Enum.TextXAlignment.Left
-cmTitle.Text = "DR. HALE  ·  SELECT IMMUNE CLASS"
+cmTitle.Text = "DR. RYAN  ·  SELECT IMMUNE CLASS"
 cmTitle.ZIndex = 6
 cmTitle.Parent = classMenu
 
@@ -1267,7 +1291,7 @@ smTitle.TextColor3 = C.Text
 smTitle.Font = UiStyle.FONT_TITLE
 smTitle.TextSize = 24
 smTitle.TextXAlignment = Enum.TextXAlignment.Left
-smTitle.Text = "DR. PARK  ·  DIAGNOSTIC SCAN"
+smTitle.Text = "DR. BERNSTEIN  ·  DIAGNOSTIC SCAN"
 smTitle.ZIndex = 6
 smTitle.Parent = stageMenu
 
@@ -1534,31 +1558,34 @@ syncCameraLock = function()
 		end
 	end
 
-	-- Soft calm clinical Hub lighting (not blinding white) vs warm moody organ ambient.
+	-- Smooth patch-free arena lighting vs calm Hospital Hub lighting.
 	if inHub then
+		Lighting.GlobalShadows = true
 		Lighting.Ambient = Color3.fromRGB(108, 120, 132)
 		Lighting.OutdoorAmbient = Color3.fromRGB(84, 96, 108)
 		Lighting.FogEnd = 900
 		Lighting.ExposureCompensation = -0.14
 	elseif phase == "Testing" then
-		Lighting.Ambient = Color3.fromRGB(116, 132, 144)
-		Lighting.OutdoorAmbient = Color3.fromRGB(92, 108, 120)
+		Lighting.GlobalShadows = false
+		Lighting.Ambient = Color3.fromRGB(128, 144, 156)
+		Lighting.OutdoorAmbient = Color3.fromRGB(104, 120, 132)
 		Lighting.FogEnd = 700
-		Lighting.ExposureCompensation = -0.12
+		Lighting.ExposureCompensation = -0.10
 	else
+		Lighting.GlobalShadows = false
 		local sid = tostring(Workspace:GetAttribute("StageId") or "heart")
 		if sid == "lungs" then
-			Lighting.Ambient = Color3.fromRGB(82, 74, 86)
-			Lighting.OutdoorAmbient = Color3.fromRGB(58, 52, 62)
+			Lighting.Ambient = Color3.fromRGB(142, 134, 148)
+			Lighting.OutdoorAmbient = Color3.fromRGB(118, 110, 126)
 		elseif sid == "liver" then
-			Lighting.Ambient = Color3.fromRGB(88, 66, 56)
-			Lighting.OutdoorAmbient = Color3.fromRGB(64, 48, 40)
+			Lighting.Ambient = Color3.fromRGB(146, 124, 114)
+			Lighting.OutdoorAmbient = Color3.fromRGB(122, 102, 92)
 		else
-			Lighting.Ambient = Color3.fromRGB(88, 60, 68)
-			Lighting.OutdoorAmbient = Color3.fromRGB(64, 42, 48)
+			Lighting.Ambient = Color3.fromRGB(148, 118, 126)
+			Lighting.OutdoorAmbient = Color3.fromRGB(124, 96, 104)
 		end
-		Lighting.FogEnd = 485
-		Lighting.ExposureCompensation = -0.18
+		Lighting.FogEnd = 640
+		Lighting.ExposureCompensation = -0.06
 	end
 
 	modalUnlock.Visible = modalOpen
@@ -1783,13 +1810,78 @@ local crouchAlpha = 0
 local slideAlpha = 0
 local isCrouching = false
 local isSliding = false
-local slideStartedAt = 0
-local slideCooldownUntil = 0
+local isDashing = false
+local isSlamming = false
+local dashStartedAt = 0
+local dashDir = Vector3.new(0, 0, -1)
+local dashStamina = CombatMath.DASH_MAX_STAMINA
 local slideDir = Vector3.new(0, 0, -1)
+local hopVel: Vector3? = nil
+local slamLandedAt = -10
+local parryPunchUntil = 0
+local hitstopUntilClient = 0
 local bobPhase = 0
-local SLIDE_DURATION = 0.62
-local SLIDE_COOLDOWN = 0.45
 local reloadStartedAt = 0
+
+local function triggerDash()
+	local phase = Workspace:GetAttribute("Phase") or "Hub"
+	if isModalOpen() or isDeadState() or phase == "Hub" then
+		return
+	end
+	if dashStamina < 1 or isDashing then
+		return
+	end
+	local ch = player.Character
+	local h = ch and ch:FindFirstChildOfClass("Humanoid")
+	if not h then
+		return
+	end
+	dashStamina = math.max(0, dashStamina - 1)
+	isDashing = true
+	isSlamming = false
+	isSliding = false
+	dashStartedAt = time()
+	local mv = h.MoveDirection
+	if mv.Magnitude > 0.1 then
+		dashDir = Vector3.new(mv.X, 0, mv.Z).Unit
+	else
+		local look = camera.CFrame.LookVector
+		dashDir = Vector3.new(look.X, 0, look.Z).Unit
+	end
+	playSfx(sfxReloadSquish, 0.24)
+end
+
+local function triggerParry()
+	local phase = Workspace:GetAttribute("Phase") or "Hub"
+	if isModalOpen() or isDeadState() or phase == "Hub" then
+		return
+	end
+	parryPunchUntil = time() + 0.18
+	local cf = camera.CFrame
+	parryRemote:FireServer(cf.Position, cf.LookVector)
+end
+
+parryFbRemote.OnClientEvent:Connect(function(success: boolean)
+	if success then
+		-- Ultrakill hitstop freeze frame + resonant golden chime + full dash refill!
+		hitstopUntilClient = time() + CombatMath.PARRY_HITSTOP
+		dashStamina = CombatMath.DASH_MAX_STAMINA
+		parryFlash.BackgroundTransparency = 0.42
+		UiStyle.tween(parryFlash, UiStyle.FAST_TWEEN, { BackgroundTransparency = 1 })
+		sfxWeak.PlaybackSpeed = 1.48
+		playSfx(sfxWeak, 0.55)
+		sfxKill.PlaybackSpeed = 1.15
+		playSfx(sfxKill, 0.36)
+		sfxHit.PlaybackSpeed = 1.35
+		playSfx(sfxHit, 0.30)
+		hitmarkerUntil = time() + 0.22
+		hitmarker.Visible = true
+		hitmarker.TextColor3 = Color3.fromRGB(255, 240, 128)
+		hitmarker.TextSize = 42
+	else
+		playSfx(sfxReloadSquish, 0.18)
+	end
+end)
 
 feedbackRemote.OnClientEvent:Connect(function(kind: string)
 	hitmarkerUntil = time() + 0.14
@@ -1860,13 +1952,25 @@ padNextAction.Pressed:Connect(function()
 	switchRemote:FireServer(1)
 end)
 UserInputService.InputBegan:Connect(function(input, processed)
-	if processed or not isDeadState() then
+	if processed then
 		return
 	end
-	if input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left then
-		cycleSpectate(-1)
-	elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right then
-		cycleSpectate(1)
+	if isDeadState() then
+		if input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left then
+			cycleSpectate(-1)
+		elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right then
+			cycleSpectate(1)
+		end
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.Q then
+		triggerDash()
+	elseif
+		input.KeyCode == Enum.KeyCode.V
+		or input.KeyCode == Enum.KeyCode.E
+		or input.UserInputType == Enum.UserInputType.MouseButton3
+	then
+		triggerParry()
 	end
 end)
 UserInputService.InputChanged:Connect(function(input, processed)
@@ -1889,33 +1993,66 @@ abilityAction.Pressed:Connect(function()
 		abilityRemote:FireServer(cf.Position, cf.LookVector)
 	end
 end)
+sprintAction.Pressed:Connect(function()
+	triggerDash()
+end)
+
 crouchAction.Pressed:Connect(function()
 	if isModalOpen() or isDeadState() then
 		return
 	end
-	local now = time()
 	local ch = player.Character
 	local h = ch and ch:FindFirstChildOfClass("Humanoid")
 	local hrp = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local sprintingNow = sprintAction:GetState() == true
-		and h ~= nil
-		and h.MoveDirection.Magnitude > 0.2
-	if sprintingNow and not isSliding and now >= slideCooldownUntil and hrp then
-		isSliding = true
+	if not h or not hrp then
+		return
+	end
+	if h.FloorMaterial == Enum.Material.Air then
+		-- Ultrakill Ground Slam while airborne!
+		isSlamming = true
+		isDashing = false
+		isSliding = false
 		isCrouching = true
-		slideStartedAt = now
-		slideCooldownUntil = now + SLIDE_DURATION + SLIDE_COOLDOWN
+		playSfx(sfxReloadSquish, 0.25)
+	else
 		local mv = h.MoveDirection
-		slideDir = Vector3.new(mv.X, 0, mv.Z).Unit
-		playSfx(sfxReloadSquish, 0.20)
-	elseif not isSliding then
-		isCrouching = not isCrouching
+		if mv.Magnitude > 0.1 then
+			isSliding = true
+			isCrouching = true
+			slideDir = Vector3.new(mv.X, 0, mv.Z).Unit
+			playSfx(sfxReloadSquish, 0.20)
+		else
+			isCrouching = not isCrouching
+		end
 	end
 end)
 UserInputService.JumpRequest:Connect(function()
-	if isSliding then
+	local ch = player.Character
+	local h = ch and ch:FindFirstChildOfClass("Humanoid")
+	local hrp = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not h or not hrp then
+		return
+	end
+	local now = time()
+	if isDashing then
+		-- Ultrakill Dash-Jump: convert dash burst into blistering forward leap!
+		isDashing = false
+		hopVel = dashDir * CombatMath.DASH_JUMP_SPEED
+		hrp.AssemblyLinearVelocity = Vector3.new(hopVel.X, 54, hopVel.Z)
+	elseif isSliding then
+		-- Ultrakill Slide-Hop: keep horizontal momentum while hopping!
 		isSliding = false
 		isCrouching = false
+		hopVel = slideDir * CombatMath.SLIDE_SPEED
+		hrp.AssemblyLinearVelocity = Vector3.new(hopVel.X, 52, hopVel.Z)
+	elseif (now - slamLandedAt) <= 0.20 then
+		-- Slam-Storage super jump right on landing!
+		slamLandedAt = -10
+		hrp.AssemblyLinearVelocity = Vector3.new(
+			hrp.AssemblyLinearVelocity.X,
+			52 * CombatMath.SLAM_JUMP_MULT,
+			hrp.AssemblyLinearVelocity.Z
+		)
 	elseif isCrouching then
 		isCrouching = false
 	end
@@ -2201,32 +2338,73 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
+	-- Ultrakill parry hitstop freeze-frame pause on viewmodel & camera shake.
+	if now < hitstopUntilClient then
+		return
+	end
+
+	-- Fast snappy Ultrakill stamina regeneration + pip rendering.
+	dashStamina =
+		math.min(CombatMath.DASH_MAX_STAMINA, dashStamina + CombatMath.DASH_REGEN_RATE * dt)
+	for i, pip in staminaPips do
+		pip.Visible = combatLeft.Visible
+		local filled = math.clamp(dashStamina - (i - 1), 0, 1)
+		pip.BackgroundColor3 = if filled >= 1 then C.Accent else C.FleshShadow
+		pip.BackgroundTransparency = if filled >= 1 then 0.05 else 0.45
+	end
+
 	local aiming = inCombat and not modalOpen and not reloading and adsAction:GetState() == true
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if isSliding then
-		local sElapsed = now - slideStartedAt
-		if sElapsed >= SLIDE_DURATION or not inCombat or modalOpen or not hum or not hrp then
-			isSliding = false
+	if isDashing and hrp and hum and inCombat and not modalOpen then
+		local dElapsed = now - dashStartedAt
+		if dElapsed >= CombatMath.DASH_DURATION then
+			isDashing = false
 		else
-			local sSpeed = CombatMath.sampleSlideSpeed(sElapsed, SLIDE_DURATION)
-			local curY = hrp.AssemblyLinearVelocity.Y
-			hrp.AssemblyLinearVelocity = Vector3.new(slideDir.X * sSpeed, curY, slideDir.Z * sSpeed)
+			local dSpd = CombatMath.sampleDashSpeed(dElapsed, CombatMath.DASH_DURATION)
+			hrp.AssemblyLinearVelocity = Vector3.new(dashDir.X * dSpd, 0, dashDir.Z * dSpd)
 		end
-	end
-	if
-		sprintAction:GetState() == true
-		and hum
-		and hum.MoveDirection.Magnitude > 0.2
-		and not isSliding
-	then
-		isCrouching = false
+	elseif isSlamming and hrp and hum and inCombat and not modalOpen then
+		if hum.FloorMaterial ~= Enum.Material.Air then
+			isSlamming = false
+			isCrouching = false
+			slamLandedAt = now
+			recoilOffset = 0.24
+			playSfx(sfxKill, 0.22)
+		else
+			hrp.AssemblyLinearVelocity = Vector3.new(
+				hrp.AssemblyLinearVelocity.X * 0.4,
+				CombatMath.SLAM_SPEED,
+				hrp.AssemblyLinearVelocity.Z * 0.4
+			)
+		end
+	elseif isSliding and hrp and hum and inCombat and not modalOpen then
+		if
+			not UserInputService:IsKeyDown(Enum.KeyCode.C)
+			and not UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
+		then
+			isSliding = false
+			isCrouching = false
+		else
+			hrp.AssemblyLinearVelocity = Vector3.new(
+				slideDir.X * CombatMath.SLIDE_SPEED,
+				hrp.AssemblyLinearVelocity.Y,
+				slideDir.Z * CombatMath.SLIDE_SPEED
+			)
+		end
+	elseif hopVel and hrp and hum then
+		if hum.FloorMaterial ~= Enum.Material.Air then
+			hopVel = nil
+		else
+			hrp.AssemblyLinearVelocity =
+				Vector3.new(hopVel.X, hrp.AssemblyLinearVelocity.Y, hopVel.Z)
+		end
 	end
 	local sprinting = inCombat
 		and not modalOpen
 		and not aiming
 		and not isSliding
 		and not isCrouching
-		and sprintAction:GetState() == true
+		and (sprintAction:GetState() == true or isDashing)
 		and hum ~= nil
 		and hum.MoveDirection.Magnitude > 0.1
 	local moving = hum ~= nil and hum.MoveDirection.Magnitude > 0.1
@@ -2235,10 +2413,10 @@ RunService.RenderStepped:Connect(function(dt)
 		hum.WalkSpeed = (
 			if isSliding
 				then 10
-				elseif sprinting then 25
-				elseif aiming then 11
-				elseif isCrouching then 9
-				else 16
+				elseif sprinting then 28
+				elseif aiming then 14
+				elseif isCrouching then 13
+				else 24
 		) * speedMult
 		hum.MaxSlopeAngle = 82
 	end
@@ -2268,14 +2446,17 @@ RunService.RenderStepped:Connect(function(dt)
 		hum.CameraOffset = Vector3.zero
 	end
 
-	local baseFov = 75
-		+ sprintAlpha * 7
+	local parryPunch = if now < parryPunchUntil
+		then math.sin(((parryPunchUntil - now) / 0.18) * math.pi) * 0.45
+		else 0
+	local baseFov = 78
+		+ (if isDashing then 10 else sprintAlpha * 6)
 		+ slideAlpha * 9
 		- crouchAlpha * 3
 		+ (if rallyActive then 4 else 0)
 	camera.FieldOfView = if mode then (baseFov + (mode.adsFov - baseFov) * adsAlpha) else baseFov
 
-	recoilOffset = math.max(0, recoilOffset - dt * 1.4)
+	recoilOffset = math.max(0, recoilOffset - dt * 1.6)
 	if now >= hitmarkerUntil then
 		hitmarker.Visible = false
 	end
@@ -2288,9 +2469,13 @@ RunService.RenderStepped:Connect(function(dt)
 	local slideTilt = slideAlpha * 0.28
 	local vmOffset = hipPos:Lerp(adsPos, adsAlpha)
 		+ Vector3.new(
-			sprintAlpha * 0.14 - slideAlpha * 0.10 + bobX * 0.28,
-			-sprintAlpha * 0.09 - crouchAlpha * 0.06 - slideAlpha * 0.14 + bobY * 0.28,
-			recoilOffset
+			sprintAlpha * 0.14 - slideAlpha * 0.10 + bobX * 0.28 - parryPunch * 0.35,
+			-sprintAlpha * 0.09
+				- crouchAlpha * 0.06
+				- slideAlpha * 0.14
+				+ bobY * 0.28
+				+ parryPunch * 0.12,
+			recoilOffset - parryPunch * 0.85
 		)
 		+ reloadPos
 	local vmCf = cf
