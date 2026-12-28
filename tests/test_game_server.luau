@@ -6,6 +6,7 @@ local Adaptations = require("../src/shared/Adaptations")
 local Boarding = require("../src/shared/Boarding")
 local Classes = require("../src/shared/Classes")
 local CombatMath = require("../src/shared/CombatMath")
+local Progression = require("../src/shared/Progression")
 local Stages = require("../src/shared/Stages")
 local Tuning = require("../src/shared/Tuning")
 local WaveState = require("../src/shared/WaveState")
@@ -140,6 +141,17 @@ local offerIds = {}
 local workspace, heartbeat, fired, remotes, players, callbacks, beds, teleports
 local squad, player, char, hum
 local trips, tripsFail = {}, false
+local store, storeFails = {}, false
+local function copy(value)
+	if type(value) ~= "table" then
+		return value
+	end
+	local out = {}
+	for k, v in value do
+		out[k] = copy(v)
+	end
+	return out
+end
 
 local function makePlayer(id, joinData)
 	local plr = newInst("Player", `Player{id}`)
@@ -255,6 +267,7 @@ local function boot(joinData, count, forged)
 		Boarding = Boarding,
 		Classes = Classes,
 		CombatMath = CombatMath,
+		Progression = Progression,
 		Flesh = {
 			floorOffset = function()
 				return 0
@@ -288,6 +301,21 @@ local function boot(joinData, count, forged)
 	}
 	trips = {}
 	local services = {
+		DataStoreService = {
+			GetDataStore = function()
+				return {
+					GetAsync = function(_, key)
+						assert(not storeFails, "store down")
+						return copy(store[key])
+					end,
+					UpdateAsync = function(_, key, change)
+						assert(not storeFails, "store down")
+						store[key] = copy((change(copy(store[key]))))
+						return copy(store[key])
+					end,
+				}
+			end,
+		},
 		Players = players,
 		Workspace = workspace,
 		RunService = {
@@ -316,6 +344,7 @@ local function boot(joinData, count, forged)
 			PlaceId = 1,
 			PrivateServerId = if joinData and not forged then "reserved" else "",
 			PrivateServerOwnerId = 0,
+			BindToClose = function() end,
 			GetService = function(_, name)
 				return services[name]
 			end,
@@ -376,6 +405,10 @@ local function boot(joinData, count, forged)
 	do
 		env[name] = roblox[name]
 	end
+	modules.Progress = luau.load(fs.readFile("src/server/Progress.luau"), {
+		debugName = "Progress",
+		environment = env,
+	})()
 	modules.Travel = luau.load(fs.readFile("src/server/Travel.luau"), {
 		debugName = "Travel",
 		environment = env,
@@ -664,3 +697,73 @@ boot({ kind = "match", stageId = "heart" }, 1, true)
 assert(phase() == "Hub")
 
 print("test_game_server lobby ok")
+
+-- DNA: kills on a hard bed pay more, teammates share, and nothing that was stored is ever lost.
+store = {}
+spawnPos = Vector3.new(300, 0, 300)
+local pair = { kind = "match", stageId = "heart", difficulty = "hard", squad = 2 }
+boot(pair, 2)
+step(0.1)
+step(3)
+step(1)
+local prey = liveEnemies()[1]
+while prey.Parent do
+	step(0.4)
+	shoot(prey:FindFirstChild("Weakpoint"))
+end
+local mine, share = squad[1]:GetAttribute("Dna_Macrophage"), squad[2]:GetAttribute("Dna_Macrophage")
+assert(math.abs(mine - 3) < 1e-6 and math.abs(share - 1) < 1e-6, `{mine} {share}`)
+store.User_1 = { dna = { Macrophage = 100, NKT = 7 }, picks = {}, comfort = {} } -- another server was here meanwhile
+players.PlayerRemoving.fire(squad[1])
+assert(
+	store.User_1.dna.Macrophage == 103 and store.User_1.dna.NKT == 7,
+	"saving must add, not overwrite"
+)
+
+-- A store that is down costs nothing: the DNA goes along with the next save, and choices cannot be wiped.
+storeFails = true
+step(121)
+assert(store.User_2 == nil)
+storeFails = false
+step(121)
+assert(math.abs(store.User_2.dna.Macrophage - 1) < 1e-6)
+
+-- Choices: only in the lobby, only at the right level, and they come along.
+Progression.BUILT[3] = true
+store = { User_1 = { dna = { NKT = 400 }, picks = {}, comfort = { ComfortSmooth = true } } }
+boot(nil, 1)
+assert(
+	player:GetAttribute("ProgressState") == "ready" and player:GetAttribute("ComfortSmooth") == true
+)
+send("ChoosePerk", "NKT", 3, "wall_hunter")
+send("ChoosePerk", "NKT", 5, "swing")
+send("ChoosePerk", "BCell", 3, "quickscope")
+assert(
+	player:GetAttribute("Picks_NKT") == "3=wall_hunter" and player:GetAttribute("Picks_BCell") == ""
+)
+stand(player, Vector3.zero)
+step(1)
+step(15)
+assert(
+	#trips == 1 and store.User_1.picks.NKT["3"] == "wall_hunter",
+	"the choice must be stored before the trip"
+)
+
+-- Rerolls: two at level 8, none before level 6.
+store = { User_1 = { dna = { Macrophage = 4500 }, picks = {}, comfort = {} } }
+offerIds = { "mucus_trap", "sticky_pseudopods", "repair_conduit" }
+startMatch("Macrophage")
+assert(player:GetAttribute("Level") == 8 and player:GetAttribute("Rerolls") == 2)
+send("RerollAdaptations")
+assert(player:GetAttribute("Rerolls") == 2, "no reroll outside the card screen")
+clearWave()
+step(3)
+clearWave()
+assert(phase() == "Adaptation")
+fired.OfferAdaptations = nil
+send("RerollAdaptations")
+assert(fired.OfferAdaptations and player:GetAttribute("Rerolls") == 1)
+send("RerollAdaptations")
+send("RerollAdaptations")
+assert(player:GetAttribute("Rerolls") == 0)
+print("test_game_server progress ok")

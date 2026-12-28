@@ -25,7 +25,7 @@ export type SpawnPoint = {
 }
 
 export type BuildCallbacks = {
-	onOpenMenu: (player: Player, kind: "class" | "stage") -> (),
+	onOpenMenu: (player: Player, kind: "class" | "stage" | "loadout", classId: string?) -> (),
 	onPickClass: (player: Player, classId: string) -> (),
 	onReturnLobby: (player: Player) -> (),
 }

@@ -24,7 +24,7 @@ export type Bed = {
 }
 
 export type Callbacks = {
-	onOpenMenu: (Player, "class" | "stage") -> (),
+	onOpenMenu: (Player, "class" | "stage" | "loadout", string?) -> (),
 	onPickClass: (Player, string) -> (),
 }
 
@@ -508,7 +508,7 @@ local function buildCellTube(
 	parent: Folder,
 	cell: typeof(CELLS[1]),
 	cf: CFrame,
-	onPick: (Player, string) -> ()
+	callbacks: Callbacks
 )
 	local def = Classes.getClass(cell.id) :: Classes.ClassDef
 	local c = def.modes[def.modeOrder[1]].color
@@ -534,7 +534,16 @@ local function buildCellTube(
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = tube.model:FindFirstChild("Plate")
 	prompt.Triggered:Connect(function(player)
-		onPick(player, cell.id)
+		callbacks.onPickClass(player, cell.id)
+	end)
+	local loadout = prompt:Clone()
+	loadout.ActionText = "DNA and loadout"
+	loadout.KeyboardKeyCode = Enum.KeyCode.Q
+	loadout.GamepadKeyCode = Enum.KeyCode.ButtonY
+	loadout.UIOffset = Vector2.new(0, 84)
+	loadout.Parent = prompt.Parent
+	loadout.Triggered:Connect(function(player)
+		callbacks.onOpenMenu(player, "loadout", cell.id)
 	end)
 end
 
@@ -784,7 +793,7 @@ function LobbyBuilder.build(arena: Folder, callbacks: Callbacks): { Bed }
 
 	for i, cell in CELLS do
 		local cf = CFrame.new(-HALF_X + 9, 0, -21 + (i - 1) * 15) * CFrame.Angles(0, math.pi / 2, 0)
-		buildCellTube(arena, cell, cf, callbacks.onPickClass)
+		buildCellTube(arena, cell, cf, callbacks)
 	end
 	for i, specimen in SPECIMENS do
 		local cf = CFrame.new(HALF_X - 7, 0, -25 + (i - 1) * 11) * CFrame.Angles(0, -math.pi / 2, 0)

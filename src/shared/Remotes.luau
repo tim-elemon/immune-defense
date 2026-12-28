@@ -21,6 +21,8 @@ local NAMES = {
 	"OpenHubMenu",
 	"Travel",
 	"SetComfort",
+	"ChoosePerk",
+	"RerollAdaptations",
 	"Fx",
 	"OrganHit",
 }

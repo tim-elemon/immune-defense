@@ -18,6 +18,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Adaptations = require(Shared:WaitForChild("Adaptations"))
 local Classes = require(Shared:WaitForChild("Classes"))
 local CombatMath = require(Shared:WaitForChild("CombatMath"))
+local Progression = require(Shared:WaitForChild("Progression"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Tuning = require(Shared:WaitForChild("Tuning"))
 local GunFeel = require(script.Parent:WaitForChild("GunFeel"))
@@ -726,6 +727,27 @@ confirmBtn.Parent = adaptGroup
 UiStyle.corner(confirmBtn, 24)
 local confirmStroke = UiStyle.stroke(confirmBtn, C.FleshBorder, 2, 0.25)
 
+-- A block, because this script is close to Luau's limit of 200 locals.
+do
+	local reroll = confirmBtn:Clone()
+	reroll.Size = UDim2.fromOffset(150, 48)
+	reroll.Position = UDim2.new(1, -92, 1, -54)
+	reroll.TextColor3 = C.Gold
+	reroll.TextSize = 14
+	reroll.Active = true
+	reroll.Parent = adaptGroup
+	reroll.Activated:Connect(function()
+		Remotes.waitFor("RerollAdaptations"):FireServer()
+	end)
+	local function show()
+		local left = (player:GetAttribute("Rerolls") or 0) :: number
+		reroll.Visible = left > 0
+		reroll.Text = `REROLL · {left}`
+	end
+	player:GetAttributeChangedSignal("Rerolls"):Connect(show)
+	show()
+end
+
 local function updateAdaptHighlight()
 	for i, btn in cardButtons do
 		local isSel = (cardIds[i] ~= nil and cardIds[i] == selectedAdaptId)
@@ -1409,17 +1431,27 @@ for idx, cDef in Classes.ROSTER do
 	abDesc.Parent = card
 
 	local pickBtn = Instance.new("TextButton")
-	pickBtn.Size = UDim2.new(1, -28, 0, 38)
+	pickBtn.Size = UDim2.fromOffset(92, 38)
 	pickBtn.Position = UDim2.new(0, 14, 1, -50)
 	pickBtn.BackgroundColor3 = if cDef.unlocked then C.Health else C.FleshShadow
 	pickBtn.TextColor3 = if cDef.unlocked then C.Ink else C.Muted
 	pickBtn.Font = UiStyle.FONT_TITLE
 	pickBtn.TextSize = 15
-	pickBtn.Text = if cDef.unlocked then "SELECT CLASS" else "LOCKED"
+	pickBtn.Text = if cDef.unlocked then "SELECT" else "LOCKED"
 	pickBtn.Active = cDef.unlocked
 	pickBtn.ZIndex = 7
 	pickBtn.Parent = card
 	UiStyle.corner(pickBtn, 14)
+	local loadoutBtn = pickBtn:Clone()
+	loadoutBtn.Position = UDim2.new(0, 114, 1, -50)
+	loadoutBtn.Size = UDim2.fromOffset(98, 38)
+	loadoutBtn.BackgroundColor3 = C.Accent
+	loadoutBtn.Text = "LOADOUT"
+	loadoutBtn.Parent = card
+	loadoutBtn.Activated:Connect(function()
+		classMenu.Visible = false
+		player:SetAttribute("LoadoutOpen", cDef.id)
+	end)
 	if cDef.unlocked then
 		pickBtn.Activated:Connect(function()
 			selectClassRemote:FireServer(cDef.id)
@@ -1640,6 +1672,9 @@ for _, panel in { classMenu, stageMenu, labFrame, ownedModal } do
 		syncCameraLock()
 	end)
 end
+modalUnlock.Activated:Connect(function()
+	player:SetAttribute("LoadoutOpen", nil)
+end)
 labKeyHint.Activated:Connect(function()
 	labFrame.Visible = false
 	syncCameraLock()
@@ -1658,6 +1693,7 @@ local function isModalOpen(): boolean
 	return (phase == "Adaptation" and adaptGroup.Visible)
 		or (phase == "Testing" and labFrame.Visible)
 		or (phase == "Hub" and (classMenu.Visible or stageMenu.Visible))
+		or player:GetAttribute("LoadoutOpen") ~= nil
 		or ownedModal.Visible
 		or (phase == "Victory")
 		or (phase == "Defeat")
@@ -2176,6 +2212,9 @@ offerRemote.OnClientEvent:Connect(function(picks)
 	syncCameraLock()
 end)
 
+player:GetAttributeChangedSignal("LoadoutOpen"):Connect(function()
+	syncCameraLock()
+end)
 for _, attr in
 	{
 		"ClassId",
@@ -2411,7 +2450,8 @@ RunService.RenderStepped:Connect(function(dt)
 	Movement.enabled = not modalOpen and not dead
 	Movement.calm = not inCombat
 	Movement.aiming = aiming
-	Movement.speedMult = if rallyActive then CombatMath.RALLY_SPEED_MULT else 1
+	local bonus = Progression.bonus(classId, (player:GetAttribute("Level") or 1) :: number)
+	Movement.speedMult = bonus.move * (if rallyActive then CombatMath.RALLY_SPEED_MULT else 1)
 	local sliding = Movement.sliding
 	local moving = Movement.grounded and Movement.velocity.Magnitude > 4
 
@@ -2499,7 +2539,7 @@ RunService.RenderStepped:Connect(function(dt)
 		local savageActive = serverNow < ((player:GetAttribute("SavageUntil") or 0) :: number)
 		-- Adding keeps the leftover part of a frame, so fire rate does not depend on frame rate.
 		localFireCooldown += CombatMath.getEffectiveFireCooldown(
-			mode.fireCooldown,
+			mode.fireCooldown / bonus.fire,
 			rallyActive or savageActive,
 			parseOwnedSet(),
 			if hum then hum.Health / math.max(1, hum.MaxHealth) else 1

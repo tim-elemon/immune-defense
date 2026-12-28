@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Progression = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Progression"))
 local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
 
@@ -134,7 +135,9 @@ local function markMine(tube: Instance)
 	local mine = tube:GetAttribute("ClassId") == me:GetAttribute("ClassId")
 	local tag = tube:FindFirstChild("Yours", true)
 	if tag and tag:IsA("TextLabel") then
-		tag.Text = if mine then "THIS IS YOU" else ""
+		local dna = me:GetAttribute(`Dna_{tube:GetAttribute("ClassId")}`)
+		local level = if typeof(dna) == "number" then Progression.levelOf(dna) else 1
+		tag.Text = `{if mine then "THIS IS YOU · " else ""}LEVEL {level}`
 	end
 	local light = tube:FindFirstChildWhichIsA("PointLight", true)
 	if light then
@@ -162,9 +165,11 @@ watch("CellTube", function(tube)
 		task.defer(markMine, tube)
 	end)
 end)
-me:GetAttributeChangedSignal("ClassId"):Connect(function()
-	for _, tube in CollectionService:GetTagged("CellTube") do
-		markMine(tube)
+me.AttributeChanged:Connect(function(name)
+	if name == "ClassId" or name == "ProgressState" then
+		for _, tube in CollectionService:GetTagged("CellTube") do
+			markMine(tube)
+		end
 	end
 end)
 

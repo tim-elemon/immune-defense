@@ -11,12 +11,14 @@ local Boarding = require(Shared:WaitForChild("Boarding"))
 local Classes = require(Shared:WaitForChild("Classes"))
 local CombatMath = require(Shared:WaitForChild("CombatMath"))
 local Flesh = require(Shared:WaitForChild("Flesh"))
+local Progression = require(Shared:WaitForChild("Progression"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Stages = require(Shared:WaitForChild("Stages"))
 local Lobby = require(Shared:WaitForChild("Tuning")).Lobby
 local WaveState = require(Shared:WaitForChild("WaveState"))
 
 local ArenaBuilder = require(script.Parent:WaitForChild("ArenaBuilder"))
+local Progress = require(script.Parent:WaitForChild("Progress"))
 local Travel = require(script.Parent:WaitForChild("Travel"))
 
 Players.CharacterAutoLoads = false
@@ -55,6 +57,7 @@ type EnemyEntity = {
 	taggedUntil: number,
 	burnStacks: number,
 	burnUntil: number,
+	burnBy: Player?, -- gets the kill if the burn finishes it
 	crosslinkUntil: number,
 	hookedAt: number?,
 	hookedBy: Player?,
@@ -130,6 +133,8 @@ type PlayerData = {
 	lastDamagedAt: number,
 	wpStreak: number,
 	savageUntil: number,
+	level: number, -- of the current class; 10 in the lab
+	rerollsUsed: number,
 	offered: { [string]: boolean },
 	offeredList: { string },
 	isDead: boolean,
@@ -457,20 +462,53 @@ local function updateOwnedAttribute(player: Player, data: PlayerData)
 	player:SetAttribute("OwnedAdaptationIds", table.concat(list, ","))
 end
 
+local function syncLevel(player: Player, data: PlayerData)
+	data.level = if state.phase == "Testing"
+		then Progression.MAX
+		else Progression.levelOf(Progress.dna(player, data.classId))
+	player:SetAttribute("Level", data.level)
+	player:SetAttribute("Rerolls", Progression.rerolls(data.level) - data.rerollsUsed)
+end
+
+-- Every kill feeds the class that made it, and a share feeds the classes of the rest of the squad.
+local function grantDna(killer: Player)
+	if state.phase == "Testing" then
+		return
+	end
+	for player, data in playerData do
+		if player.Parent == Players then
+			local share = if player == killer then 1 else Progression.TEAM_SHARE
+			Progress.add(player, data.classId, share * state.level.dna)
+			syncLevel(player, data)
+		end
+	end
+end
+
+-- `avoid` keeps the cards a player just turned down out of the new hand, as long as enough others are left.
+local function offerAdaptations(player: Player, data: PlayerData, avoid: { [string]: boolean })
+	local out = table.clone(data.owned)
+	for id in avoid do
+		out[id] = true
+	end
+	local picks = Adaptations.pickThree(out, nil, data.classId)
+	if #picks < 3 then
+		picks = Adaptations.pickThree(data.owned, nil, data.classId)
+	end
+	data.offered = {}
+	data.offeredList = {}
+	for _, item in picks do
+		data.offered[item.id] = true
+		table.insert(data.offeredList, item.id)
+	end
+	if #picks == 0 then
+		WaveState.recordPick(state, player.UserId)
+	end
+	remotes.OfferAdaptations:FireClient(player, picks)
+end
+
 local function offerAdaptationsToAll()
 	for _, player in getConnectedPlayers() do
-		local data = playerData[player]
-		local picks = Adaptations.pickThree(data.owned, nil, data.classId)
-		data.offered = {}
-		data.offeredList = {}
-		for _, item in picks do
-			data.offered[item.id] = true
-			table.insert(data.offeredList, item.id)
-		end
-		if #picks == 0 then
-			WaveState.recordPick(state, player.UserId)
-		end
-		remotes.OfferAdaptations:FireClient(player, picks)
+		offerAdaptations(player, playerData[player], {})
 	end
 end
 
@@ -516,6 +554,7 @@ local function setPlayerClass(player: Player, classId: string)
 	data.abilityReadyAt = 0
 	data.rallyUntil = 0
 	player:SetAttribute("ClassId", classId)
+	syncLevel(player, data)
 	syncPlayerAmmo(player, data)
 end
 
@@ -809,6 +848,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		taggedUntil = 0,
 		burnStacks = 0,
 		burnUntil = 0,
+		burnBy = nil,
 		crosslinkUntil = 0,
 		hookedAt = nil,
 		hookedBy = nil,
@@ -927,6 +967,7 @@ local function applyKillRewards(owner: Player, mode: Classes.AmmoMode, now: numb
 	if state.phase ~= "Testing" then
 		data.kills += 1
 	end
+	grantDna(owner)
 	local cDef = Classes.getClass(data.classId)
 	if cDef and cDef.killHeal > 0 and owner.Character then
 		local hum = owner.Character:FindFirstChildOfClass("Humanoid")
@@ -1024,6 +1065,7 @@ local function applyEnemyDamage(
 	if hit.burnStacks > 0 then
 		enemy.burnStacks = math.min(5, enemy.burnStacks + hit.burnStacks)
 		enemy.burnUntil = now + CombatMath.BURN_DURATION
+		enemy.burnBy = owner
 	end
 	if hit.selfHealSip > 0 and owner.Character then
 		local hum = owner.Character:FindFirstChildOfClass("Humanoid")
@@ -1202,7 +1244,7 @@ local function beginReload(player: Player, data: PlayerData)
 		hpRatio = hum.Health / hum.MaxHealth
 	end
 	local dur = CombatMath.getReloadDuration(
-		mode.reloadTime,
+		mode.reloadTime / Progression.bonus(data.classId, data.level).reload,
 		data.owned,
 		hpRatio,
 		now < data.rallyUntil,
@@ -1223,7 +1265,10 @@ local function travel(group: { Player }, kind: Travel.Kind, stageId: string, dif
 				else "Returning to the lobby…"
 		)
 	end
-	task.spawn(Travel.send, group, kind, stageId, difficulty)
+	task.spawn(function()
+		Progress.save(group) -- the next server reads it on arrival
+		Travel.send(group, kind, stageId, difficulty)
+	end)
 end
 Travel.onFailed = function(player)
 	remotes.Travel:FireClient(player, "The way is blocked. Please try again.", true)
@@ -1238,8 +1283,8 @@ local function openServer(first: Player)
 	Workspace:SetAttribute("LayoutFrom", 1)
 	Workspace:SetAttribute("LayoutTo", 1)
 	world = ArenaBuilder.buildWorld(this.kind, this.stageId, {
-		onOpenMenu = function(player, menu)
-			remotes.OpenHubMenu:FireClient(player, menu)
+		onOpenMenu = function(player, menu, classId)
+			remotes.OpenHubMenu:FireClient(player, menu, classId)
 		end,
 		onPickClass = setPlayerClass,
 		onReturnLobby = function(player)
@@ -1285,6 +1330,8 @@ local function onPlayerReady(player: Player)
 		lastDamagedAt = 0,
 		wpStreak = 0,
 		savageUntil = 0,
+		level = 1,
+		rerollsUsed = 0,
 		offered = {},
 		offeredList = {},
 		isDead = false,
@@ -1300,6 +1347,17 @@ local function onPlayerReady(player: Player)
 	syncPlayerLife(player, data)
 	updateOwnedAttribute(player, data)
 	setPlayerClass(player, Travel.classOf(player) or data.classId)
+	task.spawn(function()
+		Progress.load(player)
+		if playerData[player] == data then
+			syncLevel(player, data)
+			if not Travel.classOf(player) then -- came from outside, so the switches did not travel along
+				for name, on in Progress.comfort(player) do
+					player:SetAttribute(name, on)
+				end
+			end
+		end
+	end)
 
 	player.CharacterAdded:Connect(function(char)
 		local spread = Vector3.new(math.random(-8, 8), 0, math.random(-4, 4))
@@ -1366,9 +1424,14 @@ for _, player in Players:GetPlayers() do
 end
 Players.PlayerRemoving:Connect(function(player)
 	playerData[player] = nil
+	task.spawn(Progress.leave, player)
 	if state.phase == "Adaptation" and WaveState.recordPick(state, player.UserId) then
 		beginShiftWait()
 	end
+end)
+
+game:BindToClose(function()
+	Progress.save()
 end)
 
 -- Active Abilities: Macrophage Rallying Ligands & Neutrophil HP-cost fibrous NETosis Trap.
@@ -1562,6 +1625,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 			if data.owned.serrated_barb then
 				target.burnStacks = math.min(5, target.burnStacks + 2)
 				target.burnUntil = now + CombatMath.BURN_DURATION
+				target.burnBy = player
 			end
 			if data.owned.blood_tether then
 				hum.Health = math.min(hum.MaxHealth, hum.Health + CombatMath.NKT_BLOOD_TETHER_HEAL)
@@ -1602,6 +1666,32 @@ end)
 remotes.SetComfort.OnServerEvent:Connect(function(player, name, on)
 	if (name == "ComfortStill" or name == "ComfortSmooth") and typeof(on) == "boolean" then
 		player:SetAttribute(name, on)
+		Progress.setComfort(player, name, on)
+	end
+end)
+
+remotes.ChoosePerk.OnServerEvent:Connect(function(player, classId, level, id)
+	if
+		(state.phase == "Hub" or state.phase == "Testing")
+		and typeof(classId) == "string"
+		and typeof(level) == "number"
+		and typeof(id) == "string"
+	then
+		Progress.choose(player, classId, level, id)
+	end
+end)
+
+remotes.RerollAdaptations.OnServerEvent:Connect(function(player)
+	local data = playerData[player]
+	if
+		data
+		and state.phase == "Adaptation"
+		and #data.offeredList > 0
+		and data.rerollsUsed < Progression.rerolls(data.level)
+	then
+		data.rerollsUsed += 1
+		syncLevel(player, data)
+		offerAdaptations(player, data, data.offered)
 	end
 end)
 
@@ -1707,7 +1797,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		then humForRate.Health / humForRate.MaxHealth
 		else 1
 	local effCooldown = CombatMath.getEffectiveFireCooldown(
-		mode.fireCooldown,
+		mode.fireCooldown / Progression.bonus(data.classId, data.level).fire,
 		(now < data.rallyUntil) or (now < data.savageUntil),
 		data.owned,
 		hpRatio
@@ -2012,11 +2102,18 @@ local function updateBeds(dt: number)
 	end
 end
 
+local SAVE_EVERY = 120
+local nextSave = Workspace:GetServerTimeNow() + SAVE_EVERY
+
 RunService.Heartbeat:Connect(function(dt)
 	if not session then
 		return
 	end
 	local now = Workspace:GetServerTimeNow()
+	if now > nextSave then
+		nextSave = now + SAVE_EVERY
+		task.spawn(Progress.save)
+	end
 	if session.kind == "lobby" then
 		updateBeds(dt)
 	end
@@ -2285,6 +2382,12 @@ RunService.Heartbeat:Connect(function(dt)
 			enemy.hp = math.max(0, enemy.hp - enemy.burnStacks * CombatMath.BURN_DPS_PER_STACK * dt)
 			if enemy.hp <= 0 then
 				destroyEnemyAt(i)
+				local by = enemy.burnBy
+				local d = by and playerData[by]
+				local m = d and Classes.getMode(d.classId, d.ammoMode)
+				if by and m then
+					applyKillRewards(by, m, now)
+				end
 				continue
 			end
 		elseif now >= enemy.burnUntil then
