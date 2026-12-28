@@ -1,6 +1,7 @@
 --!strict
 
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 -- Inked-organic wine-crimson & cream UI theme adapted from hud.png & hudselection.png.
 local UiStyle = {}
@@ -195,6 +196,26 @@ function UiStyle.adaptBadge(id: string): (string, Color3)
 		return "RELOAD", UiStyle.COLORS.Gold
 	end
 	return "SYNERGY", UiStyle.COLORS.Gold
+end
+
+-- Shrinks a whole ScreenGui when the window is smaller than its largest panel. Never enlarges it.
+function UiStyle.fitToScreen(gui: ScreenGui, largestPanel: Vector2)
+	local scale = Instance.new("UIScale")
+	scale.Parent = gui
+	local function fit()
+		local screen = gui.AbsoluteSize
+		scale.Scale =
+			math.clamp(math.min(screen.X / largestPanel.X, screen.Y / largestPanel.Y), 0.4, 1)
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
+end
+
+-- Key names mean nothing on a touch screen, so they are dropped or replaced there.
+function UiStyle.keyHint(keys: string, onTouch: string?): string
+	return if UserInputService.PreferredInput == Enum.PreferredInput.Touch
+		then onTouch or ""
+		else keys
 end
 
 return UiStyle

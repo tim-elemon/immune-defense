@@ -196,6 +196,7 @@ screenGui.Name = "ImmuneHud"
 screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
 screenGui.Parent = player:WaitForChild("PlayerGui")
+UiStyle.fitToScreen(screenGui, Vector2.new(1000, 530))
 
 local modalBlur = Instance.new("BlurEffect")
 modalBlur.Name = "ImmuneModalBlur"
@@ -210,7 +211,6 @@ modalUnlock.BackgroundColor3 = Color3.fromRGB(16, 8, 12)
 modalUnlock.BackgroundTransparency = 0.50
 modalUnlock.Text = ""
 modalUnlock.Modal = true
-modalUnlock.Active = false
 modalUnlock.Visible = false
 modalUnlock.ZIndex = 1
 modalUnlock.Parent = screenGui
@@ -218,6 +218,7 @@ modalUnlock.Parent = screenGui
 -- TOP CENTER: Inked-organic wave & organ capsule pill.
 local topPill, topStroke =
 	UiStyle.glassPanel(screenGui, UDim2.fromOffset(520, 58), UDim2.new(0.5, -260, 0, 18), 16, nil)
+topPill.Name = "TopPill"
 UiStyle.addDroplets(topPill, 2)
 
 local topTitle = Instance.new("TextLabel")
@@ -295,6 +296,7 @@ local SharedWaves = require(Shared:WaitForChild("WaveState"))
 
 -- BOTTOM LEFT: Borderless, numberless, barless floating "Cell Integrity:" sprite + [F] Ability.
 local combatLeft = Instance.new("Frame")
+combatLeft.Name = "Vitals"
 combatLeft.Size = UDim2.fromOffset(316, 176)
 combatLeft.Position = UDim2.new(0, 22, 1, -188)
 combatLeft.BackgroundTransparency = 1
@@ -324,6 +326,7 @@ cellIcon.Parent = combatLeft
 
 -- Hand-drawn organic sphincter ability indicator (abilityready.png / abilitydown.png).
 local abilityCard = Instance.new("Frame")
+abilityCard.Name = "AbilityCard"
 abilityCard.Size = UDim2.fromOffset(156, 156)
 abilityCard.Position = UDim2.fromOffset(134, 14)
 abilityCard.BackgroundTransparency = 1
@@ -339,6 +342,7 @@ abilityImg.Image = UiStyle.ABILITY_READY_IMAGE
 abilityImg.Parent = abilityCard
 
 local abilityKey = Instance.new("TextLabel")
+abilityKey.Name = "Key"
 abilityKey.Size = UDim2.fromOffset(26, 22)
 abilityKey.AnchorPoint = Vector2.new(0.5, 0.5)
 abilityKey.Position = UDim2.fromScale(0.45, 0.14)
@@ -352,6 +356,7 @@ abilityKey.Parent = abilityCard
 UiStyle.corner(abilityKey, 7)
 
 local abilityName = Instance.new("TextLabel")
+abilityName.Name = "AbilityName"
 abilityName.Size = UDim2.new(1, 12, 0, 16)
 abilityName.AnchorPoint = Vector2.new(0.5, 0)
 abilityName.Position = UDim2.new(0.45, 0, 1, -18)
@@ -406,6 +411,7 @@ local adaptSidebar = UiStyle.glassPanel(
 	14,
 	C.FleshBorder
 )
+adaptSidebar.Name = "AdaptSidebar"
 adaptSidebar.Visible = false
 local sidebarHeader = Instance.new("TextLabel")
 sidebarHeader.Size = UDim2.new(1, -20, 0, 18)
@@ -415,7 +421,7 @@ sidebarHeader.TextColor3 = C.Gold
 sidebarHeader.Font = UiStyle.FONT_TITLE
 sidebarHeader.TextSize = 10
 sidebarHeader.TextXAlignment = Enum.TextXAlignment.Left
-sidebarHeader.Text = "ADAPTATIONS  [V]"
+sidebarHeader.Text = `ADAPTATIONS{UiStyle.keyHint("  [V]")}`
 sidebarHeader.Parent = adaptSidebar
 
 -- Owned adaptations inspector modal (open via [V] during shift wait or combat).
@@ -441,13 +447,13 @@ omTitle.Text = "ACTIVE ADAPTATIONS"
 omTitle.ZIndex = 10
 omTitle.Parent = ownedModal
 local omClose = Instance.new("TextButton")
-omClose.Size = UDim2.fromOffset(96, 28)
-omClose.Position = UDim2.new(1, -112, 0, 14)
+omClose.Size = UDim2.fromOffset(110, 38)
+omClose.Position = UDim2.new(1, -122, 0, 8)
 omClose.BackgroundColor3 = C.FleshShadow
 omClose.TextColor3 = C.Text
 omClose.Font = UiStyle.FONT_TITLE
 omClose.TextSize = 11
-omClose.Text = "[V] CLOSE"
+omClose.Text = `{UiStyle.keyHint("[V] ")}CLOSE`
 omClose.Modal = true
 omClose.ZIndex = 10
 omClose.Parent = ownedModal
@@ -474,7 +480,7 @@ sidebarLayout.SortOrder = Enum.SortOrder.LayoutOrder
 sidebarLayout.Padding = UDim.new(0, 4)
 sidebarLayout.Parent = sidebarList
 
-local hotbarSlots: { Frame } = {}
+local hotbarSlots: { GuiButton } = {}
 local function rebuildHotbar(classId: string, activeModeId: string)
 	for _, slot in hotbarSlots do
 		slot:Destroy()
@@ -496,7 +502,11 @@ local function rebuildHotbar(classId: string, activeModeId: string)
 		local isActive = (modeId == activeModeId)
 		local accent = Color3.new(mode.color[1], mode.color[2], mode.color[3])
 		local sz = if isActive then 104 else 90
-		local slot = Instance.new("Frame")
+		local slot = Instance.new("TextButton")
+		slot.Text = ""
+		slot.Activated:Connect(function()
+			switchRemote:FireServer(modeId)
+		end)
 		slot.Size = UDim2.fromOffset(sz, sz)
 		slot.Position = UDim2.fromOffset(
 			(i - 1) * (slotW + gap) + (if isActive then 0 else 7),
@@ -615,6 +625,7 @@ local function setAmmoBulletsVisible(count: number)
 end
 
 local crosshairDot = Instance.new("Frame")
+crosshairDot.Name = "Crosshair"
 crosshairDot.Size = UDim2.fromOffset(4, 4)
 crosshairDot.AnchorPoint = Vector2.new(0.5, 0.5)
 crosshairDot.Position = UDim2.fromScale(0.5, 0.5)
@@ -865,14 +876,14 @@ labTitle.Text = "TESTING LAB"
 labTitle.ZIndex = 5
 labTitle.Parent = labFrame
 
-local labKeyHint = Instance.new("TextLabel")
-labKeyHint.Size = UDim2.fromOffset(120, 22)
-labKeyHint.Position = UDim2.new(1, -138, 0, 17)
+local labKeyHint = Instance.new("TextButton")
+labKeyHint.Size = UDim2.fromOffset(120, 38)
+labKeyHint.Position = UDim2.new(1, -132, 0, 8)
 labKeyHint.BackgroundColor3 = C.FleshShadow
 labKeyHint.TextColor3 = C.Text
 labKeyHint.Font = UiStyle.FONT_TITLE
 labKeyHint.TextSize = 11
-labKeyHint.Text = "[G / B] CLOSE"
+labKeyHint.Text = `{UiStyle.keyHint("[G / B] ")}CLOSE`
 labKeyHint.ZIndex = 5
 labKeyHint.Parent = labFrame
 UiStyle.corner(labKeyHint, 8)
@@ -1176,7 +1187,7 @@ spectateCycleBtn.BackgroundColor3 = C.FleshShadow
 spectateCycleBtn.TextColor3 = C.Muted
 spectateCycleBtn.Font = UiStyle.FONT_TITLE
 spectateCycleBtn.TextSize = 11
-spectateCycleBtn.Text = "[A / D] SWITCH SPECTATE"
+spectateCycleBtn.Text = `{UiStyle.keyHint("[A / D] ")}SWITCH SPECTATE`
 spectateCycleBtn.ZIndex = 7
 spectateCycleBtn.Parent = deathCard
 UiStyle.corner(spectateCycleBtn, 13)
@@ -1280,8 +1291,8 @@ cmTitle.ZIndex = 6
 cmTitle.Parent = classMenu
 
 local cmClose = Instance.new("TextButton")
-cmClose.Size = UDim2.fromOffset(88, 30)
-cmClose.Position = UDim2.new(1, -108, 0, 18)
+cmClose.Size = UDim2.fromOffset(110, 40)
+cmClose.Position = UDim2.new(1, -128, 0, 12)
 cmClose.BackgroundColor3 = C.FleshShadow
 cmClose.TextColor3 = C.Text
 cmClose.Font = UiStyle.FONT_TITLE
@@ -1348,7 +1359,7 @@ for idx, cDef in Classes.ROSTER do
 	passHdr.BackgroundTransparency = 1
 	passHdr.TextColor3 = C.Accent
 	passHdr.Font = UiStyle.FONT_TITLE
-	passHdr.TextSize = 11
+	passHdr.TextSize = 13
 	passHdr.TextXAlignment = Enum.TextXAlignment.Left
 	passHdr.Text = "WEAPON & PASSIVE"
 	passHdr.ZIndex = 7
@@ -1360,7 +1371,7 @@ for idx, cDef in Classes.ROSTER do
 	passLbl.BackgroundTransparency = 1
 	passLbl.TextColor3 = C.Text
 	passLbl.Font = UiStyle.FONT_BODY
-	passLbl.TextSize = 12
+	passLbl.TextSize = 14
 	passLbl.TextWrapped = true
 	passLbl.TextXAlignment = Enum.TextXAlignment.Left
 	passLbl.TextYAlignment = Enum.TextYAlignment.Top
@@ -1374,9 +1385,9 @@ for idx, cDef in Classes.ROSTER do
 	abHdr.BackgroundTransparency = 1
 	abHdr.TextColor3 = C.Gold
 	abHdr.Font = UiStyle.FONT_TITLE
-	abHdr.TextSize = 11
+	abHdr.TextSize = 13
 	abHdr.TextXAlignment = Enum.TextXAlignment.Left
-	abHdr.Text = if cDef.ability then `[F] {cDef.ability.name}` else "ABILITY"
+	abHdr.Text = if cDef.ability then `{UiStyle.keyHint("[F] ")}{cDef.ability.name}` else "ABILITY"
 	abHdr.ZIndex = 7
 	abHdr.Parent = card
 
@@ -1386,7 +1397,7 @@ for idx, cDef in Classes.ROSTER do
 	abCost.BackgroundTransparency = 1
 	abCost.TextColor3 = C.Muted
 	abCost.Font = UiStyle.FONT_BODY
-	abCost.TextSize = 11
+	abCost.TextSize = 13
 	abCost.TextXAlignment = Enum.TextXAlignment.Left
 	abCost.Text = if cDef.ability
 		then (if cDef.ability.hpCost > 0
@@ -1402,7 +1413,7 @@ for idx, cDef in Classes.ROSTER do
 	abDesc.BackgroundTransparency = 1
 	abDesc.TextColor3 = C.Text
 	abDesc.Font = UiStyle.FONT_BODY
-	abDesc.TextSize = 12
+	abDesc.TextSize = 14
 	abDesc.TextWrapped = true
 	abDesc.TextXAlignment = Enum.TextXAlignment.Left
 	abDesc.TextYAlignment = Enum.TextYAlignment.Top
@@ -1456,8 +1467,8 @@ smTitle.ZIndex = 6
 smTitle.Parent = stageMenu
 
 local smClose = Instance.new("TextButton")
-smClose.Size = UDim2.fromOffset(88, 30)
-smClose.Position = UDim2.new(1, -108, 0, 18)
+smClose.Size = UDim2.fromOffset(110, 40)
+smClose.Position = UDim2.new(1, -128, 0, 12)
 smClose.BackgroundColor3 = C.FleshShadow
 smClose.TextColor3 = C.Text
 smClose.Font = UiStyle.FONT_TITLE
@@ -1671,6 +1682,18 @@ deployHint.Text = "Visit Patient #07 in the lab bay to begin the procedure."
 deployHint.ZIndex = 6
 deployHint.Parent = stageMenu
 
+-- Tapping outside a menu closes it. Active panels keep taps on their own background from counting.
+for _, panel in { classMenu, stageMenu, labFrame, ownedModal } do
+	panel.Active = true
+	modalUnlock.Activated:Connect(function()
+		panel.Visible = false
+		syncCameraLock()
+	end)
+end
+labKeyHint.Activated:Connect(function()
+	labFrame.Visible = false
+	syncCameraLock()
+end)
 cmClose.Activated:Connect(function()
 	classMenu.Visible = false
 	syncCameraLock()
@@ -1827,6 +1850,10 @@ syncCameraLock = function()
 	if phase ~= "Testing" then
 		labFrame.Visible = false
 	end
+	if not inHub then
+		classMenu.Visible = false
+		stageMenu.Visible = false
+	end
 
 	local classId = tostring(player:GetAttribute("ClassId") or "Macrophage")
 	for cid, m in vmModels do
@@ -1905,14 +1932,14 @@ local function refreshHud()
 		enemyBadge.Visible = false
 		organBarBg.Visible = false
 	elseif phase == "Testing" then
-		topTitle.Text = "TESTING LAB · [G / B]"
+		topTitle.Text = `TESTING LAB · {UiStyle.keyHint("[G / B]", "TAP FOR MENU")}`
 		enemyBadge.Visible = false
 		organBarBg.Visible = false
 		topPill.Size = UDim2.fromOffset(260, 36)
 		topPill.Position = UDim2.new(0.5, -130, 0, 18)
 	elseif phase == "Waiting" and wave > 0 then
 		local wt = (Workspace:GetAttribute("ShiftWaitTimer") or 0) :: number
-		topTitle.Text = `SHIFTING ARENA · [V] ADAPTATIONS`
+		topTitle.Text = `SHIFTING ARENA · {UiStyle.keyHint("[V]", "TAP FOR")} ADAPTATIONS`
 		enemyBadge.Visible = true
 		enemyBadge.Text = `{wt}s`
 		enemyBadge.BackgroundColor3 = C.Accent
@@ -2425,10 +2452,6 @@ RunService.RenderStepped:Connect(function(dt)
 		UserInputService.MouseIconEnabled = true
 	end
 
-	if phase ~= "Hub" then
-		classMenu.Visible = false
-		stageMenu.Visible = false
-	end
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum and combatLeft.Visible then
@@ -2537,10 +2560,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local aiming = inCombat and not modalOpen and not reloading and adsAction:GetState() == true
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if isSliding and hrp and hum and inCombat and not modalOpen then
-		if
-			not UserInputService:IsKeyDown(Enum.KeyCode.C)
-			and not UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
-		then
+		if crouchAction:GetState() ~= true then
 			isSliding = false
 			isCrouching = false
 		else

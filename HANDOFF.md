@@ -1,8 +1,7 @@
 # Immune Defense — Agent Handoff
 
-> **Last updated:** 2026-12-27  
-> **Repo:** `git@github.com:tim-elemon/immune-defense.git` (`master`)  
-> **HEAD before this handoff:** `00a4371` (`feat: seal arena sky, slightly damaged cell, 10s shift wait, organ SFX, class UI & NKT class`)  
+> **Last updated:** 2026-12-28 (keep this file current in the same commit as the work it describes)  
+> **Repo:** `git@github.com:tim-elemon/immune-defense.git` (`master`; `git log` has the history)  
 > **Roblox Place:** `Immune Defense` (`placeId: 87687306472457`, `universeId: 10795514867`, owner `userId: 3808287705`)
 
 ---
@@ -16,6 +15,8 @@ User preferences:
 - Use **Roblox Studio MCP** (`Roblox_Studio`) for live asset upload/import, script sync, playtesting, and visual verification.
 - Keep code lean (**Ponytail `full`** mode): smallest complete change, tests on non-trivial logic, concise replies ending with a 1–2 line skipped/risk note.
 - Format with **StyLua**, test with **Lune**, build with **Rojo**, and **commit & push frequently** to `origin/master`.
+- **If unsure about anything, make it adjustable and present the option to the user.** Open look-and-feel choices live in `src/shared/Tuning.luau`.
+- **Keep this file updated** with lessons learned, the process used and thematic decisions (sections 8–10).
 - Prefer minimal, organic, hand-drawn UI (avoid flat bars/numbers/borders and hovering Hub labels).
 
 ---
@@ -35,7 +36,7 @@ rojo build -o /tmp/immune-defense.rbxl && rm -f /tmp/immune-defense.rbxl
 ```
 
 Studio & Git notes:
-- **Sync caveat:** `rojo build` does **not** include Studio's imported `ReplicatedStorage.Assets` models or `MaterialService` PBR `MaterialVariant`s. Script edits have been patched into Studio Edit mode via `execute_luau` (`StarterPlayer.StarterPlayerScripts.Client.*`, `ServerScriptService.Server.*`, `ReplicatedStorage.Shared.*`). Remind the user to **Save / Publish** in Studio after syncing.
+- **Rojo live sync:** the user runs `rojo serve` in WSL and connects the Studio plugin. Saving a file in `src/` updates Studio at once; do not patch scripts through `execute_luau`. Rojo does not carry `ReplicatedStorage.Assets` or `MaterialService`, which live only in the place, so the user still has to **Save / Publish** in Studio. Changes to `default.project.json` need `rojo serve` restarted.
 - **Asset staging path:** Roblox Studio runs on Windows and reads uploads from `C:\Users\kotaf\sculta\` (WSL/Linux mount: `/mnt/c/Users/kotaf/sculta/`). Always upload images with `assetType: "Image"` (not `"Decal"`).
 - **Git sandbox:** `.git/index.lock` and network push may require running outside the sandbox; split `git add`/`git commit` and `git push`.
 
@@ -50,10 +51,12 @@ Studio & Git notes:
 | `src/shared/CombatMath.luau` | Pure math helpers (no `Vector3` global so Lune runs cleanly): hit resolution, weakpoint mult, reload/fire-rate scaling, B-Cell kill scaling & chain params, NKT hook range & 1s refund check, movement constants (`SLIDE_SPEED`, `JUMP_POWER`, `WALL_JUMP_*`), 3D swim pose & obstacle steering |
 | `src/shared/Stages.luau` | 3 stages (`heart`, `lungs`, `liver`), 4 pathogen species per stage, organ max HP & spawn radii |
 | `src/shared/WaveState.luau` | 10-wave progression, `ADAPTATION_EVERY_WAVES = 2`, `ADAPTATION_DURATION = 25`, `SHIFT_WAIT_DURATION = 10`, passive organ regen (`1 HP/s`), pathogen-specific medical fatality reports |
+| `src/shared/Tuning.luau` | Every open look-and-feel choice in one table (auto-fire, auto-sprint, aim toggle, button size) |
 | `src/shared/Remotes.luau` | `ImmuneDefenseRemotes` folder (`FireShot`, `SwitchAmmo`, `Reload`, `UseAbility`, `PickAdaptation`, `OfferAdaptations`, `ShotFeedback`, `SelectClass`, `SelectStage`, `LabSetClass`, `LabToggleAdaptation`, `LabSpawnDummy`, `ReturnToHub`, `OpenHubMenu`, `GrapplePull`, `OrganHit`) |
 | `src/server/ArenaBuilder.luau` | Hospital Hub (`Dr. Ryan`, `Dr. Bernstein`, `Patient #07` deploy, 6 specimen tubes, Lab test-tube portal), Testing Lab chamber, organ-shaped enclosed arenas (`Heart`, `Lungs`, `Liver`), solid roof/floor slabs, shifting terrain hills/ceilings, spawn tunnels, bloodstream bubbles, smooth shadowless lighting |
 | `src/server/GameServer.server.luau` | Authoritative combat, multi-pellet shotgun path, sleek barrel-origin tracers, impact/death VFX in `Workspace.ImmuneActiveFx`, 3D swimming enemy AI, anti-stuck failsafe, `NETosisTrap`, `Rallying Ligands`, `Clonal Strike`, `Grappling Hook`, 10s post-adaptation shift wait, `OrganHit` broadcasts |
 | `src/client/InputAndHud.client.luau` | FPS viewmodels + ADS/scope + peristaltic reload, movement (fast walk/sprint, infinite slide + slide-hop, high jump, 8-dir wall jump), hand-drawn HUD (`Cell Integrity:`, `156×156` ability sphincter, edge-docked 11-bullet belt, inked hotbar, `[V]` owned-adaptations inspector), Hub NPC menus (`Dr. Ryan` 4-card class picker, `Dr. Bernstein` stage/diagnostic picker), Lab menu (`[G / B]`), Audio API SFX |
+| `src/client/TouchControls.client.luau` | Phone/tablet buttons. Drives the same `InputAction`s as the keyboard through scriptable `InputBinding`s, moves HUD pieces out from under the thumbs, optional auto-fire |
 | `src/client/EnemyAnimator.client.luau` | 60 FPS swim/wag/attack animations + organic arena breathing (`BioPulse`) |
 | `src/client/UiStyle.luau` | Inked wine-crimson & cream palette, `FredokaOne`/`Nunito` organic fonts, uploaded UI sprite IDs, `cellImageForRatio` |
 | `tests/` | `smoke.luau`, `test_adaptations.luau`, `test_combat_math.luau`, `test_wave_state.luau`, `test_game_server.luau` (runs the real server script against stand-in Roblox services) |
@@ -90,6 +93,8 @@ Studio & Git notes:
   - Left **`ADAPTATIONS [V]`** sidebar + **`[V]`** scrollable modal showing full descriptions of chosen adaptations.
   - Roblox default top-right CoreGui health bar is **disabled**.
 - **Movement:** `WalkSpeed = 24` (`28` sprint, `14` ADS), infinite momentum slide (`C` / `LeftControl`) + slide-hop, high jump (`JumpPower = 66`), 8-direction raycast wall jump (`Space` airborne near a wall).
+
+- **Touch (phones/tablets):** `FIRE` (drag off it to keep aiming), `AIM`, `RELOAD`, `SLIDE`, `AUTO` (auto-fire, off by default) and the ability sprite cluster around Roblox's own jump button. Hotbar slots are tappable, tapping the top pill opens the lab menu or the adaptations list, and tapping outside a menu closes it. The whole HUD shrinks to fit (`UiStyle.fitToScreen`). Landscape only.
 
 ---
 
@@ -133,7 +138,9 @@ Studio & Git notes:
 
 - **Decided:** the cut Macrophage `Overclocked Golgi` slot stays empty for now.
 - **Decided:** B-Cell kill scaling is additive (`+5%` per `10` kills, capped at `100%`), resets every run, and ignores Testing Lab kills.
-- **Decided:** phones are a target platform. There are no touch controls yet and several menus use fixed pixel widths (class menu: `980`).
+- **Decided:** phones are a target platform. Touch controls were checked in Studio's iPhone 17 Pro simulator, not yet on a real phone.
+- **Open options for the user** (all in `Tuning.luau`): auto-fire on by default, aim as hold instead of tap, auto-sprint off, button size.
+- **Performance warning:** the server moves every enemy visual every frame, which may be heavy at wave 10 with 4 players.
 - **Missing source:** `assets/sculta/nkt_shotgun.sculta` is not in the repo; only the exported `.glb` and `.png` are.
 - **Live checks still worth doing during next playtest:**
   - NKT enemy hook → kill within `1.0s` cooldown refund + terrain grapple zip feel + `double_lash` / `killer_slam`.
@@ -144,3 +151,36 @@ Studio & Git notes:
   - `AllyDummy`'s `ALLY` `SurfaceGui` square currently protrudes flat off the curved green ball side.
   - `BCellSniperModel` receiver appears bright pearl-ivory under the bright Lab lights (GLB vertex/material color).
   - Sync `docs/adaptation-review.html` to include B-Cell & NKT adaptations if user wants to review them via the HTML sheet.
+
+---
+
+## 8. Process
+
+1. Read the code a change touches, then reproduce the problem (headless test or live playtest) before fixing it.
+2. Make the smallest complete change in `src/`; Rojo syncs it.
+3. Run the checks in section 2, then playtest through the Studio MCP: `start_stop_play`, read state with `execute_luau`, act with `user_mouse_input` / `user_keyboard_input`, look with `screen_capture`, and read `get_console_output`.
+4. For phones, set a device with `StudioDeviceSimulatorService:SetDeviceAsync("iphone_17_pro")` in Edit mode before pressing Play.
+5. Update this file, commit, push, and give the user the options that are still open.
+
+---
+
+## 9. Lessons Learned
+
+- **`InputAndHud` is near Luau's 200-local limit.** Put new client features in their own script and find HUD pieces by name.
+- **One `UIScale` directly under a `ScreenGui` scales every offset** while centred and edge-anchored panels stay in place. No per-menu work needed.
+- **Check held input with `InputAction:GetState()`, not `IsKeyDown`.** The slide used `IsKeyDown`, so it ended instantly on gamepad and touch.
+- **`Humanoid.MoveDirection` is always full length**, however far the stick is pushed, so it cannot tell a walk from a run.
+- **`StarterGui.ScreenOrientation` is copied over `PlayerGui`'s at start-up**, so set it on the place (it is in `default.project.json`).
+- **Release touch buttons from `UserInputService.InputEnded`**, not the button, or a thumb sliding off drops the hold.
+- **Simulator clicks are shifted by the phone's safe area:** on the iPhone 17 Pro, add `(62, 20)` to a button's `AbsolutePosition`.
+- **The server resets a faked `Phase` attribute straight away.** Fake it on the client when you only need to see a screen.
+
+---
+
+## 10. Thematic Decisions
+
+- **Hand-inked and organic:** wine-crimson flesh, bone-cream text, cream-yellow lipid accents. Rounded lettering, never robotic or sci-fi panels in the arenas.
+- **Show, don't count:** health is a cell drawing, ammo is a cartridge belt, the ability is a sphincter that opens. Avoid bars and numbers where a drawing can carry it.
+- **Hub against body:** the hospital is cold, clean and white-cyan; the organs are warm, wet and enclosed with no visible sky.
+- **Medical voice:** patients, procedures, diagnostics; defeat screens read like a cause of death.
+- **Touch buttons follow the same style:** dark plum discs with a fleshy rim, words instead of generic icons, and the hand-drawn ability sprite as its own button.
