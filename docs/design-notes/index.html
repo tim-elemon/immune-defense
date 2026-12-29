@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <title>Immune Defense design notes</title>
-<meta name="claude:search" content="A review sheet for a cell-themed co-op shooter. It lists every ability, perk, gun, ultimate and adaptation card of four immune cell classes with what it does. For each one you pick a verdict such as stronger, weaker or remove, and write a note that saves by itself. Dark wine red with a colour for each class; search and filters on top. Also: balance sheet, feedback tracker, card review.">
+<meta name="claude:search" content="A review sheet for a cell-themed co-op shooter. It lists every ability, perk, gun, ultimate and adaptation card of four immune cell classes with what it does, and the objectives of a match. For each one you pick a verdict such as stronger, weaker or remove, and write a note that saves by itself. Dark wine red with a colour for each class; search and filters on top. Also: balance sheet, feedback tracker, card review.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@400;600;700&display=swap">
 <style>
 *{box-sizing:border-box;min-width:0}
 :root{--bg:#250d17;--card:#36141f;--field:#1b0810;--line:#6b3143;--ink:#fbeee6;--soft:#d9b9b8;--gold:#f3da92;--c:#f3da92}
 body{color-scheme:dark;margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip}
-[data-class=Macrophage]{--c:#ff8d68}[data-class=Neutrophil]{--c:#ffb648}[data-class=BCell]{--c:#66b9ff}[data-class=NKT]{--c:#ff6b82}
+[data-class=Macrophage]{--c:#ff8d68}[data-class=Neutrophil]{--c:#ffb648}[data-class=BCell]{--c:#66b9ff}[data-class=NKT]{--c:#ff6b82}[data-class=Match]{--c:#f1dc92}
 h1,h2,h3,button{font-family:Fredoka,Nunito,sans-serif}
 header,main{padding-inline:max(16px,calc(50vw - 620px))}
 header{padding-block:28px 14px}
@@ -58,7 +58,7 @@ footer{height:60px}
   <div class="row" id="classes" role="group" aria-label="Class"></div>
   <div class="row">
     <input id="find" type="search" placeholder="Search names and effects" aria-label="Search">
-    <select id="kind" aria-label="Type"><option value="">All types</option><option value="Ability">Abilities</option><option value="Perk">Perks</option><option value="Gun">Guns</option><option value="Ultimate">Ultimates</option><option value="Adaptation">Adaptations</option></select>
+    <select id="kind" aria-label="Type"><option value="">All types</option><option value="Ability">Abilities</option><option value="Perk">Perks</option><option value="Gun">Guns</option><option value="Ultimate">Ultimates</option><option value="Adaptation">Adaptations</option><option value="Objective">Objectives</option></select>
     <select id="show" aria-label="Show"><option value="">All of them</option><option value="noted">With a note</option><option value="open">Without a note</option><option value="done">Answered by Claude</option></select>
     <button id="copy" type="button">Copy all notes</button>
     <span id="state" role="status">Loading your notes…</span>
@@ -68,8 +68,8 @@ footer{height:60px}
 <footer></footer>
 <script type="module">
 const $ = id => document.getElementById(id)
-const CLASSES = { '': 'All', Macrophage: 'Macrophage', Neutrophil: 'Neutrophil', BCell: 'B-Cell', NKT: 'NKT Cell' }
-const KINDS = { Ability: 'Ability', Perk: 'Perks', Gun: 'Second gun', Ultimate: 'Ultimates', Adaptation: 'Adaptations' }
+const CLASSES = { '': 'All', Macrophage: 'Macrophage', Neutrophil: 'Neutrophil', BCell: 'B-Cell', NKT: 'NKT Cell', Match: 'The match' }
+const KINDS = { Ability: 'Ability', Perk: 'Perks', Gun: 'Second gun', Ultimate: 'Ultimates', Adaptation: 'Adaptations', Objective: 'Objectives' }
 const VERDICTS = { good: 'Good', stronger: 'Stronger', weaker: 'Weaker', change: 'Change', remove: 'Remove' }
 const memory = {
   get(k) { try { return JSON.parse(localStorage.getItem('notes:' + k)) } catch { return null } },

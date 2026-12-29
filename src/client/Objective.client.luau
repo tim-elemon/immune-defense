@@ -124,14 +124,17 @@ Workspace:GetAttributeChangedSignal("Objective"):Connect(function()
 		announce(def.name, def.goal, C.Gold)
 	end
 end)
+local function inLab(): boolean
+	return Workspace:GetAttribute("Phase") == "Testing"
+end
 Workspace:GetAttributeChangedSignal("ObjectiveResult"):Connect(function()
 	local result = Workspace:GetAttribute("ObjectiveResult")
 	if result == "won" then
-		announce("OBJECTIVE COMPLETE", "Clear the wave to adapt", C.Health)
+		announce("OBJECTIVE COMPLETE", if inLab() then "" else "Clear the wave to adapt", C.Health)
 	elseif result == "lost" then
 		announce(
 			"OBJECTIVE FAILED",
-			"No adaptation, but you get one more reroll next time",
+			if inLab() then "" else "No adaptation, but you get one more reroll next time",
 			C.Danger
 		)
 	end
@@ -140,7 +143,8 @@ end)
 local function drawPanel()
 	local def = Objectives.getById(tostring(Workspace:GetAttribute("Objective")))
 	local next_ = Objectives.getById(tostring(Workspace:GetAttribute("NextObjective")))
-	panel.Visible = topPill.Visible and (def ~= nil or next_ ~= nil)
+	panel.Visible = (topPill.Visible or inLab() and crosshair.Visible)
+		and (def ~= nil or next_ ~= nil)
 	hud:SetAttribute("ObjectiveShown", panel.Visible)
 	if def then
 		local span = math.max(1, (Workspace:GetAttribute("ObjectiveSpan") or 1) :: number)
@@ -249,7 +253,11 @@ local function drawPointers()
 		local called = part:GetAttribute("Label")
 		-- One without a name is an enemy, which carries its own name when it is near.
 		p.frame.Visible = called ~= "" or away or far > 70
-		p.text.Text = if called == "" then "" else `{called}  {math.round(far / 3.6)}m`
+		local letter = #tostring(called) == 1 -- a base of the Gene Splice, to be read from afar
+		p.text.TextSize = if letter then 24 else 13
+		p.text.Text = if called == "" or letter
+			then called :: string
+			else `{called}  {math.round(far / 3.6)}m`
 		local health = part:GetAttribute("Health") :: number?
 		p.bar.Visible = health ~= nil
 		if health then

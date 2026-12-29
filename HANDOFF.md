@@ -134,7 +134,11 @@ Studio & Git notes:
   - **Hemorrhage:** wounds in floor, walls and ceiling bleed the organ. Hold `E`, or shoot them: Repair needs 3 shots, any other gun `WoundShut` damage. The ceiling only bleeds if somebody's gun reaches 150 studs.
   - **Oxygen Run:** carry red cells from three arteries to the organ. No ability while carrying, a hard hit or death drops the cell.
   - **Tumor:** `TumorCell`s sit still and divide every 14 s. Kill all before there are `TumorMost`. When the last one dies it comes back elsewhere, `Spreads` times and larger each time, because one Clonal Strike or three sniper shots ended it within 3 s. Only the cells it seeds pay.
-  - **A new objective** needs an entry in `Objectives.LIST`, one in `rules`, and its props in `Assets.ObjectiveProps`. Things on the ground use `ground`/`floorAt`, on walls and ceiling `surface`; both keep them on the moving flesh.
+  - **Gene Splice:** the strand asks for the partner of a base (A–T, C–G); the four bases stand around it, `E` places one. A wrong one costs `GapSlip` seconds.
+  - **Nerve Relay:** carry a signal from nerve to nerve before it fades (time by distance, `RelayPace`). It jumps by itself to a teammate who is nearer to the next nerve, so a squad forms a chain. If it fades it waits at the last nerve reached.
+  - **Plaque:** deposits with health that grows back `PlaqueWait` s after the last hit. That wait is longer than every reload.
+  - **Pacemaker:** somebody has to stand near it for `PaceHold` s in all. Its beats run over the ground (`draw.beat`) and come faster; whoever has something under their feet when one passes is hurt and costs progress (`G.harm`).
+  - **A new objective** needs an entry in `Objectives.LIST`, one in `rules` (with `shot` if firing at it matters), and its props in `Assets.ObjectiveProps`. Things on the ground use `ground`/`floorAt`, on walls and ceiling `surface`; both keep them on the moving flesh.
 - **A new enemy** needs: an entry in `WaveState.ENEMIES` and a fatality report, a line in a stage's `mix`, an illness in `Patients.ILLNESSES`, a tube in `LobbyBuilder.SPECIMENS`, and its model. The lab buttons and the stage menu follow by themselves.
 - Passive organ regen: `1 HP/s` during a wave. Medical defeat screen reports the killing-blow pathogen.
 
@@ -157,7 +161,7 @@ Studio & Git notes:
 - **Second press of an ultimate:** `UseUltimate` asks the kit's `recast` before it checks the wait. Swallow uses it to spit; the button turns gold and says SPIT.
 - **Macrophage level 3 has only two perks.** Bedside Manner was removed on the user's wish. `Progress.pick` ignores saved picks that no longer exist, so perks can be taken out safely.
 - **Perks in the lab:** `G` / `B`, then CELL. Every level is open there and nothing is saved.
-- **Testing Lab:** a petri dish 300 studs wide on a scientist's bench. `G` / `B` opens a menu with three tabs. ENEMIES: pick kinds and an amount (1, 5, 10, 20) or a sample wave of any organ, bed and wave number; at most 40 at once. CELL: class, perks, gun, ultimate. CARDS: every adaptation, strongest first. Switches: STANDING STILL (default) or ALIVE, CAN'T DIE, NO COOLDOWNS. They count for everyone in that lab. The only way out is holding the leave button for a second. The menu says so too: picked enemies have twice their usual health (`Tuning.Lab.Health`); a sample wave has the real numbers. Everything adjustable is in `Tuning.Lab`.
+- **Testing Lab:** a petri dish 300 studs wide on a scientist's bench. `G` / `B` opens a menu with four tabs. ENEMIES: pick kinds and an amount (1, 5, 10, 20) or a sample wave of any organ, bed and wave number; at most 40 at once. CELL: class, perks, gun, ultimate. CARDS: every adaptation, strongest first. TASKS: start any objective as in a match, without a reward (the lab has no organ, so a lymph node stands in for it, and no reinforcements come). Switches: STANDING STILL (default) or ALIVE, CAN'T DIE, NO COOLDOWNS. They count for everyone in that lab. The only way out is holding the leave button for a second. The menu says so too: picked enemies have twice their usual health (`Tuning.Lab.Health`); a sample wave has the real numbers. Everything adjustable is in `Tuning.Lab`.
 - **Combat HUD:**
   - Top-center minimal pill (organ HP bar, pathogen count; shows `SHIFTING ARENA · [V] ADAPTATIONS` + countdown during the `10s` post-adaptation shift wait).
   - Bottom-left borderless **`Cell Integrity:`** sprite (`118×118`, `cellhealthy` shown **only at max HP**, `cellslightlydamaged` for `< 100%`) + **`156×156`** hand-drawn sphincter ability icon (`abilityready` / `abilitydown`).
@@ -183,7 +187,7 @@ Studio & Git notes:
 
 ### 3D Sculta Models (`ReplicatedStorage.Assets`)
 - **Everything is low poly since the facet pass.** Three uploads hold all the models: `LowEnemies` `131079763906391` (11 enemies and the effect pieces), `LowGuns` `131393230343798` (8 guns), `LowLobby` `75072394100656` with newer textures from `LowLobby2` `83307706980399`. A part is called `model__part` in there and plain `part` in the place.
-- **Objectives:** `LowObjectives` `102725225004081` (tumor and props) with the masks in `LowGlow3` `79689773011616`; in the place `TumorModel` and `ObjectiveProps`.
+- **Objectives:** `LowObjectives` `102725225004081` (tumor and props) with the masks in `LowGlow3` `79689773011616`; `LowObjectives2` `103449769577412` (strand, base, nerve, plaque, pacemaker), all with a plain `TextureContent`, `base`, `nerve_core` and `pacer_can` without any; in the place `TumorModel` and `ObjectiveProps`.
 - **Glow masks** come as the colour of a helper upload with one triangle per mask: `LowGlow` `88113355603239`, lobby cells `LowGlow2` `99695578688243`. Read the ids off its `SurfaceAppearance`s. Parts that glow all over use plain white `84113290846909`.
 - In the place: `MacrophageGunModel`, `NeutrophilSmgModel`, `BCellSniperModel`, `NktShotgunModel`, `MacrophageMortarModel`, `NeutrophilSprayModel`, `BCellRepeaterModel`, `NktDoubleModel`; `EColiModel`, `StaphModel`, `StrepModel`, `TuberculosisModel`, `SalmonellaModel`, `KlebsiellaModel`, `InfluenzaModel`, `AspergillusModel`, `EntamoebaModel`, `CandidaModel`, `TrypanosomaModel`; `FxProps`; and `Lobby` with one model per prop (pivot at the origin on the floor, front towards +Z, solid parts use box collision).
 - All three organs are plain blobs on a pedestal (`placeOrganObjective`), on the user's wish; the sculpted heart is gone. `AmmoGlobModel` `103681237041206`.
@@ -212,7 +216,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - Lobby: Beep `79663410255395`, Chime `77261442177365`, Ventilator `106014462352099`, Room hum `124400784521951`. From above the arena: Alarm `90291887976077`, Charge `122859532632060`, Shock `127992178018396`. Own heartbeat `82457526383421`. Defeat: Flatline `84664650169570`
 - Guns: Macrophage `87615039417429`, Neutrophil `124619454588365`, B-Cell `88380476225135`, NKT `110712166520716`, Mortar `101666682668426`, Spray `108465010929478`, Repeater `82676430165757`, Double Barrel `108240217792208`
 - Hit `85104445466635`, Weakpoint `127804572967614`, Kill `89848463272041`, Whoosh `78432040715013`, Land `106423285688749`, Reload `70969558609542`, Hook `124077584601916`, Footstep `127180965396646`
-- **Pickups and buffs:** all 50 cues are one upload, `122598780384293`. New ones go to the end of `CUES`: they share one random generator, so anything earlier would change every sound after it. `src/shared/CueTimes.luau` (written by `make_sfx.py`) says where each lies in it, `Sfx.cue` plays one, `Chips.SOUND` says when. To change one: edit `CUES`, run the script, upload `cues.wav`, put the new id in `Sfx.IDS.cues`.
+- **Pickups and buffs:** all 56 cues are one upload, `73790124240099`. New ones go to the end of `CUES`: they share one random generator, so anything earlier would change every sound after it. `src/shared/CueTimes.luau` (written by `make_sfx.py`) says where each lies in it, `Sfx.cue` plays one, `Chips.SOUND` says when. To change one: edit `CUES`, run the script, upload `cues.wav`, put the new id in `Sfx.IDS.cues`.
 - Organ damage: Heart `89344777619476`, Lungs `127469869554392`, Liver `128100524990138`
 
 ---
@@ -288,6 +292,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 
 ## 9. Lessons Learned
 
+- **"In the air" is measured from what is under the feet,** not from the floor of the arena, or the top of a pillar becomes a safe place.
 - **`InputAndHud` is near Luau's 200-local limit.** Put new client features in their own script and find HUD pieces by name.
 - **Squeaky is a pitch, muffled is missing noise.** We first avoided squeaks by cutting everything above 1.8 kHz, which also removed the crack that makes a gun feel close. Noise has no pitch, so it may go up to 15 kHz; only high *tones* are banned.
 - **Saturate the crack, not the whole mix.** Driving everything together let the bass win: 2% of the energy was crack, against 25 to 50% now.

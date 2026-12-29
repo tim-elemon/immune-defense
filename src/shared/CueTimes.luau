@@ -51,4 +51,10 @@ return {
 	cell_dropped = { 30.861, 31.176 },
 	cell_given = { 31.296, 31.906 },
 	tumor_split = { 32.026, 32.372 },
+	base_placed = { 32.492, 32.882 },
+	base_wrong = { 33.002, 33.382 },
+	signal_passed = { 33.502, 33.972 },
+	signal_lost = { 34.092, 34.632 },
+	plaque_broken = { 34.752, 35.247 },
+	pace_beat = { 35.367, 35.757 },
 } :: { [string]: { number } }

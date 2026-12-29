@@ -3,12 +3,16 @@ local fs = require("@lune/fs")
 local serde = require("@lune/serde")
 local Adaptations = require("../../src/shared/Adaptations")
 local Classes = require("../../src/shared/Classes")
+local Objectives = require("../../src/shared/Objectives")
 local Progression = require("../../src/shared/Progression")
 
 local KIND = { [3] = "Perk", [5] = "Perk", [9] = "Gun", [10] = "Ultimate" }
 local items = {}
 local function add(id, class, kind, name, text, tag)
-	table.insert(items, { id = id, class = class, kind = kind, name = name, text = text, tag = tag })
+	table.insert(
+		items,
+		{ id = id, class = class, kind = kind, name = name, text = text, tag = tag }
+	)
 end
 for _, def in Classes.ROSTER do
 	local ability = def.ability
@@ -26,7 +30,8 @@ for _, def in Classes.ROSTER do
 		end
 	end
 	for _, card in Adaptations.getForClass(def.id) do
-		local strength = string.upper(string.sub(card.strength, 1, 1)) .. string.sub(card.strength, 2)
+		local strength = string.upper(string.sub(card.strength, 1, 1))
+			.. string.sub(card.strength, 2)
 		add(
 			card.id,
 			def.id,
@@ -36,6 +41,16 @@ for _, def in Classes.ROSTER do
 			strength .. (if card.team then ", squad only" else "")
 		)
 	end
+end
+for _, def in Objectives.LIST do
+	add(
+		def.id,
+		"Match",
+		"Objective",
+		(string.gsub(string.lower(def.name), "%f[%a]%a", string.upper)),
+		def.goal .. ".",
+		"Every third wave"
+	)
 end
 fs.writeFile("docs/design-notes/items.json", serde.encode("json", items))
 print(`{#items} items`)

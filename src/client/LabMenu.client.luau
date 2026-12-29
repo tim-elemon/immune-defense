@@ -11,6 +11,7 @@ local Adaptations = require(Shared:WaitForChild("Adaptations"))
 local Classes = require(Shared:WaitForChild("Classes"))
 local Difficulty = require(Shared:WaitForChild("Difficulty"))
 local Progression = require(Shared:WaitForChild("Progression"))
+local Objectives = require(Shared:WaitForChild("Objectives"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Stages = require(Shared:WaitForChild("Stages"))
 local L = require(Shared:WaitForChild("Tuning")).Lab
@@ -152,14 +153,14 @@ end)
 
 local tab = "ENEMIES"
 local pages: { [string]: Frame } = {}
-for i, name in { "ENEMIES", "CELL", "CARDS" } do
+for i, name in { "ENEMIES", "CELL", "CARDS", "TASKS" } do
 	local page = Instance.new("Frame")
 	page.Position = UDim2.fromOffset(EDGE, 98)
 	page.Size = UDim2.fromOffset(INNER, HEIGHT - 98 - 60)
 	page.BackgroundTransparency = 1
 	page.Parent = panel
 	pages[name] = page
-	local w = (INNER - 12) / 3
+	local w = (INNER - 18) / 4
 	local b = button(panel, name, EDGE + (i - 1) * (w + 6), 52, w, 36)
 	b.TextSize = 15
 	lamp(b, function()
@@ -370,6 +371,26 @@ none.Activated:Connect(function()
 end)
 local cards = list(pages.CARDS, 40)
 
+-- Tasks: any objective, as it is alone on an easy bed --------------------------------------------------------------
+local tasks = list(pages.TASKS, 0)
+for i, def in Objectives.LIST do
+	local b = row(tasks, i, def.name, def.goal, "", C.Gold, function()
+		return Workspace:GetAttribute("Objective") == def.id
+	end)
+	b.Activated:Connect(function()
+		lab:FireServer("objective", def.id)
+		me:SetAttribute("LabOpen", nil) -- the clock is running
+	end)
+end
+local stop = button(tasks, "END THE TASK", 0, 0, INNER - 12, 34)
+stop.LayoutOrder = 99
+lamp(stop, function()
+	return (Workspace:GetAttribute("Objective") or "") ~= ""
+end, C.Danger)
+stop.Activated:Connect(function()
+	lab:FireServer("objective")
+end)
+
 local fixed = #painters
 local function rebuild()
 	classId = tostring(me:GetAttribute("ClassId") or "Macrophage")
@@ -525,7 +546,7 @@ me.AttributeChanged:Connect(function(name)
 	end
 end)
 Workspace.AttributeChanged:Connect(function(name)
-	if gui.Enabled and string.sub(name, 1, 3) == "Lab" then
+	if gui.Enabled and (string.sub(name, 1, 3) == "Lab" or name == "Objective") then
 		paint()
 	end
 end)

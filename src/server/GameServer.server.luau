@@ -1792,6 +1792,9 @@ function G.surface(from: Vector3, ray: Vector3): (Vector3?, Vector3?, BasePart?)
 end
 -- The height of the ground right now.
 function G.floor(x: number, z: number): number
+	if state.phase == "Testing" then
+		return world.labCenter.Y
+	end
 	poseFlesh()
 	local y = ArenaBuilder.getFloorY(state.stageId, x, z)
 	local hit = fleshCopy:Raycast(Vector3.new(x, y + 24, z), Vector3.yAxis * -60)
@@ -1802,8 +1805,9 @@ function G.modeOf(data: PlayerData): Classes.AmmoMode?
 end
 -- An enemy outside the wave list. The wave waits for it too.
 function G.extra(enemyId: string, at: Vector3?, worth: number): EnemyEntity
-	WaveState.onEnemySplit(state, 1)
-	local enemy = spawnEnemy(enemyId, at) :: EnemyEntity
+	local inLab = state.phase == "Testing"
+	WaveState.onEnemySplit(state, if inLab then 0 else 1)
+	local enemy = spawnEnemy(enemyId, at, inLab, inLab) :: EnemyEntity
 	enemy.worth = worth
 	return enemy
 end
@@ -1815,12 +1819,19 @@ function G.vanish(enemy: EnemyEntity)
 end
 -- Losing costs the cards, but the next hand can be dealt once more.
 function G.endObjective(won: boolean)
-	for player, data in if won then {} else playerData do
+	for player, data in if won or state.phase == "Testing" then {} else playerData do
 		data.rerollsUsed -= 1
 		syncLevel(player, data)
 	end
 	WaveState.endObjective(state, won, getConnectedIds())
 	afterWave()
+end
+-- Something other than an enemy hurts a player.
+function G.harm(player: Player, amount: number, from: Vector3)
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hurtPlayer(player, hum, amount, Workspace:GetServerTimeNow(), from)
+	end
 end
 function G.feedback(player: Player, kind: string)
 	remotes.ShotFeedback:FireClient(player, kind)
@@ -3355,7 +3366,7 @@ RunService.Heartbeat:Connect(function(dt)
 
 	sendTallies(now)
 	Lab.step(G, now)
-	if state.phase == "Wave" then
+	if state.phase == "Wave" or state.phase == "Testing" then
 		ObjectiveRules.step(G, dt, now)
 		if Workspace:GetAttribute("OrganHp") ~= math.floor(state.organHp) then -- it bleeds
 			syncAttributes()

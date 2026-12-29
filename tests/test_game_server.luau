@@ -192,6 +192,7 @@ local function makePlayer(id, joinData)
 end
 
 -- Starts a server the way Roblox would: joinData is what the squad's teleport carried, nil for the lobby.
+local roll = nil -- what random() says instead of the middle
 local function boot(joinData, count, forged)
 	count = count or 1
 	Tuning.Lab.Gap = 22
@@ -398,7 +399,7 @@ local function boot(joinData, count, forged)
 		end,
 		math = setmetatable({
 			random = function(low)
-				return low or 0.5
+				return low or if roll then roll() else 0.5
 			end,
 		}, { __index = math }),
 		task = {
@@ -444,7 +445,7 @@ local function boot(joinData, count, forged)
 	do
 		env[name] = roblox[name]
 	end
-	local own = { "Progress", "Travel", "Status", "Lab", "ObjectiveRules" }
+	local own = { "Progress", "Travel", "Status", "ObjectiveRules", "Lab" }
 	for _, def in Classes.ROSTER do
 		table.insert(own, `{def.id}Kit`)
 	end
@@ -2407,6 +2408,174 @@ assert(#named("TumorCell") == 0, "the rest must not block the wave")
 TO.TumorMost = 16
 clearWave()
 assert(phase() == "Waiting")
+
+-- Gene Splice: the right partner fills a gap, a wrong one costs time.
+local GOES_WITH = { A = "T", T = "A", C = "G", G = "C" }
+local function asked()
+	return string.sub(workspace:GetAttribute("ObjectiveTask"), -2, -2)
+end
+local function pad(base)
+	for _, thing in usables() do
+		if thing.prompt.ActionText == `PLACE {base}` then
+			return thing
+		end
+	end
+	error("no such base")
+end
+objective("gene_splice")
+assert(#usables() == 4)
+local ends = workspace:GetAttribute("ObjectiveEndsAt")
+step(0.5)
+use(pad(asked())) -- itself is never its partner
+assert(
+	workspace:GetAttribute("ObjectiveEndsAt") == ends - TO.GapSlip and string.find(cue, "MUTATION")
+)
+local gaps = tonumber(string.match(workspace:GetAttribute("ObjectiveTask"), "of (%d+) gaps"))
+assert(gaps >= TO.Gaps)
+for i = 1, gaps do
+	assert(result() == "")
+	step(0.5)
+	local before = asked()
+	use(pad(GOES_WITH[before]))
+	step(0.01)
+	if i < gaps then
+		assert(asked() ~= before, "you always have to move")
+		use(pad(GOES_WITH[before]))
+		assert(
+			workspace:GetAttribute("ObjectiveEndsAt") == ends - TO.GapSlip,
+			"a double press is no mistake"
+		)
+	end
+end
+assert(result() == "won")
+
+-- Nerve Relay: the signal goes on when the next nerve is reached in time, and falls back when it is not.
+math.randomseed(3)
+roll = math.random -- otherwise all nerves would stand in one place
+objective("nerve_relay")
+local function takeable()
+	local out = {}
+	for _, thing in usables() do
+		if thing.prompt.Enabled then
+			table.insert(out, thing)
+		end
+	end
+	return out
+end
+local nerves = usables()
+assert(#nerves > TO.Nerves and #takeable() == 1)
+use(takeable()[1])
+step(0.1)
+assert(#takeable() == 0)
+for _ = 1, 200 do
+	step(0.1)
+	hum.Health = 100
+	if #takeable() > 0 then
+		break
+	end
+end
+assert(takeable()[1] == nil or takeable()[1].part == nerves[1].part)
+assert(#takeable() == 1 and cue == "THE SIGNAL FADED")
+use(takeable()[1])
+for i = 2, #nerves do
+	assert(result() == "")
+	root().Position = nerves[i].part.Position
+	step(0.1)
+end
+assert(result() == "won")
+
+roll = nil
+
+-- Plaque: it grows back when nobody shoots, and steady fire breaks it.
+objective("plaque")
+local function deposits()
+	return workspace:FindFirstChild("ImmuneObjective"):GetChildren()
+end
+local function shootAt(part)
+	local at = part.Position + Vector3.new(0, 0, 30)
+	root().Position = at
+	char:FindFirstChild("Head").Position = at
+	send("SwitchAmmo", "Phagocyte")
+	send("FireShot", at, -Vector3.zAxis)
+end
+assert(#deposits() >= TO.Plaques)
+local first = deposits()[1]
+shootAt(first)
+step(0.1)
+local after = first:GetAttribute("Health")
+assert(after and after < 1)
+step(TO.PlaqueWait + 0.2)
+for _ = 1, 20 do
+	step(0.1)
+end
+assert(first:GetAttribute("Health") == nil, "it must grow back")
+TO.PlaqueHealth = 20
+for _, one in deposits() do
+	for _ = 1, 4 do
+		if one.Parent then
+			step(1)
+			shootAt(one)
+		end
+	end
+end
+step(0.1)
+TO.PlaqueHealth = 480
+assert(result() == "won")
+
+-- Pacemaker: only somebody close steadies it, and the beats hurt whoever stays on the ground.
+objective("pacemaker")
+local pacer = workspace:FindFirstChild("ImmuneObjective"):GetChildren()[1]
+local function wait(seconds, from)
+	for _ = 1, seconds * 10 do
+		root().Position = from()
+		char:FindFirstChild("Head").Position = root().Position
+		for _, enemy in liveEnemies() do
+			enemy.Parent = workspace
+		end
+		step(0.1)
+	end
+end
+wait(2, function()
+	return pacer.Position + Vector3.new(80, 0, 0)
+end)
+assert(pacer:GetAttribute("Health") == 0, "it needs somebody close")
+fired = {}
+wait(2, function()
+	return pacer.Position + Vector3.new(12, 60, 0)
+end)
+local steady = pacer:GetAttribute("Health")
+assert(math.abs(steady - 2 / TO.PaceHold) < 0.01, `{steady}`)
+hum.Health = 100
+rayTarget = newInst("Part", "Ground") -- something under the feet
+rayTarget.Position = Vector3.zero
+wait(8, function()
+	hum.Health = 100
+	return pacer.Position + Vector3.new(12, 3, 0)
+end)
+rayTarget = nil
+assert(
+	pacer:GetAttribute("Health") < steady + 8 / TO.PaceHold - TO.PaceSlip,
+	"a beat must cost progress"
+)
+wait(TO.PaceHold, function()
+	hum.Health = 100
+	return if pacer.Parent then pacer.Position + Vector3.new(12, 60, 0) else Vector3.zero
+end)
+assert(result() == "won")
+
+-- The testing lab starts any of them, without a wave and without a reward.
+for _, def in Objectives.LIST do
+	boot({ kind = "lab", stageId = "heart", squad = 1 })
+	local rerolls = player:GetAttribute("Rerolls")
+	send("Lab", "objective", def.id)
+	assert(workspace:GetAttribute("Objective") == def.id)
+	for _ = 1, 20 do
+		step(0.1)
+	end
+	assert(phase() == "Testing" and player:GetAttribute("Rerolls") == rerolls, def.id)
+	send("Lab", "objective", "nonsense")
+	assert(workspace:GetAttribute("Objective") == "" and #usables() == 0)
+end
 print("test_game_server objectives ok")
 
 -- Every Macrophage card and perk triggers in an ordinary wave, for somebody who just plays.

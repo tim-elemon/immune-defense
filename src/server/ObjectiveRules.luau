@@ -34,6 +34,7 @@ type Rule = {
 	lateIsWon: boolean?, -- it was about lasting that long
 	start: (any, Run, number) -> (),
 	step: (any, Run, number, number) -> boolean?,
+	shot: ((any, Run, any, Vector3, Vector3, number) -> boolean)?, -- somebody fired: did it hit something of ours?
 }
 
 local Rules = {
@@ -56,6 +57,11 @@ local PROPS = {
 	wound = { "wound_lips", "wound_blood" },
 	artery = { "artery_wall", "artery_blood" },
 	red_cell = { "red_cell" },
+	strand = { "strand_spine", "strand_rungs" },
+	base = { "base" },
+	nerve = { "nerve_body", "nerve_core" },
+	plaque = { "plaque" },
+	pacemaker = { "pacer_can", "pacer_flesh" },
 }
 local function build(G: any, name: string, scale: number, solid: boolean): (BasePart, CFrame)
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
@@ -112,7 +118,7 @@ local function usable(
 	hold: number,
 	reach: number,
 	act: (Player) -> ()
-)
+): ProximityPrompt
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = text
 	prompt.HoldDuration = hold
@@ -134,6 +140,7 @@ local function usable(
 		end
 	end)
 	prompt.Parent = part
+	return prompt
 end
 
 local FLAT = Vector3.new(1, 0, 1)
@@ -171,15 +178,33 @@ local function surface(G: any, from: Vector3, ray: Vector3, now: number): Spot?
 	return spot
 end
 
--- A free place on the floor, `low` to `high` studs from the organ and `gap` from everything in `others`.
-local function ground(G: any, others: { Spot }, low: number, high: number, gap: number): Spot
+-- The middle of the arena, or of the dish in the lab, and how far things may be from it.
+local function middle(G: any): (Vector3, number)
+	if G.state.phase == "Testing" then
+		return G.world.labCenter * FLAT, G.world.labRadius - 20
+	end
+	return Vector3.zero, 175
+end
+
+-- A free place on the floor, `low` to `high` studs from the organ and `gap` from everything in `others`. `room` is how
+-- far walls stay away.
+local function ground(
+	G: any,
+	others: { Spot },
+	low: number,
+	high: number,
+	gap: number,
+	room: number?
+): Spot
+	local center, most = middle(G)
+	high = math.min(high, most)
 	local at = Vector3.zero
 	for _ = 1, 80 do
 		local angle, out = math.random() * math.pi * 2, low + math.random() * (high - low)
-		at = Vector3.new(math.cos(angle) * out, 0, math.sin(angle) * out)
+		at = center + Vector3.new(math.cos(angle) * out, 0, math.sin(angle) * out)
 		local free = true
 		for _, obs in G.world.obstacles do
-			free = free and ((obs.pos - at) * FLAT).Magnitude > obs.radius + 9
+			free = free and ((obs.pos - at) * FLAT).Magnitude > obs.radius + (room or 9)
 		end
 		for _, sp in G.world.spawnPoints do
 			free = free and (sp.kind ~= "floor" or ((sp.pos - at) * FLAT).Magnitude > 34)
@@ -225,6 +250,18 @@ function Rules.hitFront(G: any, harm: number)
 end
 
 ----------------------------------------------------------------------------------------------------------------------
+-- The first thing within `width` studs of a shot.
+local function near(r: Run, from: Vector3, dir: Vector3, reach: number, width: number): any
+	for _, thing in r.things do
+		local to = thing.part.Position - from
+		local along = math.clamp(to:Dot(dir), 0, reach + width)
+		if (to - dir * along).Magnitude <= width then
+			return thing
+		end
+	end
+	return nil
+end
+
 -- Hemorrhage: wounds in floor, walls and ceiling that bleed until they are closed.
 local WHERE = { "floor", "wall", "ceiling", "wall" }
 local function close(G: any, r: Run, wound: any)
@@ -252,7 +289,7 @@ rules.hemorrhage = {
 			if side == "ceiling" and far then
 				spot = surface(G, from, Vector3.yAxis * 200, now) or spot
 			elseif side ~= "floor" then
-				spot = surface(G, from, (from * FLAT).Unit * 420, now) or spot
+				spot = surface(G, from, ((from - middle(G)) * FLAT).Unit * 420, now) or spot
 			end
 			local wound: any = place(G, r, "wound", 5, false, spot)
 			wound.shut = 0
@@ -272,28 +309,26 @@ rules.hemorrhage = {
 		r.task = `{r.all - open} of {r.all} wounds closed`
 		return if open == 0 then true else nil
 	end,
-}
--- Every shot, whatever the gun: a wound near its path heals a little. Repair does it best.
-function Rules.shot(G: any, mode: any, from: Vector3, dir: Vector3, reach: number): boolean
-	if not run or run.def.id ~= "hemorrhage" then
-		return false
-	end
-	for _, wound in table.clone(run.things) :: { any } do
-		local to = wound.part.Position - from
-		local along = math.clamp(to:Dot(dir), 0, reach + 5)
-		if (to - dir * along).Magnitude <= 5.5 then
-			wound.shut += if mode.id == "Repair"
-				then T.WoundRepair
-				else mode.damage * (mode.pellets or 1) / T.WoundShut
-			wound.part:SetAttribute("Health", math.max(0, 1 - wound.shut))
-			G.fx("impact", wound.part.Position, Color3.fromRGB(255, 120, 110), false)
-			if wound.shut >= 1 then
-				close(G, run :: Run, wound)
-			end
-			return true
+	-- Every shot, whatever the gun: a wound near its path heals a little. Repair does it best.
+	shot = function(G, r, mode, from, dir, reach)
+		local wound = near(r, from, dir, reach, 5.5)
+		if not wound then
+			return false
 		end
-	end
-	return false
+		wound.shut += if mode.id == "Repair"
+			then T.WoundRepair
+			else mode.damage * (mode.pellets or 1) / T.WoundShut
+		wound.part:SetAttribute("Health", math.max(0, 1 - wound.shut))
+		G.fx("impact", wound.part.Position, Color3.fromRGB(255, 120, 110), false)
+		if wound.shut >= 1 then
+			close(G, r, wound)
+		end
+		return true
+	end,
+}
+function Rules.shot(G: any, mode: any, from: Vector3, dir: Vector3, reach: number): boolean
+	local act = run and rules[run.def.id].shot
+	return act ~= nil and act(G, run :: Run, mode, from, dir, reach)
 end
 
 ----------------------------------------------------------------------------------------------------------------------
@@ -350,17 +385,20 @@ rules.oxygen_run = {
 				take(G, r, player)
 			end)
 		end
-		mark(G.organ(), "BRING IT HERE", "carrying")
+		-- The lab has no organ, so a lymph node stands in for it.
+		r.goal = G.organ()
+			or place(G, r, "node", 3, true, floorAt(G, middle(G).X, middle(G).Z)).part
+		mark(r.goal, "BRING IT HERE", "carrying")
 	end,
 	step = function(G, r)
 		for player in r.carried do
 			local data, root = G.playerData[player], G.rootOf(player)
 			if not data or data.isDead or not root then
 				letGo(G, r, player, data ~= nil)
-			elseif (root.Position - G.organ().Position).Magnitude <= T.CellReach then
+			elseif (root.Position - r.goal.Position).Magnitude <= T.CellReach then
 				letGo(G, r, player, false)
 				r.brought += 1
-				G.fx("blast", G.organ().Position, 9, Color3.fromRGB(255, 90, 100))
+				G.fx("blast", r.goal.Position, 9, Color3.fromRGB(255, 90, 100))
 				G.fx("sound", "cell_given")
 			end
 		end
@@ -398,6 +436,7 @@ rules.tumor = {
 		seed(G, r, now)
 	end,
 	step = function(G, r, _, now)
+		local center, most = middle(G)
 		local cells = {}
 		for _, enemy in G.enemies do
 			if enemy.enemyId == "TumorCell" then
@@ -418,7 +457,7 @@ rules.tumor = {
 			if
 				now < cell.divideAt
 				or count >= r.most
-				or G.state.activeEnemies >= Tuning.Waves.AliveMax -- a phone cannot take more
+				or #G.enemies >= Tuning.Waves.AliveMax -- a phone cannot take more
 			then
 				continue
 			end
@@ -427,7 +466,8 @@ rules.tumor = {
 				local angle = math.random() * math.pi * 2
 				local at = cell.home.home.Position
 					+ Vector3.new(math.cos(angle), 0, math.sin(angle)) * 10
-				local free = at.Magnitude > 40 and at.Magnitude < 175
+				local out = ((at - center) * FLAT).Magnitude
+				local free = out > 40 and out < most
 				for _, other in cells do
 					free = free and (other.basePos - at - SIT).Magnitude > 8
 				end
@@ -460,6 +500,276 @@ rules.tumor = {
 }
 
 ----------------------------------------------------------------------------------------------------------------------
+-- Gene Splice: the strand asks for the partner of a base. The four bases stand around it, so somebody has to run.
+local BASES = {
+	{ id = "A", partner = "T", color = Color3.fromRGB(255, 196, 70) },
+	{ id = "C", partner = "G", color = Color3.fromRGB(90, 200, 255) },
+	{ id = "T", partner = "A", color = Color3.fromRGB(255, 120, 70) },
+	{ id = "G", partner = "C", color = Color3.fromRGB(110, 240, 170) },
+}
+-- The prop of a base without anything on it, glowing.
+local function glowing(G: any, r: Run, scale: number, color: Color3): BasePart
+	local part = build(G, "base", scale, false)
+	part.Material, part.Color = Enum.Material.Neon, color
+	part.Parent = r.folder
+	return part
+end
+local function ask(r: Run, now: number)
+	local others = table.clone(BASES)
+	table.remove(others, table.find(others, r.wants) or #others)
+	r.wants = others[math.random(1, #others)]
+	r.readyAt = now + 0.4 -- a second press of the same key is not a mistake
+	r.strand:SetAttribute("Label", `WHAT GOES WITH {r.wants.id}?`)
+	r.sample.Color = r.wants.color
+	r.task = `{r.filled} of {r.all} gaps filled · what goes with {r.wants.id}?`
+end
+local function splice(G: any, r: Run, player: Player, base: any, pad: BasePart)
+	local now = Workspace:GetServerTimeNow()
+	if now < r.readyAt then
+		return
+	end
+	if base.partner == r.wants.id then
+		r.filled += 1
+		r.strand:SetAttribute("Health", r.filled / r.all)
+		G.fx("chain", pad.Position, r.strand.Position, base.color)
+		G.fx("soundAt", "base_placed", r.strand.Position)
+		ask(r, now)
+	else
+		r.readyAt = now + 0.4
+		r.endsAt -= T.GapSlip
+		Workspace:SetAttribute("ObjectiveEndsAt", r.endsAt)
+		G.fx("soundAt", "base_wrong", r.strand.Position)
+		G.cue(player, `MUTATION: {base.id} GOES WITH {base.partner} · -{T.GapSlip} s`)
+	end
+end
+rules.gene_splice = {
+	time = T.SpliceTime,
+	start = function(G, r, now)
+		r.all, r.filled = amount(G, T.Gaps, T.GapsPerExtra), 0
+		local spot = ground(G, {}, 60, 110, 0, T.PadsApart + 8)
+		r.strand = place(G, r, "strand", 4.2, true, spot).part
+		mark(r.strand, "")
+		-- The base it asks about glows on top of it.
+		r.sample = glowing(G, r, 2.2, BASES[1].color)
+		r.sample.Position = r.strand.Position + Vector3.yAxis * (r.strand.Size.Y / 2 + 2)
+		for i, base in BASES do
+			local angle = i * math.pi / 2
+			local home = spot.home.Position
+			local x = home.X + math.cos(angle) * T.PadsApart
+			local z = home.Z + math.sin(angle) * T.PadsApart
+			local pad = place(G, r, "base", 2.6, false, floorAt(G, x, z)).part
+			pad.Color = base.color
+			mark(pad, base.id)
+			usable(G, pad, `PLACE {base.id}`, 0, 10, function(player)
+				splice(G, r, player, base, pad)
+			end)
+		end
+		ask(r, now)
+	end,
+	step = function(_, r)
+		return if r.filled >= r.all then true else nil
+	end,
+}
+
+----------------------------------------------------------------------------------------------------------------------
+-- Nerve Relay: one signal, carried from nerve to nerve. It jumps to a teammate who is ahead, so a squad forms a chain.
+local SPARK = Color3.fromRGB(255, 230, 120)
+local function flat(a: Vector3, b: Vector3): number
+	return ((a - b) * FLAT).Magnitude
+end
+-- It waits at the last nerve it reached.
+local function rest(r: Run)
+	r.holder = nil
+	for i, nerve in r.things do
+		nerve.prompt.Enabled = i == r.at
+		if i == r.at then
+			mark(nerve.part, "TAKE THE SIGNAL")
+		else
+			nerve.part:RemoveTag("ObjectiveMark")
+		end
+	end
+	r.things[r.at].part:SetAttribute("Health", nil)
+end
+local function onward(r: Run, now: number)
+	local from, to = r.things[r.at], r.things[r.at + 1]
+	from.prompt.Enabled = false
+	from.part:RemoveTag("ObjectiveMark")
+	mark(to.part, "NEXT NERVE")
+	r.span = T.RelayStart + flat(from.part.Position, to.part.Position) / T.RelayPace
+	r.fadesAt = now + r.span
+end
+rules.nerve_relay = {
+	time = T.RelayTime,
+	start = function(G, r)
+		r.at, r.all = 1, amount(G, T.Nerves, T.NervesPerExtra)
+		local spots = {}
+		for _ = 0, r.all do
+			local nerve: any = place(G, r, "nerve", 3.4, true, ground(G, spots, 45, 145, 50))
+			nerve.prompt = usable(G, nerve.part, "TAKE THE SIGNAL", 0.15, 14, function(player)
+				if r.holder == nil then
+					r.holder = player
+					onward(r, Workspace:GetServerTimeNow())
+					G.fx("soundAt", "signal_passed", nerve.part.Position)
+				end
+			end)
+		end
+		r.orb = glowing(G, r, 1.4, SPARK)
+		rest(r)
+	end,
+	step = function(G, r, _, now)
+		r.task = `{r.at - 1} of {r.all} nerves reached`
+		local data = r.holder and G.playerData[r.holder]
+		local root = data and not data.isDead and G.rootOf(r.holder)
+		if r.holder and (not root or now >= r.fadesAt) then
+			if data then
+				G.cue(r.holder, "THE SIGNAL FADED")
+			end
+			G.fx("sound", "signal_lost")
+			rest(r)
+			root = nil
+		end
+		if not root then
+			local part = r.things[r.at].part
+			r.orb.Position = part.Position + Vector3.yAxis * (part.Size.Y / 2 + 2.5)
+			return nil
+		end
+		local nerve = r.things[r.at + 1]
+		local goal = nerve.part.Position
+		local left = flat(root.Position, goal)
+		for player, other in G.playerData do
+			local ahead = player ~= r.holder and not other.isDead and G.rootOf(player)
+			if
+				ahead
+				and flat(ahead.Position, root.Position) <= T.RelayPass
+				and flat(ahead.Position, goal) < left - 10
+			then
+				G.fx("chain", root.Position, ahead.Position, SPARK)
+				G.fx("soundAt", "signal_passed", ahead.Position)
+				G.cue(player, "YOU HAVE THE SIGNAL")
+				r.holder, root, left = player, ahead, flat(ahead.Position, goal)
+			end
+		end
+		r.orb.Position = root.Position + Vector3.yAxis * 5
+		nerve.part:SetAttribute("Health", math.clamp((r.fadesAt - now) / r.span, 0, 1))
+		if left <= T.RelayReach then
+			G.fx("chain", r.things[r.at].part.Position, goal, SPARK)
+			G.fx("blast", goal, 7, SPARK)
+			G.fx("soundAt", "signal_passed", goal)
+			nerve.part:SetAttribute("Health", nil)
+			r.at += 1
+			if r.at > r.all then
+				return true
+			end
+			onward(r, now)
+		end
+		return nil
+	end,
+}
+
+----------------------------------------------------------------------------------------------------------------------
+-- Plaque: hard deposits that only steady fire breaks.
+local CHALK = Color3.fromRGB(255, 236, 190)
+rules.plaque = {
+	time = T.PlaqueTime,
+	start = function(G, r)
+		r.all = amount(G, T.Plaques, T.PlaquesPerExtra)
+		local spots = {}
+		for _ = 1, r.all do
+			local plaque: any = place(G, r, "plaque", 5.5, true, ground(G, spots, 45, 125, 45))
+			plaque.left, plaque.hitAt, plaque.full = 1, 0, plaque.part.Size
+			mark(plaque.part, "PLAQUE")
+		end
+	end,
+	shot = function(G, r, mode, from, dir, reach)
+		local plaque = near(r, from, dir, reach, 5.5)
+		if not plaque or mode.damage <= 0 then
+			return false
+		end
+		plaque.left -= mode.damage * (mode.pellets or 1) / T.PlaqueHealth
+		plaque.hitAt = Workspace:GetServerTimeNow()
+		G.fx(
+			"impact",
+			from + dir * math.min(reach, (plaque.part.Position - from).Magnitude),
+			CHALK,
+			false
+		)
+		if plaque.left <= 0 then
+			G.fx("blast", plaque.part.Position, 9, CHALK)
+			G.fx("soundAt", "plaque_broken", plaque.part.Position)
+			remove(r, plaque)
+		end
+		return true
+	end,
+	step = function(_, r, dt, now)
+		for _, plaque in r.things :: { any } do
+			if now - plaque.hitAt > T.PlaqueWait then
+				plaque.left = math.min(1, plaque.left + T.PlaqueGrow * dt)
+			end
+			plaque.part.Size = plaque.full * (0.55 + 0.45 * plaque.left) -- it crumbles
+			plaque.part:SetAttribute("Health", if plaque.left < 1 then plaque.left else nil)
+		end
+		r.task = `{r.all - #r.things} of {r.all} deposits broken`
+		return if #r.things == 0 then true else nil
+	end,
+}
+
+----------------------------------------------------------------------------------------------------------------------
+-- Pacemaker: it only finds its rhythm while somebody stands close, and every beat runs over the ground.
+local FEET = 3.4 -- below the middle of a player
+rules.pacemaker = {
+	time = T.PaceTime,
+	start = function(G, r, now)
+		r.pacer = place(G, r, "pacemaker", 4, true, ground(G, {}, 55, 110, 0, 20)).part
+		mark(r.pacer, "PACEMAKER")
+		r.done, r.beats, r.beatAt = 0, {}, now + T.PaceSlow
+	end,
+	step = function(G, r, dt, now)
+		local at = r.pacer.Position
+		if now >= r.beatAt then
+			r.beatAt = now + T.PaceSlow + (T.PaceFast - T.PaceSlow) * r.done
+			table.insert(r.beats, { born = now, met = {} })
+			G.fx("beat", at, T.PaceFar, T.PaceFar / T.PaceSpeed)
+		end
+		local close = false
+		for player, data in G.playerData do
+			local root = G.rootOf(player)
+			if data.isDead or not root then
+				continue
+			end
+			local pos = root.Position
+			local away = flat(pos, at)
+			close = close or away <= T.PaceReach
+			-- From what is under the feet, so that the top of a pillar is no hiding place.
+			local below = G.surface(pos, Vector3.yAxis * -(FEET + T.PaceHop))
+			for _, beat in r.beats do
+				local reached = (now - beat.born) * T.PaceSpeed
+				local due = beat.met[player]
+				if not due and reached >= away and away <= T.PaceFar then
+					due = now + 0.2 -- the server sees a jump a little late
+					beat.met[player] = due
+				end
+				if due and not below then
+					beat.met[player] = math.huge
+				elseif due and now >= due then
+					beat.met[player] = math.huge
+					r.done = math.max(0, r.done - T.PaceSlip)
+					G.harm(player, T.PaceHarm * G.state.level.harm, at)
+				end
+			end
+		end
+		while r.beats[1] and (now - r.beats[1].born) * T.PaceSpeed > T.PaceFar + T.PaceSpeed do
+			table.remove(r.beats, 1)
+		end
+		r.done += if close then dt / T.PaceHold else 0
+		r.pacer:SetAttribute("Health", math.min(1, r.done))
+		r.task = if close
+			then `{math.floor(r.done * 100)}% steady · jump over the beats`
+			else `{math.floor(r.done * 100)}% steady · get closer`
+		return if r.done >= 1 then true else nil
+	end,
+}
+
+----------------------------------------------------------------------------------------------------------------------
 -- Picks the next one ahead of its wave, so that the players can read what it will be.
 function Rules.announce()
 	local def = upcoming or Objectives.choose(used, math.random())
@@ -487,18 +797,24 @@ function Rules.clear(G: any)
 	end
 end
 
-function Rules.start(G: any, now: number)
+-- `id` starts a certain one, for the testing lab.
+function Rules.start(G: any, now: number, id: string?)
 	Rules.clear(G)
-	Rules.announce()
-	local def = upcoming :: Objectives.Def
-	upcoming = nil
-	used[def.id] = true
+	local def = if id then Objectives.getById(id) else nil
+	if not def then
+		Rules.announce()
+		def = upcoming
+		upcoming = nil
+		used[(def :: Objectives.Def).id] = true
+	end
+	assert(def)
 	local folder = Instance.new("Folder")
 	folder.Name = "ImmuneObjective"
 	folder.Parent = Workspace
 	-- The reinforcements are the wave's own melee enemies, but not the giants.
 	local roster = {}
-	for _, entry in WaveState.wavesFor(G.state.stageId)[G.state.waveIndex].spawns do
+	local wave = WaveState.wavesFor(G.state.stageId)[G.state.waveIndex]
+	for _, entry in if wave then wave.spawns else {} do -- none in the lab
 		local enemy = WaveState.ENEMIES[entry.enemyId]
 		if enemy.attackKind == "melee" and (enemy.worth or 1) <= 1 then
 			table.insert(roster, entry.enemyId)

@@ -40,7 +40,7 @@ local IDS = {
 	chime = 77261442177365,
 	vent = 106014462352099,
 	room = 124400784521951,
-	cues = 122598780384293, -- all pickups, buffs, hits on you and objectives in one file, see Sfx.cue
+	cues = 73790124240099, -- all pickups, buffs, hits on you and objectives in one file, see Sfx.cue
 }
 
 -- Roblox's own footsteps speed up with the player, which at our run speed made them a squeak. Drop its set.

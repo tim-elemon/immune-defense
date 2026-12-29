@@ -204,6 +204,38 @@ Tuning.Objectives = {
 	TumorMost = 16, -- * cells at once lose it
 	TumorMostPerExtra = 5,
 	TumorCap = 36, -- however hard the match is; lower it if phones struggle
+	-- Gene Splice
+	SpliceTime = 75,
+	Gaps = 10, -- *
+	GapsPerExtra = 4,
+	GapSlip = 5, -- seconds a wrong base costs
+	PadsApart = 15, -- from the strand to each of the four bases
+	-- Nerve Relay
+	RelayTime = 75,
+	Nerves = 6, -- *
+	NervesPerExtra = 2,
+	RelayStart = 2.5, -- how long the signal lasts, plus one second for every RelayPace studs to the next nerve
+	RelayPace = 28, -- a run is 38 studs a second, but nobody runs in a straight line
+	RelayReach = 14,
+	RelayPass = 70, -- it jumps this far to a teammate who is ahead of you
+	-- Plaque
+	PlaqueTime = 80,
+	Plaques = 3, -- *
+	PlaquesPerExtra = 2,
+	PlaqueHealth = 480,
+	PlaqueWait = 2.6, -- seconds without a hit until it grows back; longer than every reload
+	PlaqueGrow = 0.16, -- of its health a second
+	-- Pacemaker
+	PaceTime = 80,
+	PaceHold = 36, -- seconds somebody has to stand by it, in all
+	PaceReach = 30,
+	PaceFar = 42, -- how far a beat runs over the ground
+	PaceSpeed = 40,
+	PaceSlow = 3, -- seconds between two beats at first
+	PaceFast = 1.7, -- and at the end
+	PaceHop = 3.5, -- feet this high above the ground are safe
+	PaceHarm = 14,
+	PaceSlip = 0.04, -- of the progress, lost for each player it catches
 }
 
 -- What the special enemies do. Distances in studs, times in seconds.

@@ -20,6 +20,26 @@ Objectives.LIST = {
 		goal = "Carry red blood cells from the arteries to the organ",
 	},
 	{ id = "tumor", name = "TUMOR", goal = "Kill every tumor cell, also where it spreads to" },
+	{
+		id = "gene_splice",
+		name = "GENE SPLICE",
+		goal = "Bring the strand the partner it asks for: A with T, C with G",
+	},
+	{
+		id = "nerve_relay",
+		name = "NERVE RELAY",
+		goal = "Carry the signal from nerve to nerve before it fades",
+	},
+	{
+		id = "plaque",
+		name = "PLAQUE",
+		goal = "Break the deposits. They grow back when you stop shooting",
+	},
+	{
+		id = "pacemaker",
+		name = "PACEMAKER",
+		goal = "Stay close to it, and jump over its beats",
+	},
 } :: { Def }
 
 function Objectives.getById(id: string): Def?

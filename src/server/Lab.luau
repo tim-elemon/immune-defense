@@ -5,9 +5,11 @@ local Workspace = game:GetService("Workspace")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Adaptations = require(Shared:WaitForChild("Adaptations"))
 local Difficulty = require(Shared:WaitForChild("Difficulty"))
+local Objectives = require(Shared:WaitForChild("Objectives"))
 local L = require(Shared:WaitForChild("Tuning")).Lab
 local WaveState = require(Shared:WaitForChild("WaveState"))
 local ArenaBuilder = require(script.Parent:WaitForChild("ArenaBuilder"))
+local ObjectiveRules = require(script.Parent:WaitForChild("ObjectiveRules"))
 
 local Lab = {
 	LabAlive = false, -- enemies move and attack
@@ -132,6 +134,17 @@ function act.clear(G)
 		enemy.model:Destroy()
 	end
 	table.clear(G.enemies)
+end
+
+-- An objective as it is in a match. Without a known id it only ends the running one.
+function act.objective(G, _, _, id)
+	act.clear(G)
+	if typeof(id) == "string" and Objectives.getById(id) then
+		G.state.level = Difficulty.of("heart")
+		ObjectiveRules.start(G, Workspace:GetServerTimeNow(), id)
+	else
+		ObjectiveRules.clear(G)
+	end
 end
 
 function act.switch(_, _, _, name, on)

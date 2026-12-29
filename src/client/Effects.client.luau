@@ -235,6 +235,48 @@ function draw.rally(center: Vector3, radius: number)
 	end
 end
 
+-- A beat of the pacemaker: a low wall of light that runs outward over the ground. The server checks who jumped it.
+local beatWalls = RaycastParams.new()
+beatWalls.FilterType = Enum.RaycastFilterType.Include
+local BEAT_PIECES = 30
+function draw.beat(center: Vector3, reach: number, life: number)
+	draw.soundAt("pace_beat", center)
+	FxKit.light(center, GOLD, 34, 0.35)
+	beatWalls.FilterDescendantsInstances = { Workspace:FindFirstChild("ImmuneArena") :: Instance }
+	local pieces = {}
+	for i = 1, BEAT_PIECES do
+		local piece = FxKit.ghost(Enum.PartType.Block)
+		piece.Material = Enum.Material.Neon
+		piece.Color = GOLD
+		piece.Parent = FxKit.folder
+		pieces[i] = piece
+	end
+	local born = time()
+	local run: RBXScriptConnection
+	run = RunService.RenderStepped:Connect(function()
+		local share = (time() - born) / life
+		if share >= 1 then
+			run:Disconnect()
+		end
+		local radius = reach * share
+		for i, piece in pieces do
+			if share >= 1 then
+				piece:Destroy()
+				continue
+			end
+			local angle = i / BEAT_PIECES * math.pi * 2
+			local at = center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * radius
+			local floor = Workspace:Raycast(at + Vector3.yAxis * 14, Vector3.yAxis * -50, beatWalls)
+			piece.Size = Vector3.new(radius * 2 * math.pi / BEAT_PIECES * 1.05 + 0.2, 1.6, 0.5)
+			piece.CFrame = CFrame.lookAt(
+				Vector3.new(at.X, if floor then floor.Position.Y + 0.8 else at.Y - 4, at.Z),
+				Vector3.new(center.X, if floor then floor.Position.Y + 0.8 else at.Y - 4, center.Z)
+			)
+			piece.Transparency = 0.15 + 0.6 * share * share
+		end
+	end)
+end
+
 -- Cytokine Echo: a thick round beam, with rings running down it.
 function draw.beam(eye: Vector3, to: Vector3, radius: number, color: Color3, shooter: number)
 	local own = shooter == me.UserId
