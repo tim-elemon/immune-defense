@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Immune Defense design notes</title>
+<meta name="claude:search" content="A review sheet for a cell-themed co-op shooter. It lists every ability, perk, gun, ultimate and adaptation card of four immune cell classes with what it does. For each one you pick a verdict such as stronger, weaker or remove, and write a note that saves by itself. Dark wine red with a colour for each class; search and filters on top. Also: balance sheet, feedback tracker, card review.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@400;600;700&display=swap">
+<style>
+*{box-sizing:border-box;min-width:0}
+:root{--bg:#250d17;--card:#36141f;--field:#1b0810;--line:#6b3143;--ink:#fbeee6;--soft:#d9b9b8;--gold:#f3da92;--c:#f3da92}
+body{color-scheme:dark;margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip}
+[data-class=Macrophage]{--c:#ff8d68}[data-class=Neutrophil]{--c:#ffb648}[data-class=BCell]{--c:#66b9ff}[data-class=NKT]{--c:#ff6b82}
+h1,h2,h3,button{font-family:Fredoka,Nunito,sans-serif}
+header,main{padding-inline:max(16px,calc(50vw - 620px))}
+header{padding-block:28px 14px}
+h1{margin:0;font-size:clamp(32px,5vw,46px);line-height:1.05;font-weight:600}
+header p{margin:8px 0 0;color:var(--soft);max-width:64ch}
+#bar{position:sticky;top:0;z-index:2;background:var(--bg);border-block:1px solid var(--line);padding:12px max(16px,calc(50vw - 620px));display:grid;gap:10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,input,textarea{font-size:16px;color:var(--ink);border:1px solid var(--line);border-radius:12px;background:var(--card)}
+button,select,input{min-height:44px;padding:0 14px}
+button{cursor:pointer;font-weight:500}
+button:hover{border-color:var(--c)}
+button[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#210a12}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#find{flex:1 1 200px}
+#state{color:var(--soft);font-size:14px;margin-left:auto}
+#state.bad{color:#ffb0a6}
+h2{color:var(--c);font-size:28px;font-weight:600;margin:34px 0 0}
+h3{font-size:19px;font-weight:500;margin:18px 0 10px;color:var(--soft)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,370px),1fr));gap:14px}
+article{background:var(--card);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:10px;box-shadow:inset 0 0 0 1px var(--line)}
+article.noted{box-shadow:inset 0 0 0 2px var(--c)}
+article strong{font:600 20px/1.2 Fredoka,Nunito,sans-serif;color:var(--c)}
+.top{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.top span{color:var(--soft);font-size:14px;flex:none}
+article p{margin:0;flex:1}
+.verdict{display:grid;grid-template-columns:repeat(5,auto);gap:5px}
+.verdict button{padding:0 4px;font-size:14px;background:var(--field)}
+.verdict button[aria-pressed=true]{background:var(--c)}
+textarea{width:100%;min-height:76px;padding:10px 12px;font-family:inherit;line-height:1.4;resize:vertical;background:var(--field)}
+textarea::placeholder{color:#b08f92}
+.reply{background:#1f3a2c;color:#d5f5dd;border-radius:12px;padding:10px 12px}
+.reply:empty,[hidden]{display:none!important}
+#none{padding:50px 0;color:var(--soft);text-align:center}
+footer{height:60px}
+@media(max-width:700px){#bar{position:static}}
+@media(max-width:420px){.verdict button{font-size:13px;padding:0 1px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Design notes</h1>
+  <p>Everything a player can use, choose or draw. Pick a verdict, write what should change, or both. Notes save by themselves, and Claude reads them here.</p>
+</header>
+<div id="bar">
+  <div class="row" id="classes" role="group" aria-label="Class"></div>
+  <div class="row">
+    <input id="find" type="search" placeholder="Search names and effects" aria-label="Search">
+    <select id="kind" aria-label="Type"><option value="">All types</option><option value="Ability">Abilities</option><option value="Perk">Perks</option><option value="Gun">Guns</option><option value="Ultimate">Ultimates</option><option value="Adaptation">Adaptations</option></select>
+    <select id="show" aria-label="Show"><option value="">All of them</option><option value="noted">With a note</option><option value="open">Without a note</option><option value="done">Answered by Claude</option></select>
+    <button id="copy" type="button">Copy all notes</button>
+    <span id="state" role="status">Loading your notes…</span>
+  </div>
+</div>
+<main id="list"><p id="none" hidden>Nothing matches. Clear the search or choose another class.</p></main>
+<footer></footer>
+<script type="module">
+const $ = id => document.getElementById(id)
+const CLASSES = { '': 'All', Macrophage: 'Macrophage', Neutrophil: 'Neutrophil', BCell: 'B-Cell', NKT: 'NKT Cell' }
+const KINDS = { Ability: 'Ability', Perk: 'Perks', Gun: 'Second gun', Ultimate: 'Ultimates', Adaptation: 'Adaptations' }
+const VERDICTS = { good: 'Good', stronger: 'Stronger', weaker: 'Weaker', change: 'Change', remove: 'Remove' }
+const memory = {
+  get(k) { try { return JSON.parse(localStorage.getItem('notes:' + k)) } catch { return null } },
+  set(k, v) { try { v === null ? localStorage.removeItem('notes:' + k) : localStorage.setItem('notes:' + k, JSON.stringify(v)) } catch {} },
+}
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
+const say = (text, bad) => { $('state').textContent = text; $('state').className = bad ? 'bad' : '' }
+
+const items = await fetch('items.json').then(r => r.json()).catch(() => null)
+if (!items) say('The list could not be loaded. Reload the page.', true)
+const all = [...(items ?? []), { id: 'general', class: '', kind: '', name: 'Anything else', tag: '', text: 'Ideas for new cards, or something about the game as a whole.' }]
+const cards = new Map()
+let db = null, ready = false
+const view = { class: '', kind: '', show: '', find: '', ...memory.get('view') }
+
+// One card per item -------------------------------------------------------------------------------
+function build(item) {
+  const area = el('textarea', { id: 'note-' + item.id, placeholder: 'What should change?' })
+  area.setAttribute('aria-label', 'Note on ' + item.name)
+  const verdict = el('div', { className: 'verdict' })
+  verdict.setAttribute('role', 'group')
+  verdict.setAttribute('aria-label', 'Verdict on ' + item.name)
+  const reply = el('div', { className: 'reply' })
+  const card = { item, area, reply, buttons: {}, note: { verdict: '', text: '' }, dirty: false, saving: false, timer: 0 }
+  for (const [id, label] of Object.entries(VERDICTS)) {
+    const b = card.buttons[id] = el('button', { type: 'button', textContent: label })
+    b.onclick = () => { edit(card, { verdict: card.note.verdict === id ? '' : id }, 0); paint(card) }
+    verdict.append(b)
+  }
+  area.oninput = () => edit(card, { text: area.value }, 700)
+  area.onblur = () => card.dirty && save(card)
+  card.box = el('article', {}, el('div', { className: 'top' }, el('strong', { textContent: item.name }), el('span', { textContent: item.tag })), el('p', { textContent: item.text }))
+  if (item.kind) card.box.append(verdict)
+  card.box.append(area, reply)
+  card.box.dataset.class = item.class
+  cards.set(item.id, card)
+  paint(card)
+  return card.box
+}
+const noted = c => !!(c.note.verdict || c.note.text?.trim())
+function paint(c) {
+  for (const [id, b] of Object.entries(c.buttons)) b.setAttribute('aria-pressed', c.note.verdict === id)
+  if (c.area.value !== (c.note.text ?? '') && document.activeElement !== c.area) c.area.value = c.note.text ?? ''
+  c.reply.textContent = c.note.reply ? 'Claude: ' + c.note.reply : ''
+  c.box.classList.toggle('noted', noted(c))
+}
+
+// Saving: one write at a time per note; unsent text waits in this browser -----------------------------
+function edit(c, change, wait) {
+  c.note = { ...c.note, ...change, done: false }
+  c.dirty = true
+  memory.set('draft:' + c.item.id, { verdict: c.note.verdict, text: c.note.text })
+  c.box.classList.toggle('noted', noted(c))
+  clearTimeout(c.timer)
+  c.timer = setTimeout(save, wait, c)
+}
+async function save(c) {
+  clearTimeout(c.timer)
+  if (!ready || c.saving || !c.dirty) return
+  c.saving = true
+  c.dirty = false
+  say('Saving…')
+  const { verdict = '', text = '', reply = '', done = false } = c.note
+  try {
+    await db.doc('notes/' + c.item.id).set({ name: c.item.name, class: c.item.class, kind: c.item.kind, verdict, text, reply, done, at: new Date().toISOString() })
+    if (!c.dirty) memory.set('draft:' + c.item.id, null)
+    count()
+  } catch (e) {
+    c.dirty = true
+    say('Not saved: ' + (e?.message ?? 'no connection') + '. It is kept in this browser; the next change tries again.', true)
+  }
+  c.saving = false
+  if (c.dirty && $('state').className !== 'bad') save(c)
+}
+const count = () => say(`${[...cards.values()].filter(noted).length} of ${all.length} noted, all saved`)
+
+// Filters -----------------------------------------------------------------------------------------
+function filter() {
+  memory.set('view', view)
+  const words = view.find.toLowerCase().split(/\s+/).filter(Boolean)
+  let any = false
+  for (const c of cards.values()) {
+    const i = c.item, hay = (i.name + ' ' + i.text + ' ' + i.tag).toLowerCase()
+    const on = (!view.class || i.class === view.class) && (!view.kind || i.kind === view.kind) && words.every(w => hay.includes(w))
+      && (!view.show || (view.show === 'noted' ? noted(c) : view.show === 'open' ? !noted(c) : !!c.note.reply))
+    c.box.hidden = !on
+    any ||= on
+  }
+  for (const group of document.querySelectorAll('section')) group.hidden = !group.querySelector('article:not([hidden])')
+  $('none').hidden = any
+  for (const b of $('classes').children) b.setAttribute('aria-pressed', b.value === view.class)
+}
+for (const [id, label] of Object.entries(CLASSES)) {
+  const b = el('button', { type: 'button', value: id, textContent: label })
+  b.dataset.class = id
+  b.onclick = () => { view.class = id; filter() }
+  $('classes').append(b)
+}
+for (const id of ['kind', 'show', 'find']) {
+  $(id).value = view[id]
+  $(id).addEventListener('input', () => { view[id] = $(id).value; filter() })
+}
+$('copy').onclick = async () => {
+  const lines = [...cards.values()].filter(noted).map(c => `- ${c.item.name} (${c.item.id}): ${[VERDICTS[c.note.verdict], c.note.text?.trim()].filter(Boolean).join('. ')}`)
+  try { await navigator.clipboard.writeText(lines.join('\n') || 'No notes yet.'); $('copy').textContent = 'Copied' }
+  catch { $('copy').textContent = 'Copying is blocked here' }
+  setTimeout(() => $('copy').textContent = 'Copy all notes', 1800)
+}
+
+for (const [id, label] of Object.entries(CLASSES)) {
+  if (!id) continue
+  const part = el('section', {}, el('h2', { textContent: label }))
+  part.dataset.class = id
+  for (const [kind, title] of Object.entries(KINDS)) {
+    const mine = all.filter(i => i.class === id && i.kind === kind)
+    part.append(el('section', {}, el('h3', { textContent: title }), el('div', { className: 'grid' }, ...mine.map(build))))
+  }
+  $('list').append(part)
+}
+$('list').append(el('section', {}, el('h2', { textContent: 'Anything else' }), el('div', { className: 'grid' }, build(all.at(-1)))))
+function restoreDrafts() {
+  for (const c of cards.values()) {
+    const draft = memory.get('draft:' + c.item.id)
+    if (draft && !c.dirty) { c.note = { ...c.note, ...draft, done: false }; c.dirty = true; paint(c) }
+    if (c.dirty) save(c)
+  }
+}
+filter()
+
+// The saved notes ---------------------------------------------------------------------------------
+db = await self.claude?.use('db') ?? null
+if (!db) {
+  restoreDrafts()
+  say('Notes cannot be saved online in this view. They stay in this browser; use Copy all notes.', true)
+} else {
+  const slow = setTimeout(() => say('Your saved notes have not arrived yet. What you write is kept in this browser.', true), 10000)
+  db.collection('notes').limit(1000).onSnapshot(snap => {
+    for (const doc of snap.docs) {
+      const c = cards.get(doc.id)
+      if (c && !c.dirty && !c.saving) { c.note = { ...doc.data() }; paint(c) }
+      else if (c) c.note.reply ??= doc.data().reply
+    }
+    if (snap.metadata.fromCache) return
+    clearTimeout(slow)
+    if (!ready) { ready = true; restoreDrafts(); filter() }
+    if (![...cards.values()].some(c => c.dirty || c.saving)) count()
+  }, e => { clearTimeout(slow); ready = false; say('The connection to your notes was lost. Reload the page to go on.', true) })
+}
+</script>
+</body>
+</html>

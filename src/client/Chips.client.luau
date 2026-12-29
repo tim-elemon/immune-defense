@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Chips = require(Shared:WaitForChild("Chips"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Tuning = require(Shared:WaitForChild("Tuning")).Chips
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 
 local C = UiStyle.COLORS
@@ -127,9 +128,26 @@ end
 
 local chips: { [string]: Chip } = {}
 local flashed: { [string]: number } = {}
+
+-- Every pickup and buff has a sound of its own. It waits a moment, so that the kill that caused it does not cover it.
+local AFTER_KILL = 0.08
+local restUntil: { [string]: number } = {}
+local function sound(id: string, speed: number)
+	local cue = Chips.SOUND[id]
+	if os.clock() < (restUntil[id] or 0) then
+		return
+	end
+	restUntil[id] = os.clock() + (cue.rest or 0.1)
+	task.delay(AFTER_KILL, Sfx.cue, id, cue.volume, speed)
+end
 Remotes.waitFor("Fx").OnClientEvent:Connect(function(kind: string, id: string)
 	if kind == "flash" then
 		flashed[id] = os.clock()
+		for name, cue in Chips.SOUND do
+			if cue.on == "flash" and (cue.card or name) == id then
+				sound(name, 1)
+			end
+		end
 	end
 end)
 
@@ -153,7 +171,14 @@ gather()
 
 local states: { [string]: Chips.State } = {}
 local function read()
+	local before, now = states, Workspace:GetServerTimeNow()
 	states = Chips.read(tostring(me:GetAttribute("Chips") or ""))
+	for id, state in states do
+		local heard, speed = Chips.heard(id, before[id], state, now)
+		if heard then
+			sound(id, speed)
+		end
+	end
 end
 me:GetAttributeChangedSignal("Chips"):Connect(read)
 read()

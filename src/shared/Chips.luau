@@ -79,6 +79,53 @@ Chips.LOOK = {
 	twin_hooks = { "🪝", "HOOKS" },
 } :: { [string]: { string } }
 
+-- The sound of a pickup or a buff, by its name in CueTimes. `on` is when it plays: "flash" when the card triggers, "lit"
+-- when it starts to work, "grow" with every step it gains; `from` is how much deeper the first step sounds than the
+-- last. `rest` is the least time between two, for cards that trigger all the time.
+Chips.SOUND = {
+	antigen_tag = { on = "flash", volume = 0.9 },
+	recycle = { on = "flash", volume = 0.7 },
+	opsonin_shield = { on = "flash", volume = 0.6 },
+	rapid_phagocytosis = { on = "flash", volume = 0.7 },
+	memory_recall = { on = "flash", volume = 0.8 },
+	hook_reload = { on = "flash", volume = 0.7 },
+	point_blank_fury = { on = "flash", volume = 0.7 },
+	body_check = { on = "flash", volume = 0.7 },
+	evasive_reload = { on = "flash", volume = 0.7 },
+	vortex_engulf = { on = "flash", volume = 0.6 },
+	wall_hunter = { on = "flash", volume = 0.35 },
+	blood_tether = { on = "flash", volume = 0.8 },
+	adrenal_siphon = { on = "flash", volume = 0.35, rest = 0.25 },
+	tissue_graft = { on = "flash", volume = 0.7 },
+	flesh_shield = { on = "grow", volume = 0.7 },
+	flesh_shield_block = { on = "flash", card = "flesh_shield", volume = 0.8 },
+	germinal_poise = { on = "flash", volume = 0.7 },
+	repair_conduit = { on = "flash", volume = 0.6, rest = 0.5 },
+	most_wanted = { on = "flash", volume = 0.9 },
+	engulfment_dash = { on = "flash", volume = 0.6 },
+	ligand_beacon = { on = "lit", volume = 0.6 },
+	giant_cell = { on = "grow", volume = 0.6, from = 1, to = 0.65 },
+	combo_chamber = { on = "lit", volume = 0.5 },
+	bloodlust_momentum = { on = "lit", volume = 0.9 },
+	second_wind = { on = "lit", volume = 0.6 },
+	affinity_maturation = { on = "grow", volume = 0.6, from = 0.67, to = 1 },
+	untouched_focus = { on = "lit", volume = 0.6 },
+	held_breath = { on = "lit", volume = 0.6 },
+	savage_momentum = { on = "lit", volume = 0.8 },
+	meat_grinder = { on = "grow", volume = 0.6, from = 0.7, to = 1 },
+	tight_choke = { on = "lit", volume = 0.5 },
+	chemotaxis = { on = "lit", volume = 0.35, rest = 6 },
+} :: {
+	[string]: {
+		on: string,
+		volume: number,
+		card: string?,
+		rest: number?,
+		from: number?,
+		to: number?,
+	},
+}
+
 export type State = { have: number, need: number, ends: number } -- `ends` is 0, or a time on the server's clock
 
 function Chips.write(id: string, state: State): string
@@ -112,6 +159,21 @@ function Chips.show(state: State?, now: number): (boolean, number, string)
 	return state.ends > 0 or state.have >= state.need,
 		math.clamp(state.have / state.need, 0, 1),
 		if state.need > 1 then string.format("%g", state.have) else ""
+end
+
+-- Whether a chip that went from one state to the next should be heard, and how fast its sound plays (never above 1).
+function Chips.heard(id: string, before: State?, after: State?, now: number): (boolean, number)
+	local sound = Chips.SOUND[id]
+	if not sound or not after then
+		return false, 1
+	end
+	if sound.on == "lit" then
+		return Chips.show(after, now) and not Chips.show(before, now), 1
+	elseif sound.on == "grow" and after.have > (if before then before.have else 0) then
+		local from, to = sound.from or 1, sound.to or 1
+		return true, from + (to - from) * math.clamp(after.have / after.need, 0, 1)
+	end
+	return false, 1
 end
 
 return Chips

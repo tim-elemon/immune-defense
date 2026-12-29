@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Classes = require(Shared:WaitForChild("Classes"))
+local CueTimes = require(Shared:WaitForChild("CueTimes"))
 local Perks = require(Shared:WaitForChild("Tuning")).Perks
 local FxKit = require(script.Parent:WaitForChild("FxKit"))
 local GunFeel = require(script.Parent:WaitForChild("GunFeel"))
@@ -189,14 +190,18 @@ function draw.engulf(owner: Player, from: Vector3, color: Color3)
 end
 
 -- Somebody uses their ultimate. A wide, slow ring: big enough to notice, thin enough to see through.
-function draw.ultimate(center: Vector3, classId: string)
+function draw.ultimate(center: Vector3, classId: string, id: string)
 	local def = Classes.getClass(classId) :: Classes.ClassDef
 	local first = def.modes[def.modeOrder[1]].color
 	local color = Color3.new(first[1], first[2], first[3])
 	FxKit.ring(center - Vector3.yAxis * 2, color, 34, 0.7)
 	FxKit.membrane(center, 30, color, 0.7)
 	FxKit.splats(center, color, 16, 1.1, 60)
-	Sfx.play("land", 0.9)
+	if CueTimes[id] then -- the ones that last
+		Sfx.cue(id, 1)
+	else
+		Sfx.play("land", 0.9)
+	end
 end
 
 local function rootOf(player: Player): BasePart?
@@ -211,6 +216,9 @@ function draw.rally(center: Vector3, radius: number)
 	for _, ally in Players:GetPlayers() do
 		local root = rootOf(ally)
 		if root and (root.Position - center).Magnitude <= radius then
+			if ally == me then
+				Sfx.cue("rally", 0.8)
+			end
 			FxKit.lash(center - Vector3.yAxis * 1.5, root.Position - Vector3.yAxis, GOLD, 0.8, 0.6)
 		end
 	end

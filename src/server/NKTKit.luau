@@ -156,7 +156,11 @@ function Kit.step(G: any, player: Player, data: any, _: number, now: number)
 			data.reloadingUntil == 0
 			and not G.cast(root.Position, Vector3.yAxis * -P.HunterHeight, player)
 		then
+			local before = data.magAmmo[data.ammoMode]
 			G.putBack(player, data, 1)
+			if data.magAmmo[data.ammoMode] ~= before then
+				G.flash(player, "wall_hunter")
+			end
 		end
 	end
 

@@ -91,6 +91,7 @@ Tuning.Lab = {
 	Most = 40, -- enemies at once
 	Amounts = { 1, 5, 10, 20 }, -- how many one press of SPAWN brings
 	Health = 2, -- times their usual health, so there is something to shoot at; a sample wave is as strong as the real one
+	Glass = 110, -- studs from the floor to the rim; nobody gets over it
 	Ahead = 40, -- studs in front of you where the first one stands
 	Gap = 14, -- studs between them
 	LeaveHold = 1, -- seconds to hold LEAVE THE LAB
@@ -100,6 +101,7 @@ Tuning.Lab = {
 Tuning.Sound = {
 	Volume = 1,
 	Guns = 1, -- your own shots against everything else
+	Cards = 1, -- the sounds of pickups and buffs; 0 is silent
 	Ward = 1, -- the lobby's beeps, ventilators, chime and hum; 0 is silent
 	CutAbove = 16000, -- nothing above this pitch (Hz) is ever heard; lower is more muffled
 }

@@ -1889,7 +1889,7 @@ remotes.UseUltimate.OnServerEvent:Connect(function(player, origin, dir)
 		data.ultUntil = now + (seconds or 0)
 		data.ultReadyAt = math.max(now + wait, data.ultUntil)
 		syncPlayerAmmo(player, data)
-		fx("ultimate", root.Position, data.classId)
+		fx("ultimate", root.Position, data.classId, data.ultimate)
 	end
 end)
 

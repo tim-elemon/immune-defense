@@ -95,9 +95,9 @@ Studio & Git notes:
 | `assets/sculta/` | `.sculta` source scripts, `.glb` exports, `.png` previews. `fx_props` holds the loose pieces used by effects (nucleoid, chunk, shred, claw) |
 | `src/shared/SceneGrade.luau`, `src/server/BioDetail.luau` | Colour grade per place; generator for villi, capillaries, tendons and beads |
 | `assets/textures/` | Tissue colour maps, baked PBR maps, light shaft, and `bake_pbr.py` that makes them (needs numpy and pillow). `bake_models.py` paints the Sculta models (after `assets/sculta/facet.py` made them low poly), `make_fx.py` draws the effect sprites (both also need scipy) |
+| `docs/design-notes/` | The review page for the user (see section 8): `export.luau` collects every ability, perk, gun, ultimate and card from the game into `items.json`, `index.html` shows them and keeps the notes |
 | `assets/audio/make_sfx.py` | Synthesises all sounds and refuses to write one with a high pitch in it, a combat sound that starts slowly or a muffled one (needs numpy and scipy) |
 | `assets/ui/` | Hand-drawn HUD PNGs (`abilityready.png`, `abilitydown.png`, `ammocounter.png`, `ammocounter_empty.png`, `ammocounter_bullets.png`, 6 `cell*.png`, `hud_slot*.png`) |
-| `docs/adaptation-review.html` | Self-contained adaptation feedback tool (`localStorage` + Copy Markdown); covers original Macrophage/Neutrophil pool (update if reviewing B-Cell/NKT) |
 
 ---
 
@@ -145,7 +145,7 @@ Studio & Git notes:
 - **Living HUD:** `UiStyle.squirm` leans and squeezes the hand-drawn pieces by 1 to 2 degrees and about 2 percent, more when the cell is hurt. `Tuning.Feel.Squirm` scales it, and Roblox's Reduce Motion setting turns it off. The ammo belt only sways, because rotated parts are not clipped.
 - **Next drawings:** `docs/ui-art-list.md` lists every UI piece the user will draw, with file names and canvas sizes. Wire them in as they arrive.
 - **Perks in the lab:** `G` / `B`, then CELL. Every level is open there and nothing is saved.
-- **Testing Lab:** a petri dish 300 studs wide on a scientist's bench. `G` / `B` opens a menu with three tabs. ENEMIES: pick kinds and an amount (1, 5, 10, 20) or a sample wave of any organ, bed and wave number; at most 40 at once. CELL: class, perks, gun, ultimate. CARDS: every adaptation, strongest first. Switches: STANDING STILL (default) or ALIVE, CAN'T DIE, NO COOLDOWNS. They count for everyone in that lab. The only way out is holding the leave button for a second. Picked enemies have twice their usual health (`Tuning.Lab.Health`); a sample wave has the real numbers. Everything adjustable is in `Tuning.Lab`.
+- **Testing Lab:** a petri dish 300 studs wide on a scientist's bench. `G` / `B` opens a menu with three tabs. ENEMIES: pick kinds and an amount (1, 5, 10, 20) or a sample wave of any organ, bed and wave number; at most 40 at once. CELL: class, perks, gun, ultimate. CARDS: every adaptation, strongest first. Switches: STANDING STILL (default) or ALIVE, CAN'T DIE, NO COOLDOWNS. They count for everyone in that lab. The only way out is holding the leave button for a second. The menu says so too: picked enemies have twice their usual health (`Tuning.Lab.Health`); a sample wave has the real numbers. Everything adjustable is in `Tuning.Lab`.
 - **Combat HUD:**
   - Top-center minimal pill (organ HP bar, pathogen count; shows `SHIFTING ARENA · [V] ADAPTATIONS` + countdown during the `10s` post-adaptation shift wait).
   - Bottom-left borderless **`Cell Integrity:`** sprite (`118×118`, `cellhealthy` shown **only at max HP**, `cellslightlydamaged` for `< 100%`) + **`156×156`** hand-drawn sphincter ability icon (`abilityready` / `abilitydown`).
@@ -199,6 +199,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - Lobby: Beep `79663410255395`, Chime `77261442177365`, Ventilator `106014462352099`, Room hum `124400784521951`. From above the arena: Alarm `90291887976077`, Charge `122859532632060`, Shock `127992178018396`. Own heartbeat `82457526383421`. Defeat: Flatline `84664650169570`
 - Guns: Macrophage `87615039417429`, Neutrophil `124619454588365`, B-Cell `88380476225135`, NKT `110712166520716`, Mortar `101666682668426`, Spray `108465010929478`, Repeater `82676430165757`, Double Barrel `108240217792208`
 - Hit `85104445466635`, Weakpoint `127804572967614`, Kill `89848463272041`, Whoosh `78432040715013`, Land `106423285688749`, Reload `70969558609542`, Hook `124077584601916`, Footstep `127180965396646`
+- **Pickups and buffs:** all 40 cues are one upload, `72465160156977`. `src/shared/CueTimes.luau` (written by `make_sfx.py`) says where each lies in it, `Sfx.cue` plays one, `Chips.SOUND` says when. To change one: edit `CUES`, run the script, upload `cues.wav`, put the new id in `Sfx.IDS.cues`.
 - Organ damage: Heart `89344777619476`, Lungs `127469869554392`, Liver `128100524990138`
 
 ---
@@ -220,7 +221,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 3. **Hitbox lookups use `findEnemyAncestor(inst)`** (not `FindFirstAncestorOfClass("Model")`), because Sculta models nest inside a `Visual` child model.
 4. **Collidable terrain hills use native `Enum.PartType.Ball`** (not `SpecialMesh(Sphere)` on blocks, which create invisible 90° ledges).
 5. **Arenas are sealed by solid `880×28×880` `DomeCapCenter` + `880×18×880` `ArenaFloorCap`** with tall upright `OrgWall_*` cylinders (zero sky gaps, zero wall-tilt snagging).
-6. **The lab's invisible fence** has a lower part that rays hit and an upper part with `CanQuery = false`, so nobody can wall jump or hook on to nothing. Keep it that way when you change the dish.
+6. **The lab's glass is as high as the wall that stops you** (`Tuning.Lab.Glass`), with a lid at the same height. It was a low rim with an invisible wall above it, and jumping over the visible edge felt like clipping through.
 7. **Always reset `CameraType = Custom` & `CameraSubject = ownHum`** when alive (prevents stuck organ-spectate camera).
 8. **Pre-existing asset warning:** Studio console occasionally logs `102286707305265` (`No asset content representation found`); this predates Milestones 12–14.
 
@@ -248,7 +249,6 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
   - Full `10s` post-adaptation `SHIFTING ARENA` countdown + opening `[V]` owned-adaptations modal.
   - Preloading `UiStyle.CELL_SLIGHTLY_DAMAGED_IMAGE` (`ContentProvider:PreloadAsync`) so it never flashes blank on first hit.
   - `AllyDummy`'s `ALLY` `SurfaceGui` square currently protrudes flat off the curved green ball side.
-  - Sync `docs/adaptation-review.html` to include B-Cell & NKT adaptations if user wants to review them via the HTML sheet.
 
 ---
 
@@ -261,6 +261,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
    - **Movement changes need a stuck survey:** drop the bot at random spots, count those it cannot leave, then let it play randomly and measure the longest standstill. Do it in all three organs. Keep the bot alive, and count only while `Phase` is `Wave` (Defeat locks movement). `ReturnToHub` is ignored during a wave, so restart Play to change organ and confirm `Workspace.StageId`.
    - **Look at effects** by firing the `Fx` remote from the server in a loop while capturing the screen.
    - **Model pass:** sculpt in `assets/sculta`, run `facet.py` (triangles per part), then `bake_models.py`, upload through Open Cloud, set the glow masks, match the old model's size and pivot, then judge it in first person in an arena, not only in the bright lab.
+   - **Design notes from the user:** they review abilities, perks, guns, ultimates and cards on a private page (artifact `94d4669b-2074-4391-8716-fa53c8aa4ee0`, source in `docs/design-notes/`). Read the notes with `db_list`, collection `notes`: one document per id with `verdict` and `text`. After a change, answer in the same document (`reply`, one sentence, and `done: true`; use `update`, so their note stays). When a name, text or card changes in the game, run `lune run docs/design-notes/export.luau` and publish `items.json` again.
+   - **New HUD or menu?** Add it to `docs/ui-art-list.md` in the same commit: the user draws from that list.
 4. For phones, set a device with `StudioDeviceSimulatorService:SetDeviceAsync("iphone_17_pro")` in Edit mode before pressing Play.
 5. **Several players:** from Edit, `StudioTestService:ExecuteMultiplayerTestAsync(n)` opens a server and `n` clients as extra Studio instances (`list_roblox_studios` shows their ids). End it with `EndTest` on that server. These clients cannot teleport.
 6. **Trips:** a normal Play session does teleport, but the destination runs the version last **saved to Roblox**, not the open edit. To test a match or the lab without saving, let `Travel.read` return that kind for a moment, and put it back.
@@ -355,6 +357,9 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Judge a giant from the floor.** The scientist looked fine from the side, but from the dish the head was above the screen. It had to come down and forward.
 - **Look at Studio after a trip.** Leaving the lab in Play loads the saved version, and the next Play can still run it. If a feature seems to be gone, check that before you search for a bug.
 - **Turn the `Travel.read` trick off before tests, commits and saves.** It breaks the server tests, and saving with it on would send every player to the lab.
+- **An invisible wall reads as a bug.** Whatever stops the player has to be visible at that height.
+- **Many short sounds fit in one upload.** `AudioPlayer.PlaybackRegion` plays a piece of a file and stops at its end. It loads at once and needs one moderation check instead of forty.
+- **Nothing see-through shows behind the `Glass` material.** The dish uses transparent `SmoothPlastic`, or the flasks behind it would vanish.
 
 ## 10. Thematic Decisions
 
@@ -388,3 +393,4 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Each pathogen has one colour, one silhouette and one trick.** You should know from afar what to do about it: thin out, keep away, sidestep, finish both halves. The glowing knot of DNA inside is the weak point.
 - **Effects are matter, not light:** flat shards, angular rings, chunks and DNA strands. A kill bursts the cell and throws its nucleoid out. No neon lines or plain spheres.
 - **The Testing Lab is an experiment, and you are in the dish.** The arena is agar with colonies for cover, the light is the lens of a microscope, and somebody far bigger is watching. Organs are warm and wet; the lab is pale, dry and clean, so that enemies and effects stand out.
+- **Pickups and buffs can be told apart by ear.** Each has its own cue: notes climb when you gain something, stay on one pitch when something gets ready, and growl or beat when you grow dangerous. Stacking buffs change pitch with each step (Affinity Maturation climbs, Giant Cell gets deeper). All of them stay below 450 Hz, so even the coin-like antigen pickup is never squeaky.

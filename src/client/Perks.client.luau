@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Tuning = require(Shared:WaitForChild("Tuning"))
 local Movement = require(script.Parent:WaitForChild("Movement"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 
 local P, M = Tuning.Perks, Tuning.Movement
@@ -85,6 +86,9 @@ end
 
 Remotes.waitFor("ShotFeedback").OnClientEvent:Connect(function(kind: string)
 	if perks.airborne and not Movement.grounded and string.find(kind, "kill") then
+		if Movement.dashes < M.Dashes then
+			Sfx.cue("airborne", 0.6)
+		end
 		Movement.dashes = math.min(M.Dashes, Movement.dashes + 1)
 	end
 end)

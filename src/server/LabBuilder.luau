@@ -4,20 +4,22 @@
 -- Client/LabScene lets the scientist watch. Only colonies, floor and glass can be touched.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local GLASS_HEIGHT =
+	require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning")).Lab.Glass
+
 local LabBuilder = {}
 
 LabBuilder.CENTER = Vector3.new(460, 0, 420) -- the middle of the dish floor
 LabBuilder.RADIUS = 150
 LabBuilder.SPAWN_POS = LabBuilder.CENTER + Vector3.new(0, 4, 90)
 local SCALE = 10 -- studs per unit of the sculpt
-local GLASS_HEIGHT, CEILING = 25, 128 -- the rim you see, and how far up nobody gets past it
 
 local rgb = Color3.fromRGB
 local GLASS = Enum.Material.Glass
 type Look = { color: Color3, material: Enum.Material?, clear: number? }
 -- By part name, or by the word before the underscore.
 local LOOKS: { [string]: Look } = {
-	dish = { color = rgb(204, 236, 240), material = GLASS, clear = 0.6 },
+	dish = { color = rgb(204, 236, 240), clear = 0.72 }, -- no Glass material: it would hide the flasks behind it,
 	colonyA = { color = rgb(238, 228, 200) },
 	colonyB = { color = rgb(222, 108, 92) },
 	colonyC = { color = rgb(124, 172, 112) },
@@ -65,29 +67,27 @@ local function block(parent: Instance, name: string, size: Vector3, cf: CFrame, 
 	return p
 end
 
--- Glass all round, solid up to where you can see it and a silent wall above: no shot, hook or wall jump finds that part.
+-- What makes the glass solid: a ring of walls as high as the rim you see, and an invisible lid on top of it.
 local function fence(parent: Instance)
-	local sides = 40
-	local width = 2 * math.pi * LabBuilder.RADIUS / sides + 2
+	local sides, thick = 40, 20
+	local width = 2 * math.pi * (LabBuilder.RADIUS + thick) / sides + 2
 	for i = 1, sides do
-		local turn = CFrame.new(LabBuilder.CENTER) * CFrame.Angles(0, i / sides * math.pi * 2, 0)
-		for _, part in { { 0, GLASS_HEIGHT }, { GLASS_HEIGHT, CEILING } } do
-			local wall = block(
-				parent,
-				"DishWall",
-				Vector3.new(width, part[2] - part[1], 6),
-				turn * CFrame.new(0, (part[1] + part[2]) / 2, -LabBuilder.RADIUS - 3),
-				Color3.new()
-			)
-			wall.Transparency = 1
-			wall.CanQuery = part[1] == 0
-		end
+		local wall = block(
+			parent,
+			"DishWall",
+			Vector3.new(width, GLASS_HEIGHT + thick, thick),
+			CFrame.new(LabBuilder.CENTER)
+				* CFrame.Angles(0, i / sides * math.pi * 2, 0)
+				* CFrame.new(0, (GLASS_HEIGHT + thick) / 2, -LabBuilder.RADIUS - thick / 2),
+			Color3.new()
+		)
+		wall.Transparency = 1
 	end
 	local lid = block(
 		parent,
 		"DishLid",
-		Vector3.new(320, 6, 320),
-		CFrame.new(LabBuilder.CENTER + Vector3.yAxis * (CEILING + 3)),
+		Vector3.new(340, thick, 340),
+		CFrame.new(LabBuilder.CENTER + Vector3.yAxis * (GLASS_HEIGHT + thick / 2)),
 		Color3.new()
 	)
 	lid.Transparency = 1
@@ -187,6 +187,13 @@ function LabBuilder.build(
 			end
 			local group = string.match(part.Name, "^[^_]+") or ""
 			local look = LOOKS[part.Name] or LOOKS[group] or LOOKS.paper
+			if part.Name == "dish_rim" then
+				-- Sculpted low; pulled up here, so that you always see what stops you.
+				local bottom = part.Position.Y - part.Size.Y / 2
+				local height = center.Y + GLASS_HEIGHT - bottom
+				part.Size = Vector3.new(part.Size.X, height, part.Size.Z)
+				part.Position = Vector3.new(part.Position.X, bottom + height / 2, part.Position.Z)
+			end
 			local solid = string.find(group, "^colony") ~= nil or string.find(group, "^fold") ~= nil
 			part.Color = look.color
 			part.Material = look.material or Enum.Material.SmoothPlastic

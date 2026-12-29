@@ -4,6 +4,7 @@
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local CueTimes = require(Shared:WaitForChild("CueTimes"))
 local Tuning = require(Shared:WaitForChild("Tuning"))
 local S = Tuning.Sound
 
@@ -39,6 +40,7 @@ local IDS = {
 	chime = 77261442177365,
 	vent = 106014462352099,
 	room = 124400784521951,
+	cues = 72465160156977, -- all pickups and buffs in one file, see Sfx.cue
 }
 
 -- Roblox's own footsteps speed up with the player, which at our run speed made them a squeak. Drop its set.
@@ -106,6 +108,15 @@ function Sfx.play(name: string, volume: number, speed: number?)
 	sound.PlaybackSpeed = math.min(speed or 1, 1)
 	sound.TimePosition = 0
 	sound:Play()
+end
+
+-- A pickup or a buff: one piece of the file that holds them all.
+function Sfx.cue(name: string, volume: number, speed: number?)
+	local from, to = CueTimes[name][1], CueTimes[name][2]
+	local sound = players.cues[nextVoice.cues % VOICES + 1]
+	sound.PlaybackRegion = NumberRange.new(from, to)
+	Sfx.play("cues", volume * S.Cards, speed)
+	sound.TimePosition = from
 end
 
 -- Endless background noise.

@@ -40,6 +40,14 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 | 13b | **Patient alert** | `patient_alert.png` | 1160 x 130 | Under the monitor: PATIENT CRITICAL, CARDIAC ARREST; beats with the pulse |
 | 14 | **Key caps** | `keycap.png` | 96 x 80 | Behind F, 1, 2 and 3 |
 | 14b | **Status chips** | `chip_<card>.png`, for example `chip_engulf.png`; as many or few as you like | 128 x 128 | Round, in the row above the ability. Emoji stand in for them now; the names are in `src/shared/Chips.luau` |
+| 14c | **Ultimate button** (new) | `ultimate_ready.png`, `ultimate_down.png`, the round sister of the ability button, calm in the middle | 256 x 256 | Right of the ability. It fills from the bottom while it recovers and glows gold while the ultimate runs |
+| 14d | **Ultimate pictures** (new) | `ult_<name>.png`, for example `ult_fever.png`; twelve in all, as many or few as you like: fever, swallow, regenerate, great_net, swarm_call, overdrive, antibody_storm, plasma_turret, perfect_match, death_grip, rip_cord, execution | 192 x 192 | In the middle of the button |
+| 14e | **Level strip** (new) | `dna_strip.png` a small capsule, empty at the left, calm at the right | 450 x 84 | Above the cell integrity. I draw the turning DNA in it and write the level |
+| 14f | **Level up note** (new) | `levelup.png` | 1290 x 186 | Drops in from the top when a class gains a level |
+| 14g | **Mark slots** (new, B-Cell) | `mark_slot.png`, `mark_slot_full.png` in grey-white | 180 x 60 | Three or four beside the level strip. The name of the marked species goes on it |
+| 14h | **Mark on an enemy** (new, B-Cell) | `mark_enemy.png` in grey-white | 96 x 96 | Floats over every marked enemy, seen through walls |
+| 14i | **Hold bar** (new, B-Cell) | `hold_frame.png`, `hold_fill.png` | 192 x 36 | Under the crosshair while you hold Clonal Strike |
+| 14j | **Weak point ring** (new) | `weak_ring.png` in grey-white | 192 x 192 | On every weak point during Perfect Match, seen through walls |
 
 ## 3. Full screens
 
@@ -61,7 +69,13 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 | 23 | **Tube plate** | `tube_plate.png` | 840 x 420 | In front of each cell and enemy tube |
 | 24 | **Class menu** | `menu_panel.png` | 1960 x 1024 | Dr. Ryan's comparison, and Dr. Bernstein's organ scan |
 | 25 | **Class portraits** | `portrait_macrophage.png`, `portrait_neutrophil.png`, `portrait_bcell.png`, `portrait_nkt.png` | 512 x 512 | In the class menu |
-| 26 | **Testing Lab panel** | `lab_panel.png` | 1770 x 1410 | Class buttons and the adaptation switches |
+| 26 | **Testing Lab panel** (changed) | `lab_panel.png` tall, calm inside | 1320 x 1920 | Now stands at the left edge. The old wide size is not needed any more |
+| 26b | **Lab tabs and switches** (new) | `lab_tab.png`, `lab_button.png`, `lab_row.png` in grey-white | 405 x 108, 405 x 90, 1200 x 150 | Tabs at the top; species, amounts and switches; the wide rows of perks and cards. Tinted while on |
+| 26c | **Leave button** (new) | `leave.png`, `leave_fill.png` | 1236 x 114 | The fill runs across while you hold it |
+| 26d | **Loadout screen** (new) | `loadout_panel.png` | 2892 x 1530 | Cell tubes and Dr. Ryan open it. I draw the big DNA strand at the left |
+| 26e | **Level nodes** (new) | `node.png`, `node_locked.png`, `node_selected.png` in grey-white | 216 x 174 | Ten in a row, one per level |
+| 26f | **Perk card** (new) | `perk_card.png`, `perk_card_selected.png` in grey-white | 756 x 618 | Three side by side under the levels |
+| 26g | **Comfort panel** (new) | `comfort_panel.png` | 1290 x 384 | Two on/off switches at the bottom of the lobby screen |
 | 27 | **Wall posters** | `poster_1.png` and on, anything you like | 1300 x 540 | On the walls; these may contain text |
 
 ## 5. Phone buttons

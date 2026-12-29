@@ -126,8 +126,20 @@ local function choice(
 	end
 end
 
-local function title(parent: Instance, words: string, y: number)
+local function title(parent: Instance, words: string, y: number, note: string?)
 	text(parent, words, UDim2.fromOffset(2, y), UDim2.fromOffset(INNER, 18), 13, C.Gold)
+	if note then
+		text(
+			parent,
+			note,
+			UDim2.fromOffset(130, y),
+			UDim2.fromOffset(INNER - 132, 18),
+			14,
+			C.Text,
+			UiStyle.FONT_BODY
+		).TextXAlignment =
+			Enum.TextXAlignment.Right
+	end
 end
 
 -- Tabs ---------------------------------------------------------------------------------------------------------
@@ -194,7 +206,7 @@ for i, item in species do
 	end)
 end
 local y = 22 + math.ceil(#species / 3) * 34 + 4
-title(enemies, "HOW MANY", y)
+title(enemies, "TARGETS", y, `{L.Health}x their match health, so they last longer`)
 local amounts = {}
 for i, n in L.Amounts do
 	amounts[i] = { id = n, label = tostring(n) }
@@ -207,7 +219,7 @@ end)
 local spawn = button(enemies, "", 0, y + 58, INNER, 40)
 spawn.TextSize = 17
 lamp(spawn, function()
-	spawn.Text = if next(picked) then `SPAWN {amount}` else "PICK AN ENEMY"
+	spawn.Text = if next(picked) then `SPAWN {amount} · {L.Health}x HEALTH` else "PICK AN ENEMY"
 	return next(picked) ~= nil
 end)
 spawn.Activated:Connect(function()
@@ -219,7 +231,7 @@ spawn.Activated:Connect(function()
 end)
 
 y += 112
-title(enemies, "OR A SAMPLE WAVE", y)
+title(enemies, "SAMPLE WAVE", y, "Same enemies and health as in a solo match")
 local organs, levels = {}, {}
 for i, stage in Stages.LIST do
 	organs[i] = { id = stage.id, label = string.upper(stage.id) }
@@ -242,7 +254,7 @@ local more = button(enemies, "+", INNER - 40, y + 88, 40, 36)
 less.TextSize, more.TextSize = 22, 22
 local sample = button(enemies, "", 46, y + 88, INNER - 92, 36)
 lamp(sample, function()
-	sample.Text = `SPAWN WAVE {wave}`
+	sample.Text = `SPAWN WAVE {wave} · MATCH HEALTH`
 	return true
 end)
 less.Activated:Connect(function()

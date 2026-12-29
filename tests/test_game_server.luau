@@ -1839,6 +1839,29 @@ end
 for _, card in Adaptations.POOL do
 	assert(Chips.LOOK[card.id] or card.id == "isotype_switch", `{card.id} has no chip`)
 end
+-- Every pickup and buff sound exists and belongs to a chip; it plays once when a card lights up or gains a step.
+local CueTimes = require("../src/shared/CueTimes")
+for id, sound in Chips.SOUND do
+	assert(CueTimes[id] and Chips.LOOK[sound.card or id], `{id} has no sound or no chip`)
+end
+do
+	local function heard(id, before, after)
+		return Chips.heard(
+			id,
+			before and Chips.read(id .. before)[id],
+			Chips.read(id .. after)[id],
+			5
+		)
+	end
+	assert(
+		heard("held_breath", ":0:1.2:6.0", ":1:1:0")
+			and not heard("held_breath", ":1:1:0", ":1:1:0")
+	)
+	assert(not heard("held_breath", nil, ":0:1.2:6.0"))
+	assert(heard("giant_cell", nil, ":1:12:0") and not heard("giant_cell", ":4:12:0", ":3:12:0"))
+	assert(select(2, heard("affinity_maturation", ":2:3:0", ":3:3:0")) == 1)
+	assert(not heard("antigen_tag", nil, ":1:1:0")) -- comes with its flash
+end
 assert(not Chips.show(nil, 0) and Chips.show(Chips.read("a:2:5:9.0").a, 7))
 local _, share, words =
 	Chips.show(Chips.read(Chips.write("a", { have = 0, need = 6, ends = 10 })).a, 7)

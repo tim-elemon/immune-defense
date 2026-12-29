@@ -1,5 +1,7 @@
 """Synthesises every game sound. Rules from the user: nothing squeaky, ever; and nothing muffled.
 Usage: python assets/audio/make_sfx.py <output folder>     (needs numpy and scipy)
+The CUES, one for each pickup and buff, all go into one file, cues.wav. Where each one lies in it is written to
+src/shared/CueTimes.luau, so upload the file again (Sfx.luau, IDS.cues) whenever a cue changes.
 
 A squeak is a high *pitch*, or one that rises. A crack is high *noise*, which has no pitch, and it is what makes a gun
 sound close and hard. So the combat sounds keep their noise up to 14 kHz, and their pitches low and falling. The checks
@@ -150,6 +152,83 @@ SOUNDS = {
     "pulse": mix((0, 1, drop(0.24, 78, 42, 16)), (0.21, 0.7, drop(0.26, 68, 38, 15))),
     "flatline": mix((0, 0.8, tone(0.13, BEEP, 0.025)), (1.0, 0.7, tone(0.13, BEEP, 0.025)), (2.3, 0.9, tone(4.6, BEEP, 0.03) * np.minimum(1, (4.6 - t(4.6)) / 2.2))),
 }
+
+
+def note(hz, sec=0.26):
+    """A soft mallet on something hollow: a coin's gesture, but far below a coin's pitch."""
+    x = t(sec)
+    a = np.sin(2 * np.pi * hz * x) + 0.18 * np.sin(4 * np.pi * hz * x) * np.exp(-x * 14) + 0.35 * np.sin(np.pi * hz * x)
+    return a / np.abs(a).max() * np.exp(-x * 5.5 / sec)
+
+
+def click(ms=4, low=1300, high=9000):
+    return 1.7 * burst(ms, low, high)
+
+
+def swell(sec, *hz):
+    """A chord that opens like a chest filling with air."""
+    x = t(sec)
+    a = sum(np.sin(2 * np.pi * h * x + i) for i, h in enumerate(hz))
+    return a / np.abs(a).max() * np.sin(np.pi * np.clip(x / sec, 0, 1) ** 0.6) ** 1.5
+
+
+def purr(sec, hz, rate, low, high):
+    """A tone and its breath, chopped up: a growl when slow, an engine when fast."""
+    x = t(sec)
+    chop = 0.5 + 0.5 * np.sign(np.sin(2 * np.pi * rate * x)) * np.minimum(1, np.abs(np.sin(2 * np.pi * rate * x)) * 4)
+    return (np.sin(2 * np.pi * hz * x) + 0.8 * noise(sec, low, high, 0)) * chop * np.exp(-x * 3.5 / sec)
+
+
+# One for each pickup and buff. Notes climb when you gain something and stay on one pitch when something gets ready.
+CUES = {
+    # Things you pick up or get back.
+    "antigen_tag": mix((0, 0.7, click(3)), (0, 1, note(294, 0.16)), (0.075, 0.6, click(3)), (0.075, 1.1, note(440, 0.34)), (0.09, 0.35, burst(9, 500, 4000))),
+    "recycle": mix((0, 0.5, click(4)), (0, 0.8, breath(0.18, 300, 5000)), (0.12, 0.7, click(4)), (0.12, 1, note(392, 0.16)), (0.22, 1, note(262, 0.3))),
+    "opsonin_shield": mix((0, 1, click(6, 1500, 11000)), (0, 0.9, note(220, 0.3)), (0, 0.6, note(330, 0.22))),
+    "rapid_phagocytosis": mix(*[(i * 0.045, 0.9, click(4)) for i in range(4)], (0.18, 1, note(196, 0.28)), (0.18, 0.6, click(6, 900, 7000))),
+    "memory_recall": mix((0, 0.6, click(3)), (0, 0.9, note(262, 0.14)), (0.09, 0.6, click(3)), (0.09, 0.9, note(262, 0.14)), (0.18, 0.7, click(5)), (0.18, 1.1, note(392, 0.36))),
+    "hook_reload": mix(*[layer for at in (0, 0.13) for layer in ((at, 1, click(7, 900, 8000)), (at, 1, drop(0.12, 190, 90, 34)))], (0.13, 0.5, note(175, 0.26))),
+    "point_blank_fury": mix((0, 1, click(8, 800, 9000)), (0, 1, drop(0.16, 170, 70, 28)), (0.06, 0.9, note(262, 0.3)), (0.06, 0.5, note(349, 0.24))),
+    "body_check": mix((0, 1, drop(0.2, 150, 48, 24)), (0, 0.8, burst(14, 400, 6000)), *[(0.09 + i * 0.03, 0.6, click(3, 1500, 9000)) for i in range(5)]),
+    "evasive_reload": mix((0, 0.8, breath(0.16, 300, 6500)), (0.11, 1, click(6, 1000, 9000)), (0.11, 0.9, drop(0.12, 220, 100, 36)), (0.0, 0.5, click(3))),
+    "vortex_engulf": mix((0, 0.5, click(4)), (0, 0.9, breath(0.34, 200, 3800)), (0.2, 0.8, click(5)), (0.26, 0.8, click(5)), (0.26, 0.9, note(220, 0.28))),
+    "wall_hunter": mix((0, 1, click(5, 900, 7000)), (0, 0.8, drop(0.09, 210, 120, 40))),
+    "airborne": mix((0, 0.5, click(3)), (0, 0.9, breath(0.22, 350, 6000)), (0.06, 1, note(349, 0.24))),
+    # Health.
+    "blood_tether": mix((0, 1, drop(0.18, 95, 48, 20)), (0, 0.45, click(4)), (0.13, 0.8, drop(0.18, 85, 45, 20)), (0.13, 0.9, note(220, 0.2)), (0.22, 1, note(294, 0.34)), (0.22, 0.4, click(3))),
+    "adrenal_siphon": mix((0, 0.6, breath(0.09, 400, 5000)), (0.03, 0.7, click(3)), (0.03, 1, note(330, 0.14))),
+    "tissue_graft": mix((0, 0.9, burst(16, 300, 5000)), (0, 0.8, drop(0.16, 140, 60, 26)), (0.05, 1, note(196, 0.4)), (0.05, 0.7, note(294, 0.4))),
+    # The hit an extra skin takes, and getting that skin.
+    "flesh_shield": mix((0, 0.8, burst(18, 300, 5500)), (0, 1, drop(0.2, 130, 62, 20)), (0.07, 0.7, burst(12, 500, 6000)), (0.07, 0.7, note(147, 0.28))),
+    "flesh_shield_block": mix((0, 1, blast(0.9)), (0, 1, drop(0.32, 160, 42, 16)), (0, 0.9, burst(10, 1000, 10000)), (0.02, 0.6, crumble(0.22, 20, 500, 7000))),
+    # Your ability comes back.
+    "germinal_poise": mix((0, 0.6, click(3)), (0, 1, note(392, 0.3)), (0.06, 0.8, note(294, 0.4))),
+    "repair_conduit": mix((0, 0.7, click(4)), (0, 1, purr(0.3, 110, 26, 500, 5000)), (0.2, 0.8, note(220, 0.24))),
+    "most_wanted": mix((0, 0.7, click(4)), (0, 1, note(196, 0.16)), (0.1, 0.6, click(4)), (0.1, 1, note(262, 0.16)), (0.2, 0.8, click(6)), (0.2, 1.2, note(392, 0.46)), (0.2, 0.7, note(196, 0.46))),
+    # Buffs that start or grow.
+    "rally": mix((0, 0.5, click(5)), (0, 0.6, drop(0.3, 130, 60, 14)), (0, 1.1, swell(0.75, 131, 196, 262)), (0, 0.55, breath(0.6, 250, 5000))),
+    "engulfment_dash": mix((0, 0.8, burst(8, 500, 6000)), (0, 0.8, drop(0.1, 140, 70, 34)), (0.09, 0.8, burst(8, 500, 6000)), (0.09, 1, note(262, 0.22))),
+    "ligand_beacon": mix((0, 0.6, click(4)), (0, 1, note(330, 0.3)), (0.2, 0.55, note(330, 0.3)), (0.4, 0.3, note(330, 0.3)), (0, 0.6, drop(0.3, 110, 55, 14))),
+    "giant_cell": mix((0, 0.5, burst(10, 400, 6000)), (0, 1, purr(0.36, 72, 17, 200, 3000)), (0, 0.8, drop(0.34, 120, 52, 10))),
+    "combo_chamber": mix((0, 1, click(5, 900, 8000)), (0, 0.7, drop(0.08, 220, 120, 40)), (0.07, 1.1, click(6, 1200, 10000)), (0.07, 0.9, drop(0.12, 260, 120, 34))),
+    "bloodlust_momentum": mix(*[layer for i in range(4) for layer in ((i * 0.085, 0.7 + i * 0.12, drop(0.16, 110 + i * 14, 50, 22)), (i * 0.085, 0.5, click(4)))], (0.255, 0.8, purr(0.36, 98, 22, 400, 6000))),
+    "second_wind": mix((0, 0.5, click(3)), (0, 1, breath(0.4, 300, 6500)), (0.16, 0.8, swell(0.4, 175, 262))),
+    "affinity_maturation": mix((0, 0.6, click(3, 1500, 9000)), (0, 1, note(415, 0.24))),
+    "untouched_focus": mix((0, 0.45, click(3)), (0, 0.9, swell(0.55, 165, 247, 330)), (0.02, 0.5, note(165, 0.5))),
+    "held_breath": mix((0, 0.7, breath(0.2, 250, 3500)), (0.15, 1, click(4, 1500, 11000)), (0.15, 1, note(175, 0.26)), (0, 0.4, click(3))),
+    "savage_momentum": mix((0, 0.8, burst(12, 700, 9000)), (0, 1.1, purr(0.42, 88, 31, 300, 4500)), (0, 0.5, drop(0.3, 170, 70, 12))),
+    "meat_grinder": mix(*[(i * 0.028, 0.8 - i * 0.07, click(4, 700, 8000)) for i in range(7)], (0, 0.9, purr(0.26, 130, 36, 300, 4000))),
+    "tight_choke": mix((0, 0.8, click(5, 1100, 9000)), (0, 0.9, drop(0.14, 300, 130, 26)), (0.08, 0.7, click(3, 1700, 10000))),
+    "chemotaxis": mix((0, 0.5, click(3)), (0, 0.9, breath(0.1, 500, 6000)), (0.13, 0.9, breath(0.13, 500, 6000)), (0.13, 0.5, note(247, 0.2))),
+    # Ultimates that change you or the fight for a while.
+    "fever": mix((0, 1, blast(1.4)), (0, 1, drop(0.6, 130, 40, 7)), (0, 0.8, burst(40, 200, 5000)), (0.05, 1, crumble(0.9, 90, 500, 6000)), (0.05, 0.8, swell(1.0, 110, 131, 165))),
+    "regenerate": mix((0, 0.5, click(5)), (0, 0.8, drop(0.3, 90, 45, 14)), (0.22, 0.8, drop(0.3, 90, 45, 14)), (0.1, 1.2, swell(1.2, 131, 196, 262, 330)), (0.1, 0.4, breath(1.0, 250, 4000))),
+    "overdrive": mix((0, 1, blast(1.0)), (0, 0.9, burst(18, 600, 9000)), (0, 1.2, purr(0.9, 65, 24, 200, 5000)), (0.3, 0.8, drop(0.4, 150, 60, 9))),
+    "antibody_storm": mix((0, 0.9, blast(0.6)), *[(i * 0.05, 0.55 + 0.05 * i, click(5, 1200, 10000)) for i in range(9)], (0, 1, swell(0.8, 147, 220, 294)), (0, 0.7, breath(0.6, 300, 6500))),
+    "perfect_match": mix((0, 0.6, click(4)), (0, 1, note(220, 0.5)), (0.12, 0.6, click(4)), (0.12, 1, note(330, 0.5)), (0.24, 0.7, click(4)), (0.24, 1.1, note(440, 0.8)), (0.24, 0.8, note(110, 0.8))),
+    "rip_cord": mix(*[(i * 0.034, 0.5 + 0.05 * i, click(4, 800, 8000)) for i in range(10)], (0, 0.6, breath(0.36, 300, 6000)), (0.36, 1.2, blast(0.8)), (0.36, 1, drop(0.4, 170, 46, 14)), (0.36, 0.8, burst(16, 700, 9000))),
+}
+GAP = 0.12  # silence between two cues, so that one never leaks into the next
 LOOPS = {"room"}
 SOFT = {"beep", "chime", "vent", "room", "flatline", "alarm", "charge", "pulse"}  # the lobby stays calm: nothing above 1.8 kHz
 SLOW = SOFT | {"whoosh", "organ_heart", "organ_lungs", "organ_liver", "shock"}  # no crack
@@ -182,7 +261,7 @@ def spikes(a):
     return found
 
 
-def check(name, a):
+def check(name, a, cue=False):
     power = np.abs(np.fft.rfft(a)) ** 2
     hz = np.fft.rfftfreq(len(a), 1 / RATE)
     peak = hz[power.argmax()]
@@ -196,6 +275,9 @@ def check(name, a):
     assert high < 2, f"{name}: there is a high pitch in it"
     if name in SOFT:
         assert crack < 0.01, f"{name}: too bright for the lobby"
+    elif cue:
+        assert np.argmax(np.abs(a) > 0.12 * top) / RATE < 0.03, f"{name}: starts late"
+        assert crack > 0.008, f"{name}: muffled"
     elif name not in SLOW:
         assert attack < 4, f"{name}: takes {attack:.1f} ms to hit"
         assert crack > 0.04, f"{name}: muffled"
@@ -210,3 +292,16 @@ if __name__ == "__main__":
         a = finish(name, raw)
         check(name, a)
         wavfile.write(out / f"{name}.wav", RATE, (a * 32767).astype(np.int16))
+
+    sheet, at, times = [], 0.0, []
+    for name, raw in CUES.items():
+        a = finish(name, raw)
+        check(name, a, True)
+        times.append(f"\t{name} = {{ {at:.3f}, {at + len(a) / RATE:.3f} }},\n")
+        sheet += [a, np.zeros(int(GAP * RATE))]
+        at = sum(map(len, sheet)) / RATE
+    wavfile.write(out / "cues.wav", RATE, (np.concatenate(sheet) * 32767).astype(np.int16))
+    Path(__file__).parents[2].joinpath("src/shared/CueTimes.luau").write_text(
+        "--!strict\n-- Written by assets/audio/make_sfx.py: where each cue starts and ends in cues.wav, in seconds.\n"
+        "return {\n" + "".join(times) + "} :: { [string]: { number } }\n"
+    )
