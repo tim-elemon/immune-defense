@@ -1,13 +1,15 @@
 --!strict
--- Two switches for players who are overwhelmed by the arena: hold it still, and no tight clusters of bumps.
--- They show while you stand at a patient's bed. Stillness is for the whole squad, because the floor is shared;
+-- Switches for players who are overwhelmed by the arena (hold it still, no tight clusters of bumps), and for how much
+-- the screen shows (damage numbers, border). They show while you stand at a patient's bed. Stillness is for the whole squad, because the floor is shared;
 -- the smooth look is only on this device.
 local MaterialService = game:GetService("MaterialService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local Remotes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Remotes"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Comfort = require(Shared:WaitForChild("Comfort"))
+local Remotes = require(Shared:WaitForChild("Remotes"))
 local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 
 local me = Players.LocalPlayer
@@ -88,8 +90,8 @@ UiStyle.fitToScreen(gui, Vector2.new(900, 420))
 
 local panel = Instance.new("Frame")
 panel.AnchorPoint = Vector2.new(0.5, 1)
-panel.Position = UDim2.new(0.5, 0, 1, -18)
-panel.Size = UDim2.fromOffset(430, 128)
+panel.Position = UDim2.new(0.5, 0, 1, -18 - UiStyle.EDGE)
+panel.Size = UDim2.fromOffset(430, 220)
 panel.BackgroundColor3 = GLASS
 panel.BackgroundTransparency = 0.12
 panel.Parent = gui
@@ -120,10 +122,19 @@ local function switch(y: number, text: string, attr: string): () -> ()
 	button.Parent = panel
 	local rim = UiStyle.stroke(button, CYAN, 1.5, 0)
 	button.Activated:Connect(function()
-		setComfort:FireServer(attr, not me:GetAttribute(attr))
+		local values = Comfort.VALUES[attr]
+		local at = table.find(values, me:GetAttribute(attr) :: any) or 1
+		setComfort:FireServer(attr, values[at % #values + 1])
 	end)
 	return function()
-		local off = me:GetAttribute(attr) == true
+		local value = me:GetAttribute(attr) or Comfort.VALUES[attr][1]
+		if typeof(value) == "string" then
+			button.Text = string.upper(value)
+			button.TextColor3 = if value == "off" then OFF else CYAN
+			rim.Color = button.TextColor3
+			return
+		end
+		local off = value == true
 		local squad = attr == "ComfortStill" and not off and me:GetAttribute("OnBed") == "still"
 		button.Text = if off then "OFF" elseif squad then "OFF FOR SQUAD" else "ON"
 		button.TextColor3 = if off or squad then OFF else CYAN
@@ -133,6 +144,8 @@ end
 local rows = {
 	switch(32, "Arena movement", "ComfortStill"),
 	switch(78, "Clustered textures", "ComfortSmooth"),
+	switch(124, "Damage numbers", "ComfortNumbers"),
+	switch(170, "Screen border", "ComfortBorder"),
 }
 
 local function refresh()
@@ -141,7 +154,8 @@ local function refresh()
 		show()
 	end
 end
-for _, attr in { "OnBed", "ComfortStill", "ComfortSmooth" } do
+me:GetAttributeChangedSignal("OnBed"):Connect(refresh)
+for attr in Comfort.VALUES do
 	me:GetAttributeChangedSignal(attr):Connect(refresh)
 end
 refresh()

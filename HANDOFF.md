@@ -59,7 +59,9 @@ Studio & Git notes:
 | `src/shared/CombatMath.luau` | Pure math helpers (no `Vector3` global so Lune runs cleanly): hit resolution, weakpoint mult, reload/fire-rate scaling, B-Cell kill scaling & chain params, NKT hook range & 1s refund check, fire-rate check (`acceptShot`), 3D swim pose & obstacle steering |
 | `src/shared/Stages.luau` | 3 stages (`heart`, `lungs`, `liver`), organ max HP, `tough` multipliers, and `mix`: which pathogens come from which wave on, and how many of each |
 | `src/shared/Difficulty.luau` | Easy, Medium and Hard, multiplied by each organ's `tough` numbers in `Stages`: health, harm, speed, how much the organ regains between waves, DNA |
-| `src/client/Comfort.client.luau` | The two comfort switches shown at a bed: still arena (whole squad) and no clustered textures (this device only) |
+| `src/client/Comfort.client.luau` | The comfort switches shown at a bed. `src/shared/Comfort.luau` lists them with their allowed values; a new one needs an entry there and a row here, and is then checked, stored and carried along by itself |
+| `src/client/Border.client.luau` | The flesh around the screen (`Tuning.Border`). HUD pieces keep `UiStyle.EDGE` away from the edge because of it |
+| `src/client/DamageNumbers.client.luau` | The numbers over enemies. The server collects them in `tally` and sends them with the `Damage` remote (`Tuning.Numbers`) |
 | `src/shared/Progression.luau` | DNA costs, the ten levels, and every class's perks, gun and ultimates as data (`TRACKS`). `BUILT` says which levels work in the game yet; the others read "In development" |
 | `src/server/Progress.luau` | Saves DNA, choices and comfort switches (data store `Progress`, or `Progress_Studio` in Studio) |
 | `src/client/Loadout.client.luau` | Loadout screen, the small DNA helix in a match, the level-up note |
@@ -202,7 +204,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - Lobby: Beep `79663410255395`, Chime `77261442177365`, Ventilator `106014462352099`, Room hum `124400784521951`. From above the arena: Alarm `90291887976077`, Charge `122859532632060`, Shock `127992178018396`. Own heartbeat `82457526383421`. Defeat: Flatline `84664650169570`
 - Guns: Macrophage `87615039417429`, Neutrophil `124619454588365`, B-Cell `88380476225135`, NKT `110712166520716`, Mortar `101666682668426`, Spray `108465010929478`, Repeater `82676430165757`, Double Barrel `108240217792208`
 - Hit `85104445466635`, Weakpoint `127804572967614`, Kill `89848463272041`, Whoosh `78432040715013`, Land `106423285688749`, Reload `70969558609542`, Hook `124077584601916`, Footstep `127180965396646`
-- **Pickups and buffs:** all 41 cues are one upload, `139613269379520`. `src/shared/CueTimes.luau` (written by `make_sfx.py`) says where each lies in it, `Sfx.cue` plays one, `Chips.SOUND` says when. To change one: edit `CUES`, run the script, upload `cues.wav`, put the new id in `Sfx.IDS.cues`.
+- **Pickups and buffs:** all 42 cues are one upload, `125792995700410`. `src/shared/CueTimes.luau` (written by `make_sfx.py`) says where each lies in it, `Sfx.cue` plays one, `Chips.SOUND` says when. To change one: edit `CUES`, run the script, upload `cues.wav`, put the new id in `Sfx.IDS.cues`.
 - Organ damage: Heart `89344777619476`, Lungs `127469869554392`, Liver `128100524990138`
 
 ---
@@ -362,6 +364,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Turn the `Travel.read` trick off before tests, commits and saves.** It breaks the server tests, and saving with it on would send every player to the lab.
 - **An invisible wall reads as a bug.** Whatever stops the player has to be visible at that height.
 - **Many short sounds fit in one upload.** `AudioPlayer.PlaybackRegion` plays a piece of a file and stops at its end. It loads at once and needs one moderation check instead of forty.
+- **A border drawn once fits every screen:** the drawing is enlarged past the screen until only the wanted width shows, separately for width and height (`fit` in `Border.client.luau`).
+- **Per-frame damage must not become per-frame messages.** Burns and traps hurt every frame. `tally` adds them up and sends ten times a second, and at once only for a direct hit.
 - **Freeze an effect to judge it.** A beam lives 0.4 s and a screenshot takes longer. In Play, clone its parts into a folder on `DescendantAdded` and look at the copy. That showed at once that the first beam covered the crosshair.
 - **Big effects at the gun start a few studs ahead of the player's own camera** (`draw.beam`). Others see them whole.
 - **Tests of a changed rule can die of old age.** Two new tests failed only because the test player had been killed or the target stood outside the dish. Refill `hum.Health` and keep `Tuning.Lab.Ahead` inside the radius.
@@ -390,6 +394,9 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **A press always answers.** An ability that finds nothing says so in two words under the crosshair (`G.cue`), otherwise it feels broken. Clonal Strike did nothing silently when nobody was near the crosshair, and the user took it for not working.
 - **Big moments come in three beats: gather, throw, land.** Clonal Strike spins one antibody per marked species in front of the gun while the key is held, throws them in wide arcs, and stabs its targets nearest first with one deep hit each. A row of hits is heard and felt; ten at once is only noise. The damage waits for the antibody, so what you see is what happens.
 - **Reward the next kill, never the wait.** The player should always want to finish this enemy and get to the next. No perk, card or ultimate may pay for keeping an enemy alive, held or merely wounded (the user's rule after the first NKT perks did). Payoffs trigger on the kill, and bigger the faster it comes.
+- **The screen is an opening in flesh** (the user's wish, after Cruelty Squad). The border is always there, in every place: warm and in the class colour in the body, pale and cold in the hospital. It is part of the body too, so it breathes, sickens with the organ and flushes when you are hit.
+- **Being hit is loud, and says from where:** whole screen, edge, view and thud together. But never more than three full flashes a second.
+- **Damage numbers add up.** One number per enemy that grows, not a cloud. The user wants numbers here although the rest of the HUD avoids them.
 - **No perk may take the challenge away.** The user removed Bedside Manner for that. Strength is welcome when it has to be earned: by kills, aim, movement or a price in health.
 - **Power without a cap needs a price and a clock.** Second Wind stacks for ever, but it drains life faster and falls apart as soon as the kills or the health run out. It never kills.
 - **Abilities should work together:** acid on a trap, a bounce that leaves two spikes, a grapple that opens the next fight. Prefer this over a bigger number.

@@ -1,6 +1,7 @@
 --!strict
 -- Weight and feedback for the gun and camera: springs for recoil, sway and landings, plus the shooter's own
 -- tracers and splats, drawn at once instead of after a round trip to the server.
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -103,6 +104,16 @@ function GunFeel.kick(mode: any, ads: number)
 	local climb = 1.5 * mode.recoilPitch * F.Recoil * (1 - ads * 0.35)
 	punch(recoilPitch, climb)
 	punch(recoilYaw, climb * 0.35 * (math.random() * 2 - 1))
+end
+
+-- Being hit knocks the view aside. `side` is 1 for a hit from the right, `ahead` 1 for one from the front.
+function GunFeel.jolt(side: number, ahead: number, strength: number)
+	if not GuiService.ReducedMotionEnabled then
+		punch(roll, side * 0.09 * strength)
+		punch(recoilPitch, (0.02 + 0.05 * math.max(0, ahead)) * strength)
+		punch(recoilYaw, side * 0.05 * strength)
+		punch(kickBack, 0.3 * strength)
+	end
 end
 
 function GunFeel.onMove(kind: string, strength: number)

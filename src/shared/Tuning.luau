@@ -101,7 +101,7 @@ Tuning.Lab = {
 Tuning.Sound = {
 	Volume = 1,
 	Guns = 1, -- your own shots against everything else
-	Cards = 1, -- the sounds of pickups and buffs; 0 is silent
+	Cards = 1, -- the sounds of pickups and buffs, and the thud of being hit; 0 is silent
 	Ward = 1, -- the lobby's beeps, ventilators, chime and hum; 0 is silent
 	CutAbove = 16000, -- nothing above this pitch (Hz) is ever heard; lower is more muffled
 }
@@ -120,9 +120,30 @@ Tuning.Patient = {
 	Captions = true, -- what the doctors say, in writing
 }
 
+-- The flesh around the screen. Widths in pixels of a full-size window.
+Tuning.Border = {
+	Width = 44, -- 0 takes it away
+	Thin = 0.5, -- times that, for players who choose THIN at the bed
+	Phone = 0.55,
+	ClassTint = 0.4, -- 0 is plain flesh, 1 the colour of your class
+}
+
+-- The damage numbers.
+Tuning.Numbers = {
+	Size = 22, -- of an average one
+	Large = 1.5, -- times that, for players who choose LARGE at the bed
+	Life = 0.9, -- seconds after the last hit that counts towards it
+	Merge = 0.45, -- hits on one enemy that follow each other faster than this share a number
+	Most = 24, -- at once
+}
+
 -- What you see and hear when you are hurt.
 Tuning.Hurt = {
 	Flash = 1, -- strength of the red flash; 0 turns it off
+	Full = 0.5, -- of that, how much covers the whole screen; the rest is at the edges
+	Apart = 0.34, -- seconds between two flashes of the whole screen, for players sensitive to flicker
+	Jolt = 1, -- how hard the view is knocked aside; also off with Roblox's Reduce Motion setting
+	Thud = 1, -- loudness
 	Low = 0.35, -- share of your health where the edge closes in and your heart beats
 	Edge = 1, -- strength of that edge
 	Heartbeat = 1, -- loudness

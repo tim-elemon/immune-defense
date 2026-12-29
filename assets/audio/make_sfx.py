@@ -181,6 +181,8 @@ def purr(sec, hz, rate, low, high):
 
 # One for each pickup and buff. Notes climb when you gain something and stay on one pitch when something gets ready.
 CUES = {
+    # Being hit: a fist on a heavy sack, close by.
+    "hurt": mix((0, 1, drop(0.32, 130, 42, 20)), (0, 0.8, burst(22, 200, 4500)), (0.015, 0.7, noise(0.2, 60, 700, 6)), (0, 0.5, drop(0.18, 70, 34, 10))),
     # Things you pick up or get back.
     "antigen_tag": mix((0, 0.7, click(3)), (0, 1, note(294, 0.16)), (0.075, 0.6, click(3)), (0.075, 1.1, note(440, 0.34)), (0.09, 0.35, burst(9, 500, 4000))),
     "recycle": mix((0, 0.5, click(4)), (0, 0.8, breath(0.18, 300, 5000)), (0.12, 0.7, click(4)), (0.12, 1, note(392, 0.16)), (0.22, 1, note(262, 0.3))),

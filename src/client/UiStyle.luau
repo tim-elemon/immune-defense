@@ -5,7 +5,8 @@ local UserInputService = game:GetService("UserInputService")
 
 local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Feel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning")).Feel
+local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning"))
+local Feel = Tuning.Feel
 
 -- Inked-organic wine-crimson & cream UI theme adapted from hud.png & hudselection.png.
 local UiStyle = {}
@@ -60,6 +61,17 @@ UiStyle.COLORS = {
 	Danger = Color3.fromRGB(232, 68, 88), -- acute inflammatory crimson
 	BioPurple = Color3.fromRGB(178, 108, 238), -- phagocytic / ability violet
 }
+
+-- How far the HUD keeps from the screen's edge, on top of its own margin, because of the border (Border.client.luau).
+UiStyle.EDGE = math.round(
+	Tuning.Border.Width
+		* 0.7
+		* (
+			if UserInputService.PreferredInput == Enum.PreferredInput.Touch
+				then Tuning.Border.Phone * 0.5
+				else 1
+		)
+)
 
 UiStyle.FAST_TWEEN = TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 UiStyle.POP_TWEEN = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)

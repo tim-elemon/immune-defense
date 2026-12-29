@@ -30,12 +30,12 @@ gui.IgnoreGuiInset = true
 gui.DisplayOrder = 4
 gui.Enabled = false
 gui.Parent = me:WaitForChild("PlayerGui")
-UiStyle.fitToScreen(gui, Vector2.new(760, HEIGHT + 24))
+UiStyle.fitToScreen(gui, Vector2.new(760, HEIGHT + 24 + 2 * UiStyle.EDGE))
 
 local panel = UiStyle.glassPanel(
 	gui,
 	UDim2.fromOffset(WIDTH, HEIGHT),
-	UDim2.new(0, 16, 0.5, -HEIGHT / 2),
+	UDim2.new(0, 16 + UiStyle.EDGE, 0.5, -HEIGHT / 2),
 	18,
 	C.FleshBorder
 )

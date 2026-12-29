@@ -13,7 +13,7 @@ local Progression = require(Shared:WaitForChild("Progression"))
 type Saved = {
 	dna: { [string]: number },
 	picks: { [string]: { [string]: string } }, -- class -> level -> choice
-	comfort: { [string]: boolean },
+	comfort: { [string]: boolean | string },
 }
 type Profile = {
 	have: Saved, -- everything the player has, stored or not
@@ -116,7 +116,7 @@ function Progress.load(player: Player)
 	player:SetAttribute("ProgressState", if p.loaded then "ready" else "offline")
 end
 
-function Progress.comfort(player: Player): { [string]: boolean }
+function Progress.comfort(player: Player): { [string]: boolean | string }
 	local p = profiles[player]
 	return if p then p.have.comfort else {}
 end
@@ -129,7 +129,7 @@ local function put(player: Player, new: Saved)
 	end
 end
 
-function Progress.setComfort(player: Player, name: string, on: boolean)
+function Progress.setComfort(player: Player, name: string, on: boolean | string)
 	put(player, { dna = {}, picks = {}, comfort = { [name] = on } })
 end
 

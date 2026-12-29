@@ -17,14 +17,16 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 
 | # | What | Files | Canvas | What I do with it |
 |---|---|---|---|---|
+| 0 | **Screen border** (new, stand-in is in the game) | `border_left.png`, `border_right.png` in grey-white, the two halves of the screen. Flesh about 85 px deep, clear in the middle, meeting without a seam | 960 x 1080 each | Always there. Tinted by class, darkens as the organ dies, breathes, flushes red when you are hit. Draw to the very edge here; the outer half may be cut off |
 | 1 | **Patient monitor** | `organbar_frame.png` flesh frame with an open channel, and a calm spot at the right end for the pulse number | 1560 x 200 | Sits top centre and squirms, harder as the organ weakens. I draw the live heart trace in the channel |
 | | | `organbar_fill.png` blood or tissue filling the whole channel | 1560 x 200 | Cut off from the right as health drops; tinted pale, then dark red |
 | | | `organbar_damage.png` cracks and wounds over the whole bar | 1560 x 200 | Fades in as health is lost |
-| 2 | **Organ icons** | `organ_heart.png`, `organ_lungs.png`, `organ_liver.png` | 256 x 256 | At the left end of the bar; beats, breathes or churns with the arena |
+| 2 | **Organ icons** | `organ_heart.png`, `organ_lungs.png`, `organ_liver.png`; later also `organ_mouth.png`, `organ_kidneys.png`, `organ_brain.png`, `organ_eyes.png` | 256 x 256 | At the left end of the bar; beats, breathes or churns with the arena |
 | 3 | **Enemies left** | `enemycount.png` a small germ or blob, calm in the middle | 320 x 200 | The number goes on it; it jumps when an enemy dies |
 | 4 | **Crosshair** | `crosshair_rifle.png`, `crosshair_smg.png`, `crosshair_sniper.png`, `crosshair_shotgun.png` in grey-white | 192 x 192 | Opens with recoil, tinted by ammo type |
 | 5 | **Hit marker** | `hit.png`, `hit_weak.png`, `hit_kill.png` | 192 x 192 | Pops and turns on every hit |
 | 6 | **Dash charges** | `dash_full.png`, `dash_empty.png` one droplet | 64 x 64 | One per dash; refills by growing |
+| 6b | **Damage digits** (new) | `digits.png` the digits 0 to 9 in one row, grey-white with a thick ink line, each in a 96 px cell | 960 x 128 | Pop out of the enemies you hit; tinted, gold on weak points |
 | 7 | **Enemy health bar** | `enemybar_frame.png`, `enemybar_fill.png` (grey-white) | 512 x 96 | Floats over each enemy; the fill shrinks and is tinted |
 
 ## 2. Now and then in a fight
@@ -37,6 +39,7 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 | 11 | **Sniper scope** | `scope.png` a ring, clear in the middle, dark outside | 1080 x 1080 | Fills the screen height; the ring tightens as you aim |
 | 12 | **Rally buff** | `rally.png` | 660 x 100 | Under the organ bar; empties as the buff runs out |
 | 13 | **Hurt edge** | `hurt_vignette.png` flesh or blood creeping in, clear in the middle | 1920 x 1080 | New. Fades in with damage, beats when you are nearly dead |
+| 13a | **Hit direction** (new) | `hurt_side.png` torn flesh along the top edge, clear below | 1920 x 1080 | Turned to the side a hit came from |
 | 13b | **Patient alert** | `patient_alert.png` | 1160 x 130 | Under the monitor: PATIENT CRITICAL, CARDIAC ARREST; beats with the pulse |
 | 14 | **Key caps** | `keycap.png` | 96 x 80 | Behind F, 1, 2 and 3 |
 | 14b | **Status chips** | `chip_<card>.png`, for example `chip_engulf.png`; as many or few as you like | 128 x 128 | Round, in the row above the ability. Emoji stand in for them now; the names are in `src/shared/Chips.luau` |
@@ -48,6 +51,22 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 | 14h | **Mark on an enemy** (new, B-Cell) | `mark_enemy.png` in grey-white | 96 x 96 | Floats over every marked enemy, seen through walls |
 | 14i | **Hold bar** (new, B-Cell) | `hold_frame.png`, `hold_fill.png` | 192 x 36 | Under the crosshair while you hold Clonal Strike |
 | 14j | **Weak point ring** (new) | `weak_ring.png` in grey-white | 192 x 192 | On every weak point during Perfect Match, seen through walls |
+
+### For the objectives and events (being built now, step by step)
+
+| # | What | Files | Canvas | What I do with it |
+|---|---|---|---|---|
+| O1 | **Objective panel** | `objective_panel.png` with a calm middle and a round spot at the left for the icon | 1050 x 240 | Under the patient monitor. I write the task and the time and fill a ring around the icon |
+| O2 | **Objective icons** | `obj_second_front.png`, `obj_hemorrhage.png`, `obj_oxygen_run.png`, `obj_tumor.png`, `obj_gene_splice.png`, `obj_nerve_relay.png`, `obj_plaque.png`, `obj_pacemaker.png` | 192 x 192 | In the panel and on the markers |
+| O3 | **Marker** | `marker.png` in grey-white, pointing down | 128 x 160 | Floats over holes, nodes and terminals, seen through walls |
+| O4 | **Use button** | `use.png`, and `use_ring.png` in grey-white | 192 x 192 each | "Hold E" at something you can use. The ring fills while you hold |
+| O5 | **What you carry** | `carry_cell.png` a red blood cell | 256 x 256 | Above the ability while you carry it |
+| O6 | **Second organ's health** | `node_frame.png`, `node_fill.png` | 900 x 120 | Under the monitor during Second Front |
+| O7 | **Gene Splice puzzle** | `splice_panel.png` calm inside; `base_a.png`, `base_t.png`, `base_c.png`, `base_g.png`, `base_gap.png` | 1500 x 900; 160 x 160 each | The bases sit in two rows on a strand. A and T must look like partners, and so must C and G. These may contain their letter |
+| E1 | **Event banners** | `event_good.png`, `event_neutral.png`, `event_bad.png` | 1500 x 420 | Swells in between two waves. I write the name and what it does |
+| E2 | **Event icons** | `ev_<name>.png`: optimal_treatment, super_immune, vaccination, adrenaline, transfusion, seizure, growth_spurt, blackout, side_effects, placebo, inflammation, adaptation, zebra, misdiagnosis, ulcer | 256 x 256 | On the banner, and small beside the monitor while the event lasts |
+| E3 | **Boss health bar** | `boss_frame.png`, `boss_fill.png` | 1500 x 150 | For the Zebra Disease. The name goes above it |
+| E4 | **Under water** | `flood.png` ripples and bubbles at the edges, clear in the middle | 1920 x 1080 | Over the picture during Severe Inflammation |
 
 ## 3. Full screens
 
@@ -65,7 +84,7 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 |---|---|---|---|---|
 | 20 | **Patient board** | `chart_board.png` | 1240 x 740 | Above each bed: name, illnesses and countdown |
 | 21 | **Waiting pad** | `pad.png` a round floor marking in grey-white | 1024 x 1024 | On the floor at each bed; turns, and fills with the countdown |
-| 22 | **Ward signs** | `ward_heart.png`, `ward_lungs.png`, `ward_liver.png` | 900 x 160 | Hang over each ward |
+| 22 | **Ward signs** | `ward_heart.png`, `ward_lungs.png`, `ward_liver.png`; later also `ward_mouth.png`, `ward_kidneys.png`, `ward_brain.png`, `ward_eyes.png` | 900 x 160 | Hang over each ward |
 | 23 | **Tube plate** | `tube_plate.png` | 840 x 420 | In front of each cell and enemy tube |
 | 24 | **Class menu** | `menu_panel.png` | 1960 x 1024 | Dr. Ryan's comparison, and Dr. Bernstein's organ scan |
 | 25 | **Class portraits** | `portrait_macrophage.png`, `portrait_neutrophil.png`, `portrait_bcell.png`, `portrait_nkt.png` | 512 x 512 | In the class menu |
@@ -75,9 +94,9 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 | 26d | **Loadout screen** (new) | `loadout_panel.png` | 2892 x 1530 | Cell tubes and Dr. Ryan open it. I draw the big DNA strand at the left |
 | 26e | **Level nodes** (new) | `node.png`, `node_locked.png`, `node_selected.png` in grey-white | 216 x 174 | Ten in a row, one per level |
 | 26f | **Perk card** (new) | `perk_card.png`, `perk_card_selected.png` in grey-white | 756 x 618 | Three side by side under the levels |
-| 26g | **Comfort panel** (new) | `comfort_panel.png` | 1290 x 384 | Two on/off switches at the bottom of the lobby screen |
+| 26g | **Comfort panel** (changed) | `comfort_panel.png` | 1290 x 660 | Four switches at the bottom of the lobby screen |
 | 27 | **Wall posters** | `poster_1.png` and on, anything you like | 1300 x 540 | On the walls; these may contain text |
 
 ## 5. Phone buttons
 
-One canvas of 256 x 256 each, round, in grey-white: `touch_fire.png`, `touch_aim.png`, `touch_jump.png`, `touch_slide.png`, `touch_dash.png`, `touch_reload.png`, `touch_auto.png`. They shrink a little when pressed and light up while active.
+One canvas of 256 x 256 each, round, in grey-white: `touch_fire.png`, `touch_aim.png`, `touch_jump.png`, `touch_slide.png`, `touch_dash.png`, `touch_reload.png`, `touch_auto.png`, `touch_use.png`. They shrink a little when pressed and light up while active.

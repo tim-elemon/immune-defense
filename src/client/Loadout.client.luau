@@ -383,8 +383,13 @@ toastGui.IgnoreGuiInset = true
 toastGui.Enabled = false
 toastGui.Parent = playerGui
 UiStyle.fitToScreen(toastGui, Vector2.new(900, 420))
-local toast =
-	UiStyle.glassPanel(toastGui, UDim2.fromOffset(430, 62), UDim2.new(0.5, -215, 0, 116), 18, nil)
+local toast = UiStyle.glassPanel(
+	toastGui,
+	UDim2.fromOffset(430, 62),
+	UDim2.new(0.5, -215, 0, 116 + UiStyle.EDGE),
+	18,
+	nil
+)
 local toastTitle = label(toast, "", 0, 8, 430, 24, UiStyle.FONT_TITLE, 20, UiStyle.COLORS.Gold)
 local toastText = label(toast, "", 0, 33, 430, 20, UiStyle.FONT_BODY, 15, UiStyle.COLORS.Text)
 toastTitle.TextXAlignment = Enum.TextXAlignment.Center

@@ -28,6 +28,7 @@ local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 
 local C = UiStyle.COLORS
+local EDGE = UiStyle.EDGE
 local player = Players.LocalPlayer
 local camera = Workspace.CurrentCamera
 local fireRemote = Remotes.waitFor("FireShot")
@@ -210,8 +211,13 @@ modalUnlock.ZIndex = 1
 modalUnlock.Parent = screenGui
 
 -- TOP CENTER: Inked-organic wave & organ capsule pill.
-local topPill =
-	UiStyle.glassPanel(screenGui, UDim2.fromOffset(520, 58), UDim2.new(0.5, -260, 0, 18), 16, nil)
+local topPill = UiStyle.glassPanel(
+	screenGui,
+	UDim2.fromOffset(520, 58),
+	UDim2.new(0.5, -260, 0, 18 + EDGE),
+	16,
+	nil
+)
 topPill.Name = "TopPill"
 UiStyle.addDroplets(topPill, 2)
 
@@ -251,7 +257,7 @@ organStrip.Parent = topPill
 local rallyChip = UiStyle.glassPanel(
 	screenGui,
 	UDim2.fromOffset(220, 24),
-	UDim2.new(0.5, -110, 0, 172),
+	UDim2.new(0.5, -110, 0, 172 + EDGE),
 	12,
 	C.Gold
 )
@@ -272,7 +278,7 @@ local SharedWaves = require(Shared:WaitForChild("WaveState"))
 local combatLeft = Instance.new("Frame")
 combatLeft.Name = "Vitals"
 combatLeft.Size = UDim2.fromOffset(316, 176)
-combatLeft.Position = UDim2.new(0, 22, 1, -188)
+combatLeft.Position = UDim2.new(0, 22 + EDGE, 1, -188 - EDGE)
 combatLeft.BackgroundTransparency = 1
 combatLeft.Visible = false
 combatLeft.Parent = screenGui
@@ -366,7 +372,7 @@ hotbarFrame.Parent = screenGui
 
 local keyStrip = Instance.new("TextLabel")
 keyStrip.Size = UDim2.fromOffset(560, 18)
-keyStrip.Position = UDim2.new(0.5, -280, 1, -22)
+keyStrip.Position = UDim2.new(0.5, -280, 1, -22 - EDGE)
 keyStrip.BackgroundTransparency = 1
 keyStrip.TextColor3 = C.Muted
 keyStrip.Font = UiStyle.FONT_TITLE
@@ -379,7 +385,7 @@ keyStrip.Parent = screenGui
 local adaptSidebar = UiStyle.glassPanel(
 	screenGui,
 	UDim2.fromOffset(214, 34),
-	UDim2.new(0, 20, 0, 108),
+	UDim2.new(0, 20 + EDGE, 0, 108 + EDGE),
 	14,
 	C.FleshBorder
 )
@@ -468,7 +474,7 @@ local function rebuildHotbar(classId: string, activeModeId: string)
 	local gap = 10
 	local totalW = count * slotW + math.max(0, count - 1) * gap
 	hotbarFrame.Size = UDim2.fromOffset(totalW, 108)
-	hotbarFrame.Position = UDim2.new(0.5, -totalW / 2, 1, -124)
+	hotbarFrame.Position = UDim2.new(0.5, -totalW / 2, 1, -124 - EDGE)
 
 	for i, modeId in def.modeOrder do
 		local mode =
@@ -557,7 +563,7 @@ local AMMO_TOP_FRACS =
 local ammoCard = Instance.new("Frame")
 ammoCard.Name = "AmmoBeltHud"
 ammoCard.Size = UDim2.fromOffset(AMMO_W, AMMO_H)
-ammoCard.Position = UDim2.new(1, -100, 1, -248)
+ammoCard.Position = UDim2.new(1, -100 - EDGE, 1, -248 - EDGE)
 ammoCard.BackgroundTransparency = 1
 ammoCard.Visible = false
 ammoCard.Parent = screenGui
@@ -1684,7 +1690,7 @@ local function refreshHud()
 		enemyBadge.Visible = false
 		organStrip.Visible = false
 		topPill.Size = UDim2.fromOffset(260, 36)
-		topPill.Position = UDim2.new(0.5, -130, 0, 18)
+		topPill.Position = UDim2.new(0.5, -130, 0, 18 + EDGE)
 	elseif phase == "Waiting" then
 		local wt = (Workspace:GetAttribute("ShiftWaitTimer") or 0) :: number
 		topTitle.Text = if wave == 0
@@ -1698,7 +1704,7 @@ local function refreshHud()
 		enemyBadge.TextColor3 = C.Ink
 		organStrip.Visible = true
 		topPill.Size = UDim2.fromOffset(440, 84)
-		topPill.Position = UDim2.new(0.5, -220, 0, 18)
+		topPill.Position = UDim2.new(0.5, -220, 0, 18 + EDGE)
 	elseif phase == "Adaptation" then
 		topTitle.Text = `ADAPTATION · {wave}/{total}`
 		enemyBadge.Visible = true
@@ -1718,7 +1724,7 @@ local function refreshHud()
 		enemyBadge.TextColor3 = C.Text
 		organStrip.Visible = true
 		topPill.Size = UDim2.fromOffset(440, 84)
-		topPill.Position = UDim2.new(0.5, -220, 0, 18)
+		topPill.Position = UDim2.new(0.5, -220, 0, 18 + EDGE)
 	end
 
 	local modeId = tostring(player:GetAttribute("AmmoMode") or "Phagocyte")

@@ -24,6 +24,7 @@ local NAMES = {
 	"RerollAdaptations",
 	"Moved",
 	"Fx",
+	"Damage",
 	"OrganHit",
 }
 

@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Adaptations = require(Shared:WaitForChild("Adaptations"))
 local Boarding = require(Shared:WaitForChild("Boarding"))
 local Classes = require(Shared:WaitForChild("Classes"))
+local Comfort = require(Shared:WaitForChild("Comfort"))
 local CombatMath = require(Shared:WaitForChild("CombatMath"))
 local Flesh = require(Shared:WaitForChild("Flesh"))
 local Progression = require(Shared:WaitForChild("Progression"))
@@ -37,6 +38,7 @@ local Assets = ReplicatedStorage:FindFirstChild("Assets")
 local VIS_FLIP = CFrame.Angles(0, math.rad(180), 0)
 
 type EnemyEntity = {
+	no: number, -- tells the clients which numbers belong together
 	model: Model,
 	primary: BasePart,
 	visual: Model?,
@@ -865,6 +867,7 @@ local function playerSpots(): { Vector3 }
 end
 
 -- `isDummy`: it lives in the lab and counts for nothing. `real`: with the health it has in a match.
+local enemyCount = 0
 local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean?, real: boolean?)
 	local def = WaveState.ENEMIES[enemyId]
 	if not def then
@@ -976,7 +979,9 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	-- Adorn to visible weakpoint so BillboardGui is never culled when Body hitbox is invisible.
 	local hpFill = makeHealthBar(weakpoint, 1.85 * scale + 1.6, def.label)
 	local now = Workspace:GetServerTimeNow()
+	enemyCount += 1
 	table.insert(enemies, {
+		no = enemyCount,
 		model = model,
 		primary = body,
 		visual = visualClone,
@@ -1208,6 +1213,45 @@ local function applyKillRewards(owner: Player, enemy: EnemyEntity, now: number, 
 	end
 end
 
+-- What each player's hits did, for the numbers that pop out of the enemies. It goes out after the step with a direct
+-- hit, and otherwise ten times a second, so that burns and traps do not send something every frame.
+local tallies: { [Player]: { [number]: { any } } } = {}
+local tallyDue, tallySentAt = false, 0
+local function tally(
+	player: Player,
+	enemy: EnemyEntity,
+	amount: number,
+	weak: boolean,
+	direct: boolean
+)
+	if player:GetAttribute("ComfortNumbers") == "off" then
+		return
+	end
+	local mine = tallies[player] or {}
+	tallies[player] = mine
+	local at = enemy.primary.Position
+	local entry = mine[enemy.no] or { enemy.no, at, 0, false }
+	mine[enemy.no] = entry
+	entry[2], entry[3], entry[4] = at, entry[3] + amount, entry[4] or weak
+	tallyDue = tallyDue or direct
+end
+local function sendTallies(now: number)
+	if not tallyDue and now - tallySentAt < 0.1 then
+		return
+	end
+	tallyDue, tallySentAt = false, now
+	for player, mine in tallies do
+		local list = {}
+		for _, entry in mine do
+			table.insert(list, entry)
+		end
+		if player.Parent then
+			remotes.Damage:FireClient(player, list)
+		end
+	end
+	table.clear(tallies)
+end
+
 -- Damage from anything but a shot. True if it killed: the enemy is then gone from the list.
 local function hurtEnemy(enemy: EnemyEntity, damage: number, by: Player?, now: number): boolean
 	local index = table.find(enemies, enemy)
@@ -1215,6 +1259,9 @@ local function hurtEnemy(enemy: EnemyEntity, damage: number, by: Player?, now: n
 		return false
 	end
 	enemy.hp = math.max(0, enemy.hp - damage)
+	if by then
+		tally(by, enemy, damage, false, damage >= 3)
+	end
 	updateHealthBar(enemy, now)
 	if Lab.spares(enemy) or enemy.hp > 0 then
 		return false
@@ -1404,6 +1451,9 @@ local function applyEnemyDamage(
 	local wasWebbed = enemy.trapStunnedBy ~= nil and enemy.rootUntil > now
 	local pos = enemy.primary.Position
 	enemy.hp = math.max(0, enemy.hp - hit.damage)
+	if hit.damage > 0 then
+		tally(owner, enemy, hit.damage, hit.weakpoint, true)
+	end
 	updateHealthBar(enemy, now)
 
 	if not Lab.spares(enemy) and enemy.hp <= 0 then
@@ -1609,7 +1659,8 @@ local function beginReload(player: Player, data: PlayerData)
 	syncPlayerAmmo(player, data)
 end
 
-local function hurtPlayer(player: Player, hum: Humanoid, amount: number, now: number)
+-- `from` is where the hit came from.
+local function hurtPlayer(player: Player, hum: Humanoid, amount: number, now: number, from: Vector3)
 	local data = playerData[player]
 	if data then
 		if call(player, data, "guard", amount, now) then
@@ -1618,7 +1669,7 @@ local function hurtPlayer(player: Player, hum: Humanoid, amount: number, now: nu
 		data.lastDamagedAt = now
 	end
 	hum:TakeDamage(amount)
-	remotes.Fx:FireClient(player, "hurt", amount)
+	remotes.Fx:FireClient(player, "hurt", amount, from)
 end
 
 -- Aspergillus goes off next to a player. Nobody gets the kill.
@@ -1633,7 +1684,7 @@ local function burst(index: number, now: number)
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		if root and hum and hum.Health > 0 then
 			if (root.Position - at).Magnitude <= Tuning.Enemies.BurstRadius then
-				hurtPlayer(player, hum, enemy.playerDamage, now)
+				hurtPlayer(player, hum, enemy.playerDamage, now, at)
 			end
 		end
 	end
@@ -2143,7 +2194,7 @@ remotes.Moved.OnServerEvent:Connect(function(player, kind)
 end)
 
 remotes.SetComfort.OnServerEvent:Connect(function(player, name, on)
-	if (name == "ComfortStill" or name == "ComfortSmooth") and typeof(on) == "boolean" then
+	if Comfort.allows(name, on) then
 		player:SetAttribute(name, on)
 		Progress.setComfort(player, name, on)
 	end
@@ -3047,7 +3098,7 @@ RunService.Heartbeat:Connect(function(dt)
 					hit = true
 					break
 				elseif (nextPos - rt.Position).Magnitude <= 3.6 then
-					hurtPlayer(p, h, ep.damage, now)
+					hurtPlayer(p, h, ep.damage, now, ep.pos - ep.vel)
 					fx("blast", nextPos, 3.0, ep.part.Color)
 					hit = true
 					break
@@ -3193,6 +3244,7 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
+	sendTallies(now)
 	Lab.step(G, now)
 	-- What they swim for when no player is near.
 	local home = if world.organPart then world.organPart.Position else world.labCenter
@@ -3428,7 +3480,7 @@ RunService.Heartbeat:Connect(function(dt)
 					enemy.lastAttackTime = now
 					enemy.model:SetAttribute("AttackKind", "melee")
 					enemy.model:SetAttribute("AttackPulseAt", now)
-					hurtPlayer(targetPlayer, hum, enemy.playerDamage, now)
+					hurtPlayer(targetPlayer, hum, enemy.playerDamage, now, enemy.basePos)
 				end
 			end
 		elseif

@@ -7,6 +7,7 @@ local Boarding = require("../src/shared/Boarding")
 local Chips = require("../src/shared/Chips")
 local Classes = require("../src/shared/Classes")
 local CombatMath = require("../src/shared/CombatMath")
+local Comfort = require("../src/shared/Comfort")
 local Difficulty = require("../src/shared/Difficulty")
 local Progression = require("../src/shared/Progression")
 local Stages = require("../src/shared/Stages")
@@ -298,6 +299,7 @@ local function boot(joinData, count, forged)
 		CombatMath = CombatMath,
 		Difficulty = Difficulty,
 		Progression = Progression,
+		Comfort = Comfort,
 		Flesh = {
 			floorOffset = function()
 				return 0
@@ -625,7 +627,32 @@ local function away()
 	root().Position = Vector3.new(0, 0, 400)
 end
 
+-- Damage numbers: a weak point hit says so, hits on one enemy between two messages add up, and "off" sends nothing.
 local list = lab("Macrophage", "sticky_pseudopods")
+send("SwitchAmmo", "Phagocyte")
+step(1)
+fired.Damage = nil
+shoot(weak(list[2]))
+assert(not fired.Damage, "it goes out with the next step")
+step(0.01)
+local told = fired.Damage[1][1]
+local phagocyte = Classes.getMode("Macrophage", "Phagocyte")
+assert(told[4] == true and told[3] == phagocyte.damage * CombatMath.WEAKPOINT_MULT)
+step(1)
+shoot(body(list[2]))
+step(0.01)
+assert(fired.Damage[1][1][1] == told[1] and fired.Damage[1][1][4] == false, "the same enemy")
+send("SetComfort", "ComfortNumbers", "enormous")
+assert(player:GetAttribute("ComfortNumbers") == "small", "only the values on offer")
+send("SetComfort", "ComfortNumbers", "off")
+fired.Damage = nil
+step(1)
+shoot(body(list[2]))
+step(0.2)
+assert(fired.Damage == nil and player:GetAttribute("ComfortNumbers") == "off")
+send("SetComfort", "ComfortNumbers", "small")
+
+list = lab("Macrophage", "sticky_pseudopods")
 send("SwitchAmmo", "Cytokine")
 local before = apart(list[1], list[2])
 shoot(body(list[1]))
@@ -1738,12 +1765,21 @@ local function waveSize(difficulty)
 		squad = 1,
 		difficulty = difficulty,
 		still = true,
-		comfort = { ["1"] = { ComfortStill = true, ComfortSmooth = true } },
+		comfort = {
+			["1"] = {
+				ComfortStill = true,
+				ComfortSmooth = true,
+				ComfortNumbers = "large",
+				ComfortBorder = 7,
+			},
+		},
 	})
 	step(0.1)
 	step(3)
 	step(1)
 	assert(workspace:GetAttribute("ArenaStill") and player:GetAttribute("ComfortSmooth"))
+	assert(player:GetAttribute("ComfortNumbers") == "large", "the switches travel along")
+	assert(player:GetAttribute("ComfortBorder") == "thick", "forged ones do not")
 	return workspace:GetAttribute("RemainingSpawns") + #liveEnemies()
 end
 assert(waveSize("hard") > waveSize("easy"), "a hard bed must have more enemies")
