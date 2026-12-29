@@ -1544,6 +1544,8 @@ local function addStylizedOrganPreview(vp: ViewportFrame, stageId: string)
 			Vector3.new(1.4, -0.2, 0.1),
 			Color3.fromRGB(186, 98, 72)
 		)
+	elseif stageId == "heart" then
+		addPart(Vector3.new(2.6, 3.2, 2.4), Vector3.zero, Color3.fromRGB(196, 74, 88))
 	end
 	m.Parent = vp
 	if vp.CurrentCamera then
@@ -1567,14 +1569,12 @@ for idx, stDef in SharedStages.LIST do
 		card,
 		UDim2.new(1, -24, 0, 92),
 		UDim2.fromOffset(12, 10),
-		if stDef.id == "heart" then "OrganModel" else nil,
+		nil,
 		1.95,
 		stageBgMap[stDef.id]
 	)
 	arenaVp.ZIndex = 7
-	if stDef.id ~= "heart" then
-		addStylizedOrganPreview(arenaVp, stDef.id)
-	end
+	addStylizedOrganPreview(arenaVp, stDef.id)
 	local shapeTag = Instance.new("TextLabel")
 	shapeTag.Size = UDim2.new(1, -12, 0, 22)
 	shapeTag.Position = UDim2.fromOffset(6, 64)

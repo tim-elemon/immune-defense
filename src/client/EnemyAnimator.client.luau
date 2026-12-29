@@ -37,50 +37,6 @@ type TrackedEnemy = {
 local tracked: { [Model]: TrackedEnemy } = {}
 local VIS_FLIP = CFrame.Angles(0, math.rad(180), 0)
 
-type BioInst = {
-	inst: Instance,
-	kind: string,
-	phase: number,
-	baseCf: CFrame,
-}
-local bioParts: { BioInst } = {}
-
-local function registerBio(inst: Instance)
-	local kind = inst:GetAttribute("BioPulse")
-	if typeof(kind) ~= "string" then
-		return
-	end
-	local ph = (inst:GetAttribute("BioPhase") or 0) :: number
-	if inst:IsA("BasePart") then
-		table.insert(bioParts, {
-			inst = inst,
-			kind = kind,
-			phase = ph,
-			baseCf = inst.CFrame,
-		})
-	elseif inst:IsA("Model") then
-		table.insert(bioParts, {
-			inst = inst,
-			kind = kind,
-			phase = ph,
-			baseCf = inst:GetPivot(),
-		})
-	end
-end
-
-local function rescanArenaBio()
-	table.clear(bioParts)
-	local arena = Workspace:FindFirstChild("ImmuneArena")
-	if not arena then
-		return
-	end
-	for _, d in arena:GetDescendants() do
-		registerBio(d)
-	end
-	-- Generated detail arrives after the arena itself.
-	arena.DescendantAdded:Connect(registerBio)
-end
-
 local GLOWING_TISSUE: { MaterialVariant } = {}
 for _, name in { "CardiacTissue", "AlveolarMembrane", "HepaticTissue" } do
 	local tissue = MaterialService:FindFirstChild(name)
@@ -88,13 +44,6 @@ for _, name in { "CardiacTissue", "AlveolarMembrane", "HepaticTissue" } do
 		table.insert(GLOWING_TISSUE, tissue)
 	end
 end
-
-rescanArenaBio()
-Workspace.ChildAdded:Connect(function(ch)
-	if ch.Name == "ImmuneArena" then
-		task.defer(rescanArenaBio)
-	end
-end)
 
 local function extractYaw(look: Vector3): number
 	return math.atan2(-look.X, -look.Z)
@@ -252,8 +201,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	-- The same pulse that moves the arena also moves the heart and flushes the capillaries.
-	local tNow = time()
+	-- The same pulse that moves the arena also flushes the capillaries.
 	local stageId = tostring(Workspace:GetAttribute("StageId") or "heart")
 	local still = Workspace:GetAttribute("ArenaStill") == true
 	local pulse = if still
@@ -264,19 +212,5 @@ RunService.RenderStepped:Connect(function(dt)
 		)
 	for _, tissue in GLOWING_TISSUE do
 		tissue.EmissiveStrength = Tuning.Visuals.VeinGlow * (1 + pulse * Tuning.Visuals.VeinPulse)
-	end
-	for i = #bioParts, 1, -1 do
-		local bp = bioParts[i]
-		if not bp.inst.Parent then
-			table.remove(bioParts, i)
-			continue
-		end
-		if bp.kind == "heartbeat" and bp.inst:IsA("Model") then
-			bp.inst:PivotTo(bp.baseCf * CFrame.new(0, pulse, 0))
-		elseif bp.kind == "sway" and not still and bp.inst:IsA("BasePart") then
-			local sx = math.sin(tNow * 0.72 + bp.phase) * 0.06
-			local sz = math.cos(tNow * 0.58 + bp.phase) * 0.06
-			bp.inst.CFrame = bp.baseCf * CFrame.Angles(sx, 0, sz)
-		end
 	end
 end)

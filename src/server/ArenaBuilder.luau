@@ -1019,8 +1019,6 @@ end
 
 local function placeOrganObjective(
 	arena: Folder,
-	assets: Instance?,
-	stage: Stages.StageDef,
 	pos: Vector3,
 	pedColor: Color3,
 	coreColor: Color3,
@@ -1049,18 +1047,6 @@ local function placeOrganObjective(
 		Enum.Material.SmoothPlastic,
 		true
 	)
-
-	if stage.id == "heart" then
-		local organTpl = assets and assets:FindFirstChild("OrganModel")
-		if organTpl and organTpl:IsA("Model") then
-			organ.Transparency = 1
-			local visual = organTpl:Clone()
-			visual.Name = "OrganVisual"
-			visual:PivotTo(CFrame.new(pos.X, pos.Y - 2.6, pos.Z))
-			visual:SetAttribute("BioPulse", "heartbeat")
-			visual.Parent = arena
-		end
-	end
 
 	local heartLight = Instance.new("PointLight")
 	heartLight.Color = lightColor
@@ -1251,7 +1237,6 @@ function ArenaBuilder.buildWorld(
 		}
 	end
 
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local stage = Stages.getById(stageId)
 	local organPart: BasePart
 
@@ -1276,8 +1261,6 @@ function ArenaBuilder.buildWorld(
 		)
 		organPart = placeOrganObjective(
 			arena,
-			assets,
-			stage,
 			Vector3.new(0, ArenaBuilder.getFloorY("lungs", 0, 0) + 4.0, 0),
 			Color3.fromRGB(132, 96, 112),
 			Color3.fromRGB(196, 128, 152),
@@ -1305,8 +1288,6 @@ function ArenaBuilder.buildWorld(
 		)
 		organPart = placeOrganObjective(
 			arena,
-			assets,
-			stage,
 			Vector3.new(0, ArenaBuilder.getFloorY("liver", 0, 0) + 4.0, 0),
 			Color3.fromRGB(134, 84, 66),
 			Color3.fromRGB(186, 106, 76),
@@ -1334,8 +1315,6 @@ function ArenaBuilder.buildWorld(
 		)
 		organPart = placeOrganObjective(
 			arena,
-			assets,
-			stage,
 			Vector3.new(0, ArenaBuilder.getFloorY("heart", 0, 0) + 4.0, 0),
 			Color3.fromRGB(122, 62, 76),
 			Color3.fromRGB(194, 78, 98),
