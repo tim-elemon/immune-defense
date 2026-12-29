@@ -57,7 +57,7 @@ local function tag(enemy: Instance)
 		new.Name = "CloneMark"
 		new.AlwaysOnTop = true
 		new.LightInfluence = 0
-		new.Size = UDim2.fromOffset(13, 13)
+		new.Size = UDim2.fromOffset(20, 20)
 		new.StudsOffsetWorldSpace = Vector3.new(0, 1.6 * def.sizeScale + 1, 0)
 		local gem = Instance.new("Frame")
 		gem.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -67,6 +67,7 @@ local function tag(enemy: Instance)
 		gem.BackgroundColor3 = C.Accent
 		gem.Parent = new
 		UiStyle.stroke(gem, C.Ink, 1.5, 0.1)
+		new.Adornee = enemy:WaitForChild("Body", 5) :: BasePart -- on a model alone it would not show
 		new.Parent = enemy
 		tags[enemy] = new
 	elseif gui and not on then
