@@ -31,6 +31,7 @@ export type EnemyDef = {
 	sees: number?, -- hunts players: notices them from this many studs further away
 	pack: number?, -- this many come out of a hole together and take one place in the wave
 	worth: number?, -- of a whole kill, for DNA and kill counts
+	kin: string?, -- shares the B-Cell's mark with this species
 }
 
 export type WaveDef = {
@@ -270,6 +271,7 @@ WaveState.ENEMIES = {
 	},
 	CandidaBud = {
 		id = "CandidaBud",
+		kin = "Candida",
 		label = "BUD",
 		species = "Candida albicans (bud)",
 		hp = 18,

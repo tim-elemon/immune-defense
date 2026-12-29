@@ -2099,7 +2099,8 @@ reloadAction.Pressed:Connect(function()
 	end
 end)
 abilityAction.Pressed:Connect(function()
-	if not isModalOpen() and not isDeadState() then
+	-- The B-Cell taps and holds: see ClonalStrike.client.luau.
+	if not isModalOpen() and not isDeadState() and player:GetAttribute("ClassId") ~= "BCell" then
 		local cf = camera.CFrame
 		abilityRemote:FireServer(cf.Position, cf.LookVector)
 	end
@@ -2369,7 +2370,7 @@ RunService.RenderStepped:Connect(function(dt)
 			local pulse = if isReady then 1 + math.sin(now * 4.5) * 0.05 else 1
 			UiStyle.squirm(abilityImg, pulse, pulse * 0.8, 2)
 			if isReady and classId == "BCell" then
-				local pct = (player:GetAttribute("BCellAbilityPct") or 10) :: number
+				local pct = (player:GetAttribute("BCellAbilityPct") or 25) :: number
 				abilityCdText.Text = `{pct}%`
 				abilityCdText.TextColor3 = C.Accent
 			else

@@ -654,6 +654,7 @@ local function setPlayerClass(player: Player, classId: string)
 	end
 	data.kit = {}
 	player:SetAttribute("Meter", "")
+	player:SetAttribute("Marks", "")
 	player:SetAttribute("ClassId", classId)
 	syncLevel(player, data)
 	syncPlayerAmmo(player, data)
@@ -1611,6 +1612,10 @@ end
 function G.feedback(player: Player, kind: string)
 	remotes.ShotFeedback:FireClient(player, kind)
 end
+-- A few words under the crosshair: why nothing happened, or what just did.
+function G.cue(player: Player, text: string)
+	remotes.Fx:FireClient(player, "cue", text)
+end
 function G.meter(player: Player, text: string)
 	if player:GetAttribute("Meter") ~= text then
 		player:SetAttribute("Meter", text)
@@ -1853,7 +1858,7 @@ remotes.UseUltimate.OnServerEvent:Connect(function(player, origin, dir)
 end)
 
 -- Active Abilities: Macrophage Rallying Ligands & Neutrophil HP-cost fibrous NETosis Trap.
-remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
+remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir, held)
 	local data = playerData[player]
 	if
 		not data
@@ -1879,7 +1884,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 	end
 
 	local from, aim = aimOf(root, origin, dir)
-	if call(player, data, "ability", from, aim, now) then
+	if call(player, data, "ability", from, aim, now, held == true) then
 		syncPlayerAmmo(player, data)
 		return
 	end
@@ -1948,71 +1953,6 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir)
 			traveled = 0,
 			maxRange = CombatMath.TRAP_MAX_RANGE,
 		})
-	elseif cDef.ability.id == "clonal_strike" then
-		-- Targets the species under your crosshair (or nearest to aim ray) and hits every enemy of that species!
-		if now < data.abilityReadyAt or #enemies == 0 then
-			return
-		end
-		local aimDir = if typeof(dir) == "Vector3" and dir.Magnitude > 0.01
-			then dir.Unit
-			else root.CFrame.LookVector.Unit
-		local eye = root.Position + Vector3.new(0, 1.8, 0)
-		local bestIdx: number? = nil
-		local bestScore = -2
-		for i, enemy in enemies do
-			local toE = enemy.primary.Position - eye
-			if toE.Magnitude > 0.1 then
-				local score = toE.Unit:Dot(aimDir)
-				if score > bestScore then
-					bestScore = score
-					bestIdx = i
-				end
-			end
-		end
-		if not bestIdx or bestScore < 0.72 then
-			return
-		end
-		local struck = { [enemies[bestIdx].enemyId] = true }
-		if data.owned.isotype_switch then
-			-- The most common of the other species comes along.
-			local counts: { [string]: number }, most = {}, nil :: string?
-			for _, enemy in enemies do
-				if not struck[enemy.enemyId] then
-					counts[enemy.enemyId] = (counts[enemy.enemyId] or 0) + 1
-					most = if not most or counts[enemy.enemyId] > counts[most]
-						then enemy.enemyId
-						else most
-				end
-			end
-			if most then
-				struck[most] = true
-			end
-		end
-		local frac = CombatMath.getBCellAbilityFrac(data.kills)
-		data.abilityReadyAt = now + cDef.ability.cooldown
-		local hitCount = 0
-		for _, enemy in table.clone(enemies) do
-			if struck[enemy.enemyId] then
-				local ePos = enemy.primary.Position
-				fx("strike", ePos)
-				local dmg = math.max(1, math.floor(enemy.maxHp * frac + 0.5))
-				if data.owned.clonal_echo then
-					enemy.slowUntil =
-						math.max(enemy.slowUntil, now + CombatMath.BCELL_CLONAL_SLOW_DURATION)
-					enemy.slowFactor =
-						math.min(enemy.slowFactor, CombatMath.BCELL_CLONAL_SLOW_FACTOR)
-				end
-				if data.owned.crosslink_shot then
-					enemy.crosslinkUntil = now + 8.0
-				end
-				hitCount += 1
-				hurtEnemy(enemy, dmg, player, now)
-			end
-		end
-		if hitCount > 0 then
-			remotes.ShotFeedback:FireClient(player, "weakpoint")
-		end
-		syncPlayerAmmo(player, data)
 	elseif cDef.ability.id == "grappling_hook" then
 		if now < data.abilityReadyAt then
 			return

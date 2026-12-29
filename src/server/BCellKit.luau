@@ -1,12 +1,101 @@
 --!strict
 -- What the B-Cell's precision cards, perks and mutations do. Airborne lives on the client (Perks.client.luau).
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Classes = require(Shared:WaitForChild("Classes"))
 local CombatMath = require(Shared:WaitForChild("CombatMath"))
 local P = require(Shared:WaitForChild("Tuning")).Perks
+local WaveState = require(Shared:WaitForChild("WaveState"))
 
 local BLUE = Color3.fromRGB(92, 184, 255)
 local BETTER = { hit = 1, weakpoint = 2, kill = 3, weakpoint_kill = 4 }
 local Kit = {}
+
+local function speciesOf(enemy: any): string
+	return WaveState.ENEMIES[enemy.enemyId].kin or enemy.enemyId
+end
+
+-- Marks the species closest to the crosshair. Once more takes the mark off; a new one beyond the limit replaces the oldest.
+local function mark(G: any, player: Player, data: any, origin: Vector3, dir: Vector3)
+	local target, best = nil, P.MarkView
+	for _, enemy in G.enemies do
+		local line = (enemy.primary.Position - origin).Unit:Dot(dir)
+		if line > best then
+			target, best = enemy, line
+		end
+	end
+	if not target then
+		G.cue(player, "NO TARGET")
+		return
+	end
+	local marks = data.kit.marks or {}
+	local species = speciesOf(target)
+	local at = table.find(marks, species)
+	if at then
+		table.remove(marks, at)
+	else
+		table.insert(marks, species)
+		while #marks > P.Marks + (if data.owned.isotype_switch then 1 else 0) do
+			table.remove(marks, 1)
+		end
+	end
+	data.kit.marks = marks
+	player:SetAttribute("Marks", table.concat(marks, ","))
+end
+
+-- Clonal Strike: a tap marks, holding strikes every enemy of the marked species.
+function Kit.ability(
+	G: any,
+	player: Player,
+	data: any,
+	origin: Vector3,
+	dir: Vector3,
+	now: number,
+	held: boolean
+): boolean
+	if not held then
+		mark(G, player, data, origin, dir)
+		return true
+	end
+	local marks = data.kit.marks or {}
+	local struck = {}
+	for _, enemy in G.enemies do
+		if table.find(marks, speciesOf(enemy)) then
+			table.insert(struck, enemy)
+		end
+	end
+	if now < data.abilityReadyAt or #struck == 0 then
+		G.cue(
+			player,
+			if #marks == 0
+				then "NOTHING MARKED"
+				elseif #struck == 0 then "NONE LEFT TO STRIKE"
+				else "NOT READY"
+		)
+		return true
+	end
+	local killed = 0
+	for _, enemy in struck do
+		G.fx("strike", enemy.primary.Position)
+		if data.owned.clonal_echo then
+			enemy.slowUntil = math.max(enemy.slowUntil, now + CombatMath.BCELL_CLONAL_SLOW_DURATION)
+			enemy.slowFactor = math.min(enemy.slowFactor, CombatMath.BCELL_CLONAL_SLOW_FACTOR)
+		end
+		if data.owned.crosslink_shot then
+			enemy.crosslinkUntil = now + 8
+		end
+		local share = CombatMath.getBCellAbilityFrac(data.kills)
+		if G.hurt(enemy, math.ceil(enemy.maxHp * share), player, now) then
+			killed += 1
+		end
+	end
+	-- After the kills, so one of the Most Wanted cannot hand the strike back while it is still going on.
+	data.abilityReadyAt = now + Classes.BCELL.ability.cooldown
+	data.kit.marks = {}
+	player:SetAttribute("Marks", "")
+	G.feedback(player, if killed > 0 then "kill" else "weakpoint")
+	G.cue(player, `STRUCK {#struck}` .. (if killed > 0 then ` · KILLED {killed}` else ""))
+	return true
+end
 
 function Kit.fire(_: any, _: Player, data: any, _: any, now: number)
 	local aimed = if data.aimSince then now - data.aimSince else 0

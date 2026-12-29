@@ -165,11 +165,11 @@ Classes.NEUTROPHIL = {
 } :: ClassDef
 
 -- B-Cell: scaling precision antibody sniper. Slow ROF/reload, high damage & zoom,
--- 1 on-kill chain bullet, and [F] Clonal Strike hitting all enemies of a targeted species.
+-- 1 on-kill chain bullet, and [F] Clonal Strike: tap to mark species, hold to hit every enemy of them.
 Classes.BCELL = {
 	id = "BCell",
 	displayName = "B-CELL",
-	summary = "Precision sniper. High zoom, 1 chain shot on-kill. [F] Clonal Strike (species-wide).",
+	summary = "Precision sniper. High zoom, 1 chain shot on-kill. [F] Clonal Strike: mark 3 species, strike them all.",
 	unlocked = true,
 	apoptosisDrain = 0,
 	killHeal = 0,
@@ -180,7 +180,7 @@ Classes.BCELL = {
 		cooldown = 16.0,
 		duration = 0,
 		hpCost = 0,
-		description = "Target a species to hit all of them on the map (10% HP + 5% per 10 kills).",
+		description = "Tap to mark up to 3 species, hold to strike every one of them (25% HP + 5% per 10 kills).",
 	},
 	modeOrder = { "Antibody" },
 	modes = {

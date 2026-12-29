@@ -82,6 +82,7 @@ Studio & Git notes:
 | `src/server/ArenaBuilder.luau` | `buildWorld(kind, stageId, …)` builds only what this server is for: lobby (through `LobbyBuilder`), Testing Lab chamber, or one organ arena (roof and floor slabs, continuous overlapping flesh, bulging walls, spawn tunnels, bubbles) |
 | `src/server/GameServer.server.luau` | Authoritative combat, multi-pellet shotgun path, `fx(kind, …)` events for the clients to draw, trap and projectile parts in `Workspace.ImmuneActiveFx`, 3D swimming enemy AI, anti-stuck failsafe, `NETosisTrap`, `Rallying Ligands`, `Clonal Strike`, `Grappling Hook`, 10s post-adaptation shift wait, `OrganHit` broadcasts |
 | `src/client/InputAndHud.client.luau` | FPS viewmodels + ADS/scope + peristaltic reload, input actions, hand-drawn HUD (`Cell Integrity:`, `156×156` ability sphincter, edge-docked 11-bullet belt, inked hotbar, `[V]` owned-adaptations inspector), Hub NPC menus (`Dr. Ryan` 4-card class picker, `Dr. Bernstein` stage/diagnostic picker), Lab menu (`[G / B]`) |
+| `src/client/ClonalStrike.client.luau` | The B-Cell's tap and hold, the blue marks on enemies and the mark slots. Rules in `BCellKit.ability`, numbers in `Tuning.Perks` (`Marks`, `MarkView`, `HoldTime`). A bud shares its parent's mark (`kin` in `WaveState`) |
 | `src/client/TouchControls.client.luau` | Phone/tablet buttons. Drives the same `InputAction`s as the keyboard through scriptable `InputBinding`s, moves HUD pieces out from under the thumbs, optional auto-fire |
 | `src/client/EnemyAnimator.client.luau` | 60 FPS swim/wag/attack animations + glow that follows the organ's rhythm |
 | `src/client/UiStyle.luau` | Inked wine-crimson & cream palette, `FredokaOne`/`Nunito` organic fonts, uploaded UI sprite IDs, `cellImageForRatio` |
@@ -102,7 +103,7 @@ Studio & Git notes:
 |---|---|---|---|
 | **Macrophage** | 3-mode bio-rifle (`[1]` Phagocyte, `[2]` Cytokine CC, `[3]` Repair heal) | **Rallying Ligands** (`14s` CD) — team fire/move/reload buff | Versatile rifle; mouse wheel / `1-3` swaps modes |
 | **Neutrophil** | Oxidative SMG (`Burst`) | **NETosis Trap** (`18 HP` cost, `0s` CD, max 2) — 3D chromatin snare sphere | `-4 HP/s` drain, `+22` kill-heal, pulls enemy aggro |
-| **B-Cell** | **Antibody Sniper** (`72` dmg, `0.95s` CD, `2.2s` reload, `6` mag, `adsFov = 30` + scope overlay) | **Clonal Strike** (`16s` CD) — targets species under aim ray, hits **every enemy of that species on the map** | `1` on-kill chain bolt; passive `+5%` max-HP ability dmg per `10` kills (`10%` base, capped at `100%`, shown live inside ability sphincter) |
+| **B-Cell** | **Antibody Sniper** (`72` dmg, `0.95s` CD, `2.2s` reload, `6` mag, `adsFov = 30` + scope overlay) | **Clonal Strike** (`16s` CD) — **tap** to mark the species under the crosshair (up to 3, free, tap again to unmark), **hold** 0.4 s to hit **every enemy of the marked species** at once | `1` on-kill chain bolt; passive `+5%` max-HP ability dmg per `10` kills (`25%` base, capped at `100%`, shown live inside ability sphincter) |
 | **Natural Killer T (`NKT`)** | **Perforin Shotgun** (`7` pellets × `16` dmg, `82` range, `0.62s` CD, `6` shells) | **Grappling Hook** (`6.5s` CD) — pulls you all the way to the terrain it hits, or pulls the enemy all the way to your face | Killing a hooked enemy within **`1.0s`** refunds hook cooldown immediately |
 
 ### Stages & Pathogens
@@ -361,6 +362,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **The arena is a living body, not a room with moving props.** Floor, walls and ceiling are one continuous surface, and everything growing on it moves with it.
 - **Each organ moves by its own rhythm:** the heart thumps, the lungs breathe, the liver crawls. Glow and motion share the same beat.
 - **Comfort is part of the ward:** the switches sit at the bed, in the lobby's medical style, and never cost DNA or difficulty.
+- **A press always answers.** An ability that finds nothing says so in two words under the crosshair (`G.cue`), otherwise it feels broken. Clonal Strike did nothing silently when nobody was near the crosshair, and the user took it for not working.
 - **Reward the next kill, never the wait.** The player should always want to finish this enemy and get to the next. No perk, card or ultimate may pay for keeping an enemy alive, held or merely wounded (the user's rule after the first NKT perks did). Payoffs trigger on the kill, and bigger the faster it comes.
 - **A good card should feel like luck.** Commons are plainly weaker or have a price, rares change the fight. The badge names the strength (rose, cyan, gold), not a category.
 - **Height is grown, not built:** shelves wind up the pillars like bracket fungus, and walls stand in pairs like folds of tissue.

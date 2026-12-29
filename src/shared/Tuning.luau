@@ -205,6 +205,9 @@ Tuning.Perks = {
 	CellDamage = 40,
 	CellTime = 6,
 	-- B-Cell
+	Marks = 3, -- species Clonal Strike can hold
+	MarkView = 0.97, -- cosine of how far from the crosshair an enemy can be marked
+	HoldTime = 0.4, -- hold the ability this long to detonate
 	BankDamage = 1.6,
 	BreathTime = 1.2,
 	QuickWindow = 0.4, -- 0.35 plus a little for the network

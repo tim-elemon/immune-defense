@@ -336,7 +336,7 @@ Adaptations.POOL = {
 		id = "isotype_switch",
 		classId = "BCell",
 		name = "Isotype Switch",
-		description = "Clonal Strike also hits a second species, the most common one.",
+		description = "You can mark a fourth species for Clonal Strike.",
 		strength = "mutation",
 	},
 	{

@@ -984,6 +984,7 @@ end
 assert(wanted)
 root().Position = body(wanted).Position + Vector3.new(0, 0, 40)
 send("UseAbility", root().Position, -Vector3.zAxis)
+send("UseAbility", root().Position, -Vector3.zAxis, true)
 assert(remaining("AbilityReadyAt") > 5)
 for _ = 1, 8 do
 	if wanted.Parent then
@@ -997,14 +998,35 @@ local function strikeKinds(card)
 	local dummies = lab("BCell", card)
 	root().Position = body(dummies[1]).Position + Vector3.new(0, 0, 40)
 	step(1)
-	send("UseAbility", root().Position, -Vector3.zAxis)
+	send("UseAbility", root().Position, -Vector3.zAxis, true)
+	assert(remaining("AbilityReadyAt") <= 0 and fired.Fx[2] == "NOTHING MARKED")
+	send("UseAbility", root().Position, Vector3.yAxis)
+	assert(fired.Fx[2] == "NO TARGET")
+	-- Four species: beyond the limit the oldest mark gives way. The bud shares the mark of the yeast.
+	for _, name in { "Candida", "CandidaBud" } do
+		send("LabSpawnDummy", name)
+		table.insert(dummies, liveEnemies()[#liveEnemies()])
+	end
+	for i = 1, 4 do
+		root().Position = body(dummies[i]).Position + Vector3.new(0, 0, 30)
+		local eye = root().Position
+		send("UseAbility", eye, (body(dummies[i]).Position - eye).Unit)
+	end
+	assert(remaining("AbilityReadyAt") <= 0, "marking is free")
+	send("UseAbility", root().Position, Vector3.zAxis, true)
+	assert(remaining("AbilityReadyAt") > 15 and player:GetAttribute("Marks") == "")
 	local struck = 0
 	for _, enemy in dummies do
-		struck += if hpBar(enemy) < 1 then 1 else 0
+		struck += if hpBar(enemy) < 0.76 then 1 else 0
 	end
 	return struck
 end
-assert(strikeKinds("clonal_echo") == 1 and strikeKinds("isotype_switch") == 2)
+assert(strikeKinds("clonal_echo") == 4, "three species and the bud")
+assert(strikeKinds("isotype_switch") == 5, "a fourth mark")
+send("UseAbility", root().Position, (body(liveEnemies()[1]).Position - root().Position).Unit)
+assert(player:GetAttribute("Marks") ~= "")
+send("LabSetClass", "NKT")
+assert(player:GetAttribute("Marks") == "")
 
 list = perkLab("NKT", 5, "twin_hooks")
 hookFrom(list[2], 40)

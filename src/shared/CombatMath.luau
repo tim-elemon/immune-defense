@@ -98,7 +98,7 @@ CombatMath.CATALYTIC_MAX_FIRE_BONUS = 0.75
 CombatMath.CATALYTIC_MAX_RELOAD_BONUS = 0.85
 
 -- B-Cell scaling & precision constants.
-CombatMath.BCELL_ABILITY_BASE_FRAC = 0.10
+CombatMath.BCELL_ABILITY_BASE_FRAC = 0.25
 CombatMath.BCELL_ABILITY_STEP_FRAC = 0.05
 CombatMath.BCELL_KILLS_PER_STEP = 10
 CombatMath.BCELL_CHAIN_COUNT = 1

@@ -13,6 +13,7 @@ local Perks = require(Shared:WaitForChild("Tuning")).Perks
 local FxKit = require(script.Parent:WaitForChild("FxKit"))
 local Movement = require(script.Parent:WaitForChild("Movement"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
+local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 
 local me = Players.LocalPlayer
 local GOLD = Color3.fromRGB(246, 226, 150)
@@ -228,6 +229,34 @@ function draw.leap(owner: Player, position: Vector3)
 		Movement.reel(nil, position, Perks.ExecSpeed)
 		Sfx.play("whoosh", 0.5)
 	end
+end
+
+-- A few words under the crosshair: why nothing happened, or what just did.
+local cueGui = Instance.new("ScreenGui")
+cueGui.Name = "Cue"
+cueGui.ResetOnSpawn = false
+cueGui.IgnoreGuiInset = true
+cueGui.Parent = me:WaitForChild("PlayerGui")
+UiStyle.fitToScreen(cueGui, Vector2.new(900, 420))
+local cue = Instance.new("TextLabel")
+cue.AnchorPoint = Vector2.new(0.5, 0)
+cue.Position = UDim2.new(0.5, 0, 0.5, 66)
+cue.Size = UDim2.fromOffset(360, 20)
+cue.BackgroundTransparency = 1
+cue.Font = UiStyle.FONT_TITLE
+cue.TextSize = 15
+cue.TextColor3 = UiStyle.COLORS.Text
+cue.TextStrokeColor3 = UiStyle.COLORS.Ink
+cue.TextTransparency, cue.TextStrokeTransparency = 1, 1
+cue.Parent = cueGui
+function draw.cue(text: string)
+	cue.Text = text
+	cue.TextTransparency, cue.TextStrokeTransparency = 0, 0.25
+	TweenService:Create(
+		cue,
+		TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 0.8),
+		{ TextTransparency = 1, TextStrokeTransparency = 1 }
+	):Play()
 end
 
 local function updateHooks()

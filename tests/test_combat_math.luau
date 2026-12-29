@@ -173,10 +173,10 @@ assert(antibody.damage > phagocyte.damage and antibody.adsFov < phagocyte.adsFov
 assert(
 	antibody.fireCooldown > phagocyte.fireCooldown and antibody.reloadTime > phagocyte.reloadTime
 )
-assert(math.abs(CombatMath.getBCellAbilityFrac(0) - 0.10) < 0.001)
-assert(math.abs(CombatMath.getBCellAbilityFrac(9) - 0.10) < 0.001)
-assert(math.abs(CombatMath.getBCellAbilityFrac(10) - 0.15) < 0.001)
-assert(math.abs(CombatMath.getBCellAbilityFrac(30) - 0.25) < 0.001)
+assert(math.abs(CombatMath.getBCellAbilityFrac(0) - 0.25) < 0.001)
+assert(math.abs(CombatMath.getBCellAbilityFrac(9) - 0.25) < 0.001)
+assert(math.abs(CombatMath.getBCellAbilityFrac(10) - 0.30) < 0.001)
+assert(math.abs(CombatMath.getBCellAbilityFrac(30) - 0.40) < 0.001)
 assert(CombatMath.getBCellAbilityFrac(500) == 1.0)
 local bCnt, bRad, bFrac = CombatMath.getBCellChainParams({}, 0)
 assert(
