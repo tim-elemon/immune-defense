@@ -292,6 +292,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 
 ## 9. Lessons Learned
 
+- **A strange bug in a playtest can be Studio, not the game.** Studio's shortcuts stay active while playing. `Ctrl` (slide) + `A` selects everything in the client's `Workspace` (blue outlines), `Ctrl` + `D` duplicates it: a second body of the player, a floating gun, enemies the server does not know. While something is selected, `F` is Studio's "focus on the selection", so the ability can seem dead. Check first with `#game:GetService("Selection"):Get()` on the client and compare the children of `Workspace` on client and server. A game script cannot clear the selection (`PluginSecurity`). Slide with `C` in Studio, or remove those shortcuts there; the real Roblox app has none of them.
 - **"In the air" is measured from what is under the feet,** not from the floor of the arena, or the top of a pillar becomes a safe place.
 - **`InputAndHud` is near Luau's 200-local limit.** Put new client features in their own script and find HUD pieces by name.
 - **Squeaky is a pitch, muffled is missing noise.** We first avoided squeaks by cutting everything above 1.8 kHz, which also removed the crack that makes a gun feel close. Noise has no pitch, so it may go up to 15 kHz; only high *tones* are banned.
