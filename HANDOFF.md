@@ -1,6 +1,6 @@
 # Immune Defense — Agent Handoff
 
-> **Last updated:** 2026-12-28 (keep this file current in the same commit as the work it describes)  
+> **Last updated:** 2026-12-29 (keep this file current in the same commit as the work it describes)  
 > **Repo:** `git@github.com:tim-elemon/immune-defense.git` (`master`; `git log` has the history)  
 > **Roblox Place:** `Immune Defense` (`placeId: 87687306472457`, `universeId: 10795514867`, owner `userId: 3808287705`)
 
@@ -8,7 +8,7 @@
 
 ## 1. What This Game Is
 
-**Immune Defense** is a 1–4 player co-op Roblox **FPS organ-defense** game themed around the human immune system. Players pick an immune-cell class in a shared medical-lab lobby, step up to a patient's bed, travel with their squad to a private server inside an anatomically shaped organ arena (Heart, Lungs, or Liver), fight 10 escalating 3D-swimming pathogen waves, choose roguelike **adaptations** every 2 waves (followed by a 10s terrain-shifting intermission), and defend the organ from collapsing.
+**Immune Defense** is a 1–4 player co-op Roblox **FPS organ-defense** game themed around the human immune system. Players pick an immune-cell class in a shared medical-lab lobby, step up to a patient's bed, travel with their squad to a private server inside an anatomically shaped organ arena (Heart, Lungs, or Liver), fight 15 escalating 3D-swimming pathogen waves, win **objectives** in waves 3, 6, 9 and 12 to choose roguelike **adaptations** (followed by a 10s terrain-shifting intermission), and defend the organ from collapsing.
 
 User preferences:
 - Use **Sculta** (MCP `sculta`) for watertight `.glb` 3D models.
@@ -70,7 +70,8 @@ Studio & Git notes:
 | `src/client/Patient.client.luau` | The patient's monitor in the top pill (organ health as a live heart trace), the alarm, and the doctors with their defibrillator. Numbers in `Tuning.Patient` |
 | `src/client/Hurt.client.luau` | Red flash for each hit, and the beating flesh edge at low health. Numbers in `Tuning.Hurt` |
 | `src/client/Ultimate.client.luau` | The ultimate's key (`Q` / gamepad `R3`) and its disc beside the ability; on phones the disc sits on a thumb button |
-| `src/shared/WaveState.luau` | Every enemy's numbers, model, hitbox and special trait (`ENEMIES`), 10-wave progression (`wavesFor`), `ADAPTATION_EVERY_WAVES = 2`, `ADAPTATION_DURATION = 25`, `SHIFT_WAIT_DURATION = 10`, passive organ regen (`1 HP/s`), pathogen-specific medical fatality reports |
+| `src/shared/WaveState.luau` | Every enemy's numbers, model, hitbox and special trait (`ENEMIES`), 15-wave progression (`wavesFor`), which waves have an objective (`hasObjective`) and when a wave is over (`endIfOver`), `ADAPTATION_DURATION = 25`, `SHIFT_WAIT_DURATION = 10`, passive organ regen (`1 HP/s`), pathogen-specific medical fatality reports |
+| `src/shared/Objectives.luau`, `src/server/ObjectiveRules.luau`, `src/client/Objective.client.luau` | The objectives: names and choice; one entry with `start` and `step` per objective, props, prompts and reinforcements; panel, pointers and the use button. Numbers in `Tuning.Objectives` |
 | `src/shared/Tuning.luau` | Every open look-and-feel choice in one table (touch, movement speeds, gun and camera feel, arena motion, visuals) |
 | `src/shared/MoveMath.luau`, `src/client/Movement.luau` | Movement: pure maths (tested in Lune) and the controller that owns the player's velocity |
 | `src/client/GunFeel.luau` | Recoil, gun kick and sway, camera lean, speed field of view, instant local tracers, dash dots |
@@ -116,18 +117,24 @@ Studio & Git notes:
 ### Stages & Pathogens
 - **Order, easiest first:** lungs, liver, heart (`Stages.LIST`; the lobby shows the wards in that order). The lobby widens by one ward per entry.
 - **Difficulty is the bed:** each ward has an Easy, a Medium and a Hard bed. Harder means more enemies first (×1, 1.3, 1.7; liver ×1.1, heart ×1.2 on top) and slightly tougher, faster ones second. Between waves the organ regains 50%, 25% or 0% of what it lost.
-- **Squad size** (`Tuning.Waves`): one player faces 0.6 of the wave list, and each teammate adds 0.5. A whole match is about 170 enemies solo on Easy lungs, 349 solo on Hard heart (an influenza pack counts as one). Bigger waves come in faster, not for longer. At most 20 are alive at once solo on Easy, never more than 60; the others wait.
+- **Squad size** (`Tuning.Waves`): one player faces 0.6 of the wave list, and each teammate adds 0.5. A whole match pays about 1.5 times the DNA it did with 10 waves; the level costs were left alone. Bigger waves come in faster, not for longer. At most 20 are alive at once solo on Easy, never more than 60; the others wait.
 - **Spawns:** every hole is at least 135 studs from the organ, twice the longest enemy shot, and holes within 70 studs of a player stay shut. Far from their target enemies swim 1.6 times as fast, so waves do not drag. No wall is closer than about 190 studs.
 - **Who comes when** is each stage's `mix`: first wave and weight. Melee and ranged weights are separate. `Tuning.Waves.Ranged` (0.08) is the share of a wave that shoots, half of what it was, and nobody shoots in wave 1.
-- **Heart** (360 HP): Staph, Strep, Salmonella (2), Trypanosoma (3), Candida (4); shooter E. coli
-- **Lungs** (380 HP): Strep, Staph, Influenza (2), Aspergillus (4); shooters Klebsiella (2), Tuberculosis (5)
-- **Liver** (400 HP): Salmonella, Staph, Strep, Candida (3), Entamoeba (4); shooter Klebsiella
+- **Heart** (360 HP): Staph, Strep, Salmonella (3), Trypanosoma (5), Candida (7); shooter E. coli (2)
+- **Lungs** (380 HP): Strep, Staph, Influenza (3), Aspergillus (6); shooters Klebsiella (2), Tuberculosis (8)
+- **Liver** (400 HP): Salmonella, Staph, Strep, Candida (5), Entamoeba (7); shooter Klebsiella (2)
 - **Special enemies** (numbers in `Tuning.Enemies`):
   - **Influenza**, a pack of 4 tiny fast ones out of one hole. Each is worth a quarter of a kill.
   - **Aspergillus** hunts players, swells for 0.7 s next to one and bursts. Shoot it first and the burst hurts the enemies around it instead, never players.
   - **Entamoeba**, a slow giant with 300 HP that takes 60 HP off the organ. Worth two kills.
   - **Candida** leaves two buds when killed. All three together are worth one kill. It does not split when it reaches the organ.
   - **Trypanosoma** hunts players, stands still and stares for 0.55 s, then charges in a straight line. Dash sideways.
+- **Objectives** come in every third wave but not the last, never twice the same in a match (`Tuning.Objectives`; `Only` forces one to try it out). Each is announced in a 6 s pause. Won: everybody picks a card once the wave is clear. Lost: no card, one free reroll. The wave stays open until it is won or lost, and reinforcements worth no DNA keep coming.
+  - **Second Front:** a lymph node with its own health. Every second enemy goes for it (`enemy.front`). Lasting 70 s wins.
+  - **Hemorrhage:** wounds in floor, walls and ceiling bleed the organ. Hold `E`, or shoot them: Repair needs 3 shots, any other gun `WoundShut` damage. The ceiling only bleeds if somebody's gun reaches 150 studs.
+  - **Oxygen Run:** carry red cells from three arteries to the organ. No ability while carrying, a hard hit or death drops the cell.
+  - **Tumor:** `TumorCell`s sit still and divide every 14 s. Kill all before there are `TumorMost`. Only the first ones pay.
+  - **A new objective** needs an entry in `Objectives.LIST`, one in `rules`, and its props in `Assets.ObjectiveProps`. Things on the ground use `ground`/`floorAt`, on walls and ceiling `surface`; both keep them on the moving flesh.
 - **A new enemy** needs: an entry in `WaveState.ENEMIES` and a fatality report, a line in a stage's `mix`, an illness in `Patients.ILLNESSES`, a tube in `LobbyBuilder.SPECIMENS`, and its model. The lab buttons and the stage menu follow by themselves.
 - Passive organ regen: `1 HP/s` during a wave. Medical defeat screen reports the killing-blow pathogen.
 
@@ -176,11 +183,12 @@ Studio & Git notes:
 
 ### 3D Sculta Models (`ReplicatedStorage.Assets`)
 - **Everything is low poly since the facet pass.** Three uploads hold all the models: `LowEnemies` `131079763906391` (11 enemies and the effect pieces), `LowGuns` `131393230343798` (8 guns), `LowLobby` `75072394100656` with newer textures from `LowLobby2` `83307706980399`. A part is called `model__part` in there and plain `part` in the place.
+- **Objectives:** `LowObjectives` `102725225004081` (tumor and props) with the masks in `LowGlow3` `79689773011616`; in the place `TumorModel` and `ObjectiveProps`.
 - **Glow masks** come as the colour of a helper upload with one triangle per mask: `LowGlow` `88113355603239`, lobby cells `LowGlow2` `99695578688243`. Read the ids off its `SurfaceAppearance`s. Parts that glow all over use plain white `84113290846909`.
 - In the place: `MacrophageGunModel`, `NeutrophilSmgModel`, `BCellSniperModel`, `NktShotgunModel`, `MacrophageMortarModel`, `NeutrophilSprayModel`, `BCellRepeaterModel`, `NktDoubleModel`; `EColiModel`, `StaphModel`, `StrepModel`, `TuberculosisModel`, `SalmonellaModel`, `KlebsiellaModel`, `InfluenzaModel`, `AspergillusModel`, `EntamoebaModel`, `CandidaModel`, `TrypanosomaModel`; `FxProps`; and `Lobby` with one model per prop (pivot at the origin on the floor, front towards +Z, solid parts use box collision).
 - All three organs are plain blobs on a pedestal (`placeOrganObjective`), on the user's wish; the sculpted heart is gone. `AmmoGlobModel` `103681237041206`.
 - **The hub props are the smooth ones** (`Assets.Lobby`, copied from `ServerStorage.SmoothModels.Lobby`). The low poly versions (`LowLobby`, `LowLobby2`) had no colour in the game and the user wants the old look.
-- The bodies of E. coli, Strep, Aspergillus (and its spores), Candida and Trypanosoma use a plain `MeshPart.TextureContent` instead of a `SurfaceAppearance`, so they have no glow mask. The nucleoid knot has the skin of its smooth forerunner.
+- The bodies of E. coli, Strep, Aspergillus (and its spores), Candida and Trypanosoma use a plain `MeshPart.TextureContent` instead of a `SurfaceAppearance`, so they have no glow mask. So do the tumor, the artery, the red cell, and the muscle and casing of `MacrophageGunModel`: their texture packs never arrived and they were grey. The nucleoid knot has the skin of its smooth forerunner.
 - Monitor traces: heartbeat `95404096532107`, breath `132813666037566`
 - The smooth models from before are in `ServerStorage.SmoothModels`, even older ones in `ServerStorage.OldModels`; both can go once the user is happy.
 - **Colour, normal and roughness come inside the GLB. Glow does not:** set `SurfaceAppearance.EmissiveMaskContent` by hand in Edit mode.
@@ -204,7 +212,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - Lobby: Beep `79663410255395`, Chime `77261442177365`, Ventilator `106014462352099`, Room hum `124400784521951`. From above the arena: Alarm `90291887976077`, Charge `122859532632060`, Shock `127992178018396`. Own heartbeat `82457526383421`. Defeat: Flatline `84664650169570`
 - Guns: Macrophage `87615039417429`, Neutrophil `124619454588365`, B-Cell `88380476225135`, NKT `110712166520716`, Mortar `101666682668426`, Spray `108465010929478`, Repeater `82676430165757`, Double Barrel `108240217792208`
 - Hit `85104445466635`, Weakpoint `127804572967614`, Kill `89848463272041`, Whoosh `78432040715013`, Land `106423285688749`, Reload `70969558609542`, Hook `124077584601916`, Footstep `127180965396646`
-- **Pickups and buffs:** all 42 cues are one upload, `125792995700410`. `src/shared/CueTimes.luau` (written by `make_sfx.py`) says where each lies in it, `Sfx.cue` plays one, `Chips.SOUND` says when. To change one: edit `CUES`, run the script, upload `cues.wav`, put the new id in `Sfx.IDS.cues`.
+- **Pickups and buffs:** all 50 cues are one upload, `122598780384293`. New ones go to the end of `CUES`: they share one random generator, so anything earlier would change every sound after it. `src/shared/CueTimes.luau` (written by `make_sfx.py`) says where each lies in it, `Sfx.cue` plays one, `Chips.SOUND` says when. To change one: edit `CUES`, run the script, upload `cues.wav`, put the new id in `Sfx.IDS.cues`.
 - Organ damage: Heart `89344777619476`, Lungs `127469869554392`, Liver `128100524990138`
 
 ---
@@ -256,6 +264,9 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
   - `AllyDummy`'s `ALLY` `SurfaceGui` square currently protrudes flat off the curved green ball side.
 
 ---
+
+- **First guesses to test:** everything in `Tuning.Objectives`, the 15 waves (`TOTALS`, `INTERVALS`) and how the first two waves without a card feel.
+- **Not checked for the objectives:** two or more players, a real phone, a gamepad (use is `DPadUp`).
 
 ## 8. Process
 
@@ -366,6 +377,11 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Many short sounds fit in one upload.** `AudioPlayer.PlaybackRegion` plays a piece of a file and stops at its end. It loads at once and needs one moderation check instead of forty.
 - **A border drawn once fits every screen:** the drawing is enlarged past the screen until only the wanted width shows, separately for width and height (`fit` in `Border.client.luau`).
 - **A commit must depend on the tests.** `3b6b149` was pushed with a failing test: a helper for trying out matches had put an old copy of `Travel.luau` back, and the commit did not wait for the result. Chain them (`checks && git commit`), and snapshot a file right before changing it temporarily. Place version 31 has the same fault.
+- **A temporary change must be undone from git, not from a copy or by pattern.** StyLua reformatted the `Travel.read` trick, and the switch that should remove it no longer knew it. It now restores the committed file, and refuses to start on a file with uncommitted changes.
+- **Flesh moves piece by piece, each by the motion at its own middle.** Something on a wall needs that middle (`Home` attribute), not its own place. On the floor even that is wrong, because the mounds overlap and take turns in being on top: ask `G.floor` again each step.
+- **A `ProximityPrompt` only shows while it is on screen.** Face it before you call a test failed.
+- **A new texture can stay grey for some minutes.** Roblox builds a "TexturePack" from the maps of each `SurfaceAppearance` and warns "No asset content representation" until then. If it never comes, use a plain `TextureContent`. Give each part a `Color` that fits, for the time in between.
+- **An untended objective must be lost.** The first Second Front was won by a player who only watched. Let the bot do nothing once before you call the numbers good.
 - **Per-frame damage must not become per-frame messages.** Burns and traps hurt every frame. `tally` adds them up and sends ten times a second, and at once only for a direct hit.
 - **Freeze an effect to judge it.** A beam lives 0.4 s and a screenshot takes longer. In Play, clone its parts into a folder on `DescendantAdded` and look at the copy. That showed at once that the first beam covered the crosshair.
 - **Big effects at the gun start a few studs ahead of the player's own camera** (`draw.beam`). Others see them whole.
@@ -412,3 +428,5 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Effects are matter, not light:** flat shards, angular rings, chunks and DNA strands. A kill bursts the cell and throws its nucleoid out. No neon lines or plain spheres.
 - **The Testing Lab is an experiment, and you are in the dish.** The arena is agar with colonies for cover, the light is the lens of a microscope, and somebody far bigger is watching. Organs are warm and wet; the lab is pale, dry and clean, so that enemies and effects stand out.
 - **Pickups and buffs can be told apart by ear.** Each has its own cue: notes climb when you gain something, stay on one pitch when something gets ready, and growl or beat when you grow dangerous. Stacking buffs change pitch with each step (Affinity Maturation climbs, Giant Cell gets deeper). All of them stay below 450 Hz, so even the coin-like antigen pickup is never squeaky.
+- **Objectives are illnesses you treat by hand:** close a wound, carry oxygen, guard a lymph node, cut out a tumor. Never a generic "capture point". Gold marks what matters now, pale rose what lies out of sight.
+- **Cards are earned, not handed out.** Losing an objective costs the card but never ends the match, and the free reroll makes the next one a little better.

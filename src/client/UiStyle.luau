@@ -206,6 +206,18 @@ function UiStyle.fitToScreen(gui: ScreenGui, largestPanel: Vector2)
 	fit()
 end
 
+-- For what stands under the patient monitor: it moves down while the objective's panel is there.
+function UiStyle.belowObjective(object: GuiObject)
+	local hud = object:FindFirstAncestorWhichIsA("PlayerGui"):WaitForChild("ImmuneHud")
+	local usual = object.Position
+	local function settle()
+		local down = if hud:GetAttribute("ObjectiveShown") then 68 else 0
+		object.Position = usual + UDim2.fromOffset(0, down)
+	end
+	hud:GetAttributeChangedSignal("ObjectiveShown"):Connect(settle)
+	settle()
+end
+
 -- Key names mean nothing on a touch screen, so they are dropped or replaced there.
 function UiStyle.keyHint(keys: string, onTouch: string?): string
 	return if UserInputService.PreferredInput == Enum.PreferredInput.Touch

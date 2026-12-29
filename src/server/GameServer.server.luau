@@ -24,6 +24,7 @@ local Progress = require(script.Parent:WaitForChild("Progress"))
 local Travel = require(script.Parent:WaitForChild("Travel"))
 local Status = require(script.Parent:WaitForChild("Status"))
 local Lab = require(script.Parent:WaitForChild("Lab"))
+local ObjectiveRules = require(script.Parent:WaitForChild("ObjectiveRules"))
 
 -- One behaviour file per class. A new class needs its entry in Classes and Progression and a file here.
 local Kits: { [string]: any } = {}
@@ -93,6 +94,10 @@ type EnemyEntity = {
 	burstAt: number?, -- Aspergillus goes off then
 	chargeAt: number, -- Trypanosoma's last charge
 	chargeDir: Vector3,
+	worth: number, -- of a kill, for DNA and kill counts; 0 for reinforcements
+	front: boolean, -- goes for the lymph node instead of the organ while there is one
+	home: any, -- a tumor cell: where it sits (a Spot of ObjectiveRules), and when it divides
+	divideAt: number,
 }
 
 type PuddleEntity = {
@@ -327,7 +332,11 @@ local function getActiveFxFolder(): Folder
 	return f
 end
 
+-- The toolbox handed to the kits; filled once all its functions exist.
+local G: any = {}
+
 local function clearEntities()
+	ObjectiveRules.clear(G)
 	for _, e in enemies do
 		e.model:Destroy()
 	end
@@ -447,13 +456,17 @@ local function copyFlesh()
 	fleshPosedAt = 0
 end
 
--- Workspace:Raycast, but against the arena as players see it. Pass the usual exclude list.
-local function castWorld(origin: Vector3, ray: Vector3, exclude: { Instance }): RaycastResult?
+local function poseFlesh()
 	local now = Workspace:GetServerTimeNow()
 	if now - fleshPosedAt > 0.03 then
 		fleshPosedAt = now
 		Flesh.pose(fleshCopy, fleshEntries, state.stageId, now)
 	end
+end
+
+-- Workspace:Raycast, but against the arena as players see it. Pass the usual exclude list.
+local function castWorld(origin: Vector3, ray: Vector3, exclude: { Instance }): RaycastResult?
+	poseFlesh()
 	local arena = Workspace:FindFirstChild("ImmuneArena")
 	local still = arena and arena:FindFirstChild("Flesh")
 	if still and not table.find(exclude, still) then
@@ -576,7 +589,7 @@ end
 
 -- Every kill feeds the class that made it, and a share feeds the classes of the rest of the squad.
 local function grantDna(killer: Player, worth: number)
-	if state.phase == "Testing" then
+	if state.phase == "Testing" or worth == 0 then
 		return
 	end
 	for player, data in playerData do
@@ -636,18 +649,37 @@ local function startWaveIfReady()
 	betweenWaveTimer = 0
 	applyArenaVariation(state.waveIndex)
 	spawnCooldown = 0.5
+	if state.objective == "active" then
+		ObjectiveRules.start(G, Workspace:GetServerTimeNow())
+	end
 	syncAttributes()
+end
+
+-- Before a wave with an objective there is time to read what it will be.
+local function warnOfObjective()
+	if WaveState.hasObjective(state.waveIndex + 1, state.totalWaves) then
+		ObjectiveRules.announce()
+		betweenWaveTimer = math.max(betweenWaveTimer, Tuning.Objectives.Warn)
+	end
+end
+
+-- What follows a wave that is over.
+local function afterWave()
+	if state.phase == "Adaptation" then
+		offerAdaptationsToAll()
+	elseif state.phase == "Waiting" then
+		betweenWaveTimer = BETWEEN_WAVE_DELAY
+		warnOfObjective()
+	end
 end
 
 local function beginShiftWait()
 	state.phase = "Waiting"
 	betweenWaveTimer = WaveState.SHIFT_WAIT_DURATION
+	warnOfObjective()
 	applyArenaVariation(state.waveIndex + 1)
 	syncAttributes()
 end
-
--- The toolbox handed to the kits; filled once all its functions exist.
-local G: any = {}
 
 -- Calls a function of the player's kit, if it has that one.
 local function call(player: Player, data: PlayerData, name: string, ...: any): ...any
@@ -687,8 +719,8 @@ local MAX_SHOT_OFFSET = 28
 local LOB_FALL = 70 -- gravity on a mortar glob
 
 -- What shots and the hook fly through.
-local function aimIgnores(char: Model): { Instance }
-	local exclude: { Instance } = { char }
+local function aimIgnores(char: Model?): { Instance }
+	local exclude: { Instance } = { char :: any }
 	local arenaFolder = Workspace:FindFirstChild("ImmuneArena")
 	if arenaFolder then
 		local tFolder = arenaFolder:FindFirstChild("SpawnTunnels")
@@ -868,10 +900,15 @@ end
 
 -- `isDummy`: it lives in the lab and counts for nothing. `real`: with the health it has in a match.
 local enemyCount = 0
-local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean?, real: boolean?)
+local function spawnEnemy(
+	enemyId: string,
+	customPos: Vector3?,
+	isDummy: boolean?,
+	real: boolean?
+): EnemyEntity?
 	local def = WaveState.ENEMIES[enemyId]
 	if not def then
-		return
+		return nil
 	end
 	local level = state.level
 	local hp = if isDummy and not real
@@ -980,7 +1017,7 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	local hpFill = makeHealthBar(weakpoint, 1.85 * scale + 1.6, def.label)
 	local now = Workspace:GetServerTimeNow()
 	enemyCount += 1
-	table.insert(enemies, {
+	local enemy: EnemyEntity = {
 		no = enemyCount,
 		model = model,
 		primary = body,
@@ -1036,7 +1073,13 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 		burstAt = nil,
 		chargeAt = 0,
 		chargeDir = Vector3.zero,
-	})
+		worth = def.worth or 1,
+		front = enemyCount * Tuning.Objectives.FrontShare % 1 < Tuning.Objectives.FrontShare,
+		home = nil,
+		divideAt = math.huge,
+	}
+	table.insert(enemies, enemy)
+	return enemy
 end
 
 -- `spent`: it did what it came for, so nothing is left of it to split.
@@ -1050,20 +1093,17 @@ local function destroyEnemyAt(index: number, spent: boolean?)
 		local side = enemy.baseRot.RightVector * 4
 		WaveState.onEnemySplit(state, Tuning.Enemies.Buds)
 		for i = 1, Tuning.Enemies.Buds do
-			spawnEnemy(
+			local bud = spawnEnemy(
 				"CandidaBud",
 				enemy.basePos + side * (i % 2 * 2 - 1) * math.ceil(i / 2),
 				wasDummy
-			)
+			) :: EnemyEntity
+			bud.worth = math.min(bud.worth, enemy.worth)
 		end
 	end
 	if not wasDummy then
 		WaveState.onEnemyRemoved(state, getConnectedIds())
-		if state.phase == "Adaptation" then
-			offerAdaptationsToAll()
-		elseif state.phase == "Waiting" then
-			betweenWaveTimer = BETWEEN_WAVE_DELAY
-		end
+		afterWave()
 	end
 	syncAttributes()
 end
@@ -1155,9 +1195,9 @@ local function applyKillRewards(owner: Player, enemy: EnemyEntity, now: number, 
 		return
 	end
 	if state.phase ~= "Testing" then
-		data.kills += enemy.def.worth or 1
+		data.kills += enemy.worth
 	end
-	grantDna(owner, enemy.def.worth or 1)
+	grantDna(owner, enemy.worth)
 	local cDef = Classes.getClass(data.classId)
 	if cDef and cDef.killHeal > 0 then
 		heal(owner, cDef.killHeal)
@@ -1669,6 +1709,7 @@ local function hurtPlayer(player: Player, hum: Humanoid, amount: number, now: nu
 		data.lastDamagedAt = now
 	end
 	hum:TakeDamage(amount)
+	ObjectiveRules.hurt(G, player, amount)
 	remotes.Fx:FireClient(player, "hurt", amount, from)
 end
 
@@ -1728,6 +1769,53 @@ function G.cast(from: Vector3, ray: Vector3, player: Player): RaycastResult?
 	end
 	return castWorld(from, ray, ignore)
 end
+-- What the objectives need. A surface comes with the direction it faces.
+function G.surface(from: Vector3, ray: Vector3): (Vector3?, Vector3?, BasePart?)
+	local ignore = aimIgnores(nil)
+	for _, player in getConnectedPlayers() do
+		table.insert(ignore, player.Character :: any)
+	end
+	for _, enemy in enemies do
+		table.insert(ignore, enemy.model)
+	end
+	local hit = castWorld(from, ray, ignore)
+	if hit then
+		return hit.Position, hit.Normal, hit.Instance :: BasePart
+	end
+	return nil, nil, nil
+end
+-- The height of the ground right now.
+function G.floor(x: number, z: number): number
+	poseFlesh()
+	local y = ArenaBuilder.getFloorY(state.stageId, x, z)
+	local hit = fleshCopy:Raycast(Vector3.new(x, y + 24, z), Vector3.yAxis * -60)
+	return if hit then hit.Position.Y else y
+end
+function G.modeOf(data: PlayerData): Classes.AmmoMode?
+	return Classes.getMode(data.classId, data.ammoMode, data.gun)
+end
+-- An enemy outside the wave list. The wave waits for it too.
+function G.extra(enemyId: string, at: Vector3?, worth: number): EnemyEntity
+	WaveState.onEnemySplit(state, 1)
+	local enemy = spawnEnemy(enemyId, at) :: EnemyEntity
+	enemy.worth = worth
+	return enemy
+end
+function G.vanish(enemy: EnemyEntity)
+	local index = table.find(enemies, enemy)
+	if index then
+		destroyEnemyAt(index, true)
+	end
+end
+-- Losing costs the cards, but the next hand can be dealt once more.
+function G.endObjective(won: boolean)
+	for player, data in if won then {} else playerData do
+		data.rerollsUsed -= 1
+		syncLevel(player, data)
+	end
+	WaveState.endObjective(state, won, getConnectedIds())
+	afterWave()
+end
 function G.feedback(player: Player, kind: string)
 	remotes.ShotFeedback:FireClient(player, kind)
 end
@@ -1784,6 +1872,7 @@ local function openServer(first: Player)
 		end,
 		onPickClass = setPlayerClass,
 	})
+	G.world = world
 	copyFlesh()
 	if this.kind == "match" then
 		state.phase = "Waiting"
@@ -2004,6 +2093,10 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir, held)
 	end
 	local cDef = Classes.getClass(data.classId)
 	if not cDef or not cDef.ability then
+		return
+	end
+	if player:GetAttribute("Carrying") then
+		G.cue(player, "YOUR HANDS ARE FULL")
 		return
 	end
 	local now = Workspace:GetServerTimeNow()
@@ -2579,6 +2672,9 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 	local right = unitDir:Cross(Vector3.yAxis)
 	local side = if right.Magnitude > 0.01 then right.Unit else Vector3.xAxis
 	local up = side:Cross(unitDir).Unit
+	if ObjectiveRules.shot(G, mode, origin, unitDir, (endPos - origin).Magnitude) then
+		G.feedback(player, if mode.id == "Repair" then "heal" else "hit")
+	end
 	local muzzleStart = if (endPos - origin).Magnitude > 5.0
 		then origin + unitDir * 3.0 + side * 0.45 - up * 0.32
 		else origin + unitDir * 1.2
@@ -3104,6 +3200,12 @@ RunService.Heartbeat:Connect(function(dt)
 					break
 				end
 			end
+			local front = ObjectiveRules.front
+			if not hit and front and (nextPos - front.part.Position).Magnitude <= front.radius then
+				ObjectiveRules.hitFront(G, ep.organDamage)
+				fx("blast", nextPos, 3.5, ep.part.Color)
+				hit = true
+			end
 			if
 				not hit
 				and world.organPart
@@ -3246,8 +3348,15 @@ RunService.Heartbeat:Connect(function(dt)
 
 	sendTallies(now)
 	Lab.step(G, now)
+	if state.phase == "Wave" then
+		ObjectiveRules.step(G, dt, now)
+		if Workspace:GetAttribute("OrganHp") ~= math.floor(state.organHp) then -- it bleeds
+			syncAttributes()
+		end
+	end
 	-- What they swim for when no player is near.
 	local home = if world.organPart then world.organPart.Position else world.labCenter
+	local front = ObjectiveRules.front
 	for i = #enemies, 1, -1 do
 		local enemy = enemies[i]
 		if not enemy then
@@ -3296,7 +3405,8 @@ RunService.Heartbeat:Connect(function(dt)
 			CombatMath.AGGRO_RANGE,
 			if enemy.isDummy then 1e4 else enemy.def.sees -- the lab has no organ to go for
 		)
-		local targetPos = home
+		local goal = if front and enemy.front then front.part.Position else home
+		local targetPos = goal
 		local targetPlayer: Player? = nil
 		if targetKind == "player" and targetIdx then
 			targetPlayer = alivePlayers[targetIdx]
@@ -3330,7 +3440,8 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 		end
 		local sinceCharge = now - enemy.chargeAt
-		local aiming = enemy.burstAt ~= nil or sinceCharge < E.ChargeAim
+		-- A tumor cell never swims, it only turns.
+		local aiming = enemy.burstAt ~= nil or sinceCharge < E.ChargeAim or enemy.baseSpeed == 0
 		local charging = not aiming and sinceCharge < E.ChargeAim + E.ChargeTime
 		enemy.swimPhase += dt * (if enemy.isRod then 4.2 else 2.6) * (if rooted
 			then 2.8
@@ -3419,7 +3530,7 @@ RunService.Heartbeat:Connect(function(dt)
 						if enemy.stuckCount == 1 then
 							enemy.basePos = nextPos + Vector3.new(0, 10, 0)
 						elseif enemy.stuckCount == 2 then
-							local toOrg = home - nextPos
+							local toOrg = goal - nextPos
 							if toOrg.Magnitude > 1 then
 								local side = Vector3.new(-toOrg.Z, 0, toOrg.X).Unit
 									* enemy.steerSign
@@ -3483,6 +3594,14 @@ RunService.Heartbeat:Connect(function(dt)
 					hurtPlayer(targetPlayer, hum, enemy.playerDamage, now, enemy.basePos)
 				end
 			end
+		elseif
+			front
+			and enemy.front
+			and (enemy.basePos - front.part.Position).Magnitude <= front.radius
+		then
+			ObjectiveRules.hitFront(G, enemy.organDamage)
+			destroyEnemyAt(i, true)
+			syncAttributes()
 		elseif
 			world.organPart
 			and (enemy.basePos - world.organPart.Position).Magnitude <= ORGAN_RADIUS

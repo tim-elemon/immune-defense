@@ -262,6 +262,7 @@ local rallyChip = UiStyle.glassPanel(
 	C.Gold
 )
 rallyChip.Visible = false
+UiStyle.belowObjective(rallyChip)
 local rallyText = Instance.new("TextLabel")
 rallyText.Size = UDim2.fromScale(1, 1)
 rallyText.BackgroundTransparency = 1
@@ -1713,7 +1714,7 @@ local function refreshHud()
 		enemyBadge.TextColor3 = C.Ink
 		organStrip.Visible = true
 		topPill.Size = UDim2.fromOffset(440, 84)
-		topPill.Position = UDim2.new(0.5, -220, 0, 18)
+		topPill.Position = UDim2.new(0.5, -220, 0, 18 + EDGE)
 		adaptSub.Text = `{timer}s · Select 1`
 	else
 		topTitle.Text =

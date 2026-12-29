@@ -174,6 +174,19 @@ MODELS = {
         "grip": TENDON,
         "chamber": paint("5c0418", "ff3c5c", "ffc0b0", "hepatic", 1.2, 0.8, "all", "ff6070", wet=0.14, size=512),
     },
+    # Sickly violet, so that it stands out in every red room.
+    "tumor": {
+        "body": paint("2c1238", "9a5cb0", "ecc8f0", "hepatic", 1.4, 1.2, "veins", "e8a0ff", wet=0.2),
+    },
+    "objective": {
+        "node_body": paint("1c4430", "68b080", "dcffd0", "alveolar", 1.6, 1.0, "veins", "a0ffb0", wet=0.2),
+        "node_cord": paint("243c2c", "7ca088", "d8ecd0", "cardiac", 1.8, 1.0, wet=0.3, size=512),
+        "wound_lips": paint("2c0408", "a01828", "ff7a70", "cardiac", 1.8, 1.4, wet=0.14, size=512),
+        "wound_blood": paint("400006", "d00818", "ff4a40", "cardiac", 1.0, 0.8, "all", "ff2030", wet=0.06, size=256),
+        "artery_wall": paint("4a0c14", "c8404c", "ffb0a0", "rib", 1.4, 1.1, wet=0.24, size=512),
+        "artery_blood": paint("500008", "e01020", "ff6050", "cardiac", 1.0, 0.8, "all", "ff2838", wet=0.06, size=256),
+        "red_cell": paint("5a0410", "dc2438", "ff8c80", "alveolar", 1.0, 0.6, wet=0.12, size=512),
+    },
     "fx_props": {
         "nucleoid": paint("8a4a08", "ffcf4a", "fff6cc", "cardiac", 1.0, 0.8, "all", "ffe48a", wet=0.2, size=512),
         "chunk": paint("4a3a3c", "b8a8a8", "ffffff", "cardiac", 0.9, 1.4, wet=0.22, size=512),
@@ -186,13 +199,14 @@ MODELS = {
 PACKS = {
     "enemies": ["bacterium", "staph", "streptococcus", "tuberculosis", "salmonella", "klebsiella", "influenza",
                 "aspergillus", "entamoeba", "candida", "trypanosoma", "fx_props"],
+    "objectives": ["tumor", "objective"],
     "guns": ["macrophage_gun", "neutrophil_smg", "bcell_sniper", "nkt_shotgun", "macrophage_mortar",
              "neutrophil_spray", "bcell_repeater", "nkt_double"],
     "lobby": ["lobby_ward", "lobby_lab", "lobby_people"],
     "arena": ["organ"],
 }
 # Seen from afar and always moving, so they need big plain facets and a calm skin.
-for _name in PACKS["enemies"]:
+for _name in PACKS["enemies"] + PACKS["objectives"]:
     for _look in MODELS[_name].values():
         _look.update(facet=0.62, soft=0.55, repeat=_look["repeat"] * 0.6)
 # In the hub only living things have tissue; the rest is plain facets, or it looks like stone.
@@ -408,7 +422,7 @@ def neighbours(name, part, parts):
     """The parts that touch this one, so they shade each other. Files with several props keep them apart."""
     if name == "fx_props":
         return {part: parts[part]}
-    if name.startswith("lobby_"):
+    if name.startswith("lobby_") or name == "objective":
         return {k: v for k, v in parts.items() if k.split("_")[0] == part.split("_")[0]}
     return parts
 

@@ -70,12 +70,12 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 
 | # | What | Files | Canvas | What I do with it |
 |---|---|---|---|---|
-| O1 | **Objective panel** | `objective_panel.png` with a calm middle and a round spot at the left for the icon | 1050 x 240 | Under the patient monitor. I write the task and the time and fill a ring around the icon |
+| O1 | **Objective panel** (in the game now) | `objective_panel.png` with a calm middle | 1050 x 180 | Under the patient monitor. I write the name, the task and the time; a thin bar at the bottom empties |
 | O2 | **Objective icons** | `obj_second_front.png`, `obj_hemorrhage.png`, `obj_oxygen_run.png`, `obj_tumor.png`, `obj_gene_splice.png`, `obj_nerve_relay.png`, `obj_plaque.png`, `obj_pacemaker.png` | 192 x 192 | In the panel and on the markers |
-| O3 | **Marker** | `marker.png` in grey-white, pointing down | 128 x 160 | Floats over holes, nodes and terminals, seen through walls |
-| O4 | **Use button** | `use.png`, and `use_ring.png` in grey-white | 192 x 192 each | "Hold E" at something you can use. The ring fills while you hold |
-| O5 | **What you carry** | `carry_cell.png` a red blood cell | 256 x 256 | Above the ability while you carry it |
-| O6 | **Second organ's health** | `node_frame.png`, `node_fill.png` | 900 x 120 | Under the monitor during Second Front |
+| O3 | **Marker** (in the game now) | `marker.png` in grey-white, pointing down | 128 x 160 | Floats over holes, nodes and terminals, seen through walls; waits at the edge of the screen when the place is behind you |
+| O4 | **Use button** (in the game now) | `use.png`, and `use_fill.png` the same shape, full | 690 x 126 each | Under the crosshair at something you can use, with the words on it: "[E] CLOSE THE WOUND". The full one is uncovered from the left while you hold |
+| O5 | **What you carry** | `carry_cell.png` a red blood cell | 256 x 256 | Above the ability while you carry it. For now you only see the 3D cell in front of you |
+| O6 | **Health on a marker** (in the game now) | `mark_frame.png`, `mark_fill.png` in grey-white | 222 x 24 each | Under the marker of the lymph node, and of a wound you are shooting shut |
 | O7 | **Gene Splice puzzle** | `splice_panel.png` calm inside; `base_a.png`, `base_t.png`, `base_c.png`, `base_g.png`, `base_gap.png` | 1500 x 900; 160 x 160 each | The bases sit in two rows on a strand. A and T must look like partners, and so must C and G. These may contain their letter |
 | E1 | **Event banners** | `event_good.png`, `event_neutral.png`, `event_bad.png` | 1500 x 420 | Swells in between two waves. I write the name and what it does |
 | E2 | **Event icons** | `ev_<name>.png`: optimal_treatment, super_immune, vaccination, adrenaline, transfusion, seizure, growth_spurt, blackout, side_effects, placebo, inflammation, adaptation, zebra, misdiagnosis, ulcer | 256 x 256 | On the banner, and small beside the monitor while the event lasts |

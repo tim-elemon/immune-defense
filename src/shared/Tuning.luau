@@ -164,6 +164,46 @@ Tuning.Waves = {
 	FarSpeed = 1.6,
 }
 
+-- The tasks that come with some waves. Winning one is the only way to an adaptation. Distances in studs, times in
+-- seconds. Amounts marked * are for one player on an easy bed; harder beds and "PerExtra" teammates add to them.
+Tuning.Objectives = {
+	Every = 3, -- waves
+	Only = "", -- an id from Objectives.luau: always this one, to try it out
+	Warn = 6, -- the pause before such a wave
+	-- While one is running and the wave has run out, this many enemies * keep coming. They give no DNA.
+	Refill = 6,
+	RefillPerExtra = 3,
+	RefillEvery = 1.8,
+	-- Second Front
+	FrontTime = 70,
+	FrontHealth = 90, -- about four enemies; it falls if nobody helps
+	FrontHealthPerExtra = 45,
+	FrontShare = 0.5, -- of all enemies, that go for the lymph node
+	-- Hemorrhage
+	WoundTime = 75,
+	Wounds = 4, -- *
+	WoundsPerExtra = 2,
+	WoundBleed = 0.7, -- organ HP a second, each
+	WoundHold = 1.2,
+	WoundShut = 420, -- damage that shoots one shut
+	WoundRepair = 0.34, -- share of that, for one of the Macrophage's Repair shots
+	-- Oxygen Run
+	CellTime = 85,
+	Cells = 5, -- *
+	CellsPerExtra = 3,
+	Arteries = 3,
+	CellReach = 20, -- of the organ
+	CellDrop = 15, -- a hit this hard knocks the cell out of your hands: a Staph, a charge, a burst, a giant
+	-- Tumor
+	TumorTime = 90,
+	Seeds = 3, -- *
+	SeedsPerExtra = 1,
+	Divide = 14, -- between two divisions of one cell; alone the room is full after three of them
+	TumorMost = 16, -- * cells at once lose it
+	TumorMostPerExtra = 5,
+	TumorCap = 36, -- however hard the match is; lower it if phones struggle
+}
+
 -- What the special enemies do. Distances in studs, times in seconds.
 Tuning.Enemies = {
 	BiteFrom = 7, -- everybody stops this far from a player instead of filling the screen; a bite reaches 9.5

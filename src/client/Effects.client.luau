@@ -437,6 +437,17 @@ function draw.cue(text: string)
 	):Play()
 end
 
+-- A sound for everybody, or one that is heard less from far away.
+function draw.sound(name: string)
+	Sfx.cue(name, 0.9)
+end
+function draw.soundAt(name: string, at: Vector3)
+	local far = (Workspace.CurrentCamera.CFrame.Position - at).Magnitude
+	if far < 180 then
+		Sfx.cue(name, 0.9 * (1 - far / 180) ^ 1.5)
+	end
+end
+
 local function updateHooks()
 	for i = #hooks, 1, -1 do
 		local h = hooks[i]

@@ -1,3 +1,4 @@
+local Objectives = require("../src/shared/Objectives")
 local Stages = require("../src/shared/Stages")
 local WaveState = require("../src/shared/WaveState")
 
@@ -48,8 +49,9 @@ for _, stage in Stages.LIST do
 end
 local flu = WaveState.new(2)
 WaveState.setStage(flu, "lungs")
-WaveState.startNextWave(flu, 2)
-WaveState.startNextWave(flu, 2)
+for _ = 1, 3 do
+	WaveState.startNextWave(flu, 2)
+end
 local first = table.find(flu.remainingSpawns, "Influenza") :: number
 for i = first, first + WaveState.ENEMIES.Influenza.pack - 1 do
 	assert(flu.remainingSpawns[i] == "Influenza", "a pack must come out together")
@@ -72,12 +74,13 @@ assert(st.phase == "Testing")
 WaveState.damageOrgan(st, 999)
 assert(st.phase == "Testing")
 
--- Lungs stage progression (10 waves, adaptation every 2 waves = 4 picks, organ persists across waves).
+-- A whole match in the lungs: 15 waves, an objective every third one but not in the last, the organ keeps its wounds.
 st = WaveState.new(2)
 WaveState.setStage(st, "lungs")
 assert(st.stageId == "lungs" and st.organHp == Stages.getById("lungs").organMaxHp)
 local adaptCount = 0
-for w = 1, 10 do
+assert(st.totalWaves == 15)
+for w = 1, 15 do
 	assert(WaveState.startNextWave(st, 2))
 	if w == 1 then
 		assert(st.remainingSpawns[1] == "Streptococcus")
@@ -88,10 +91,19 @@ for w = 1, 10 do
 	elseif w == 2 then
 		assert(st.organHp < st.organMaxHp, "organ must not auto-heal to full between waves")
 	end
+	assert((st.objective == "active") == (w % 3 == 0 and w < 15))
+	if w == 6 then -- won while enemies are left: the cards come once those are dead
+		WaveState.endObjective(st, true, { 1, 2 })
+		assert(st.phase == "Wave")
+	end
 	drainWave(st, { 1, 2 })
-	if w == 10 then
+	if st.objective == "active" then
+		assert(st.phase == "Wave", "a wave must wait for its objective")
+		WaveState.endObjective(st, w ~= 9, { 1, 2 })
+	end
+	if w == 15 then
 		assert(st.phase == "Victory")
-	elseif w % 2 == 0 then
+	elseif w % 3 == 0 and w ~= 9 then
 		adaptCount += 1
 		assert(st.phase == "Adaptation")
 		assert(WaveState.recordPick(st, 1) == false)
@@ -100,7 +112,7 @@ for w = 1, 10 do
 		assert(st.phase == "Waiting")
 	end
 end
-assert(adaptCount == 4, "expected 4 adaptation picks across 10 waves, got " .. adaptCount)
+assert(adaptCount == 3, "only a won objective brings adaptations: " .. adaptCount)
 
 -- Killing-blow pathogen tracking and medical fatality reports.
 local stFail = WaveState.new(1)
@@ -122,5 +134,15 @@ for eid in WaveState.ENEMIES do
 end
 local fh, fd = WaveState.getFatalityReport("heart", nil)
 assert(fh:lower():find("succumbed") ~= nil and #fd > 10)
+
+-- No objective twice before all have been played.
+local used = {}
+for n = 1, #Objectives.LIST do
+	local def = Objectives.choose(used, n / #Objectives.LIST) :: any
+	assert(def and not used[def.id])
+	used[def.id] = true
+end
+assert(Objectives.choose(used, 0.5) == nil)
+assert(Objectives.choose({}, 0) and Objectives.choose({}, 1))
 
 print("test_wave_state ok")

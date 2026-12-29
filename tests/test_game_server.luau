@@ -9,6 +9,7 @@ local Classes = require("../src/shared/Classes")
 local CombatMath = require("../src/shared/CombatMath")
 local Comfort = require("../src/shared/Comfort")
 local Difficulty = require("../src/shared/Difficulty")
+local Objectives = require("../src/shared/Objectives")
 local Progression = require("../src/shared/Progression")
 local Stages = require("../src/shared/Stages")
 local Tuning = require("../src/shared/Tuning")
@@ -44,7 +45,7 @@ local function newInst(class, name)
 				return Inst[key]
 			elseif key == "Position" and class == "Part" then
 				return self._p.CFrame.Position
-			elseif key == "Died" or key == "CharacterAdded" then
+			elseif key == "Died" or key == "CharacterAdded" or key == "Triggered" then
 				self._sig[key] = self._sig[key] or newSignal()
 				return self._sig[key]
 			end
@@ -121,6 +122,8 @@ end
 function Inst:GetAttribute(key)
 	return self._attr[key]
 end
+function Inst.AddTag() end
+function Inst.RemoveTag() end
 function Inst:Destroy()
 	self.Parent = nil
 end
@@ -305,8 +308,13 @@ local function boot(joinData, count, forged)
 				return 0
 			end,
 			pose = function() end,
+			shift = function()
+				return Vector3.zero
+			end,
 			setLayout = function() end,
 		},
+		Objectives = Objectives,
+		OrganMotion = {},
 		Stages = Stages,
 		Tuning = Tuning,
 		WaveState = WaveState,
@@ -436,7 +444,7 @@ local function boot(joinData, count, forged)
 	do
 		env[name] = roblox[name]
 	end
-	local own = { "Progress", "Travel", "Status", "Lab" }
+	local own = { "Progress", "Travel", "Status", "Lab", "ObjectiveRules" }
 	for _, def in Classes.ROSTER do
 		table.insert(own, `{def.id}Kit`)
 	end
@@ -496,6 +504,49 @@ local function clearWave()
 	error("wave never cleared")
 end
 
+-- Everything of the running objective that has a prompt, as { part, prompt }.
+local function usables()
+	local out = {}
+	local folder = workspace:FindFirstChild("ImmuneObjective")
+	for _, part in if folder then folder:GetChildren() else {} do
+		local prompt = part:FindFirstChildOfClass("ProximityPrompt")
+		if prompt then
+			table.insert(out, { part = part, prompt = prompt })
+		end
+	end
+	return out
+end
+local function use(thing)
+	char:FindFirstChild("HumanoidRootPart").Position = thing.part.Position
+	thing.prompt.Triggered.fire(player)
+end
+-- Clears this wave and starts the next one with this objective. All other waves in this file have none.
+Tuning.Objectives.Every = 99
+local function toObjective(id)
+	Tuning.Objectives.Every, Tuning.Objectives.Only = 1, id
+	clearWave()
+	assert(workspace:GetAttribute("NextObjective") == id, "it must be announced in the pause")
+	step(3)
+	assert(phase() == "Waiting", "there must be time to read it")
+	step(4)
+	assert(phase() == "Wave" and workspace:GetAttribute("Objective") == id)
+	Tuning.Objectives.Every = 99
+end
+-- Wins an objective, the only way to an adaptation.
+local function earnCard()
+	toObjective("hemorrhage")
+	local root = char:FindFirstChild("HumanoidRootPart")
+	local at = root.Position
+	for _, wound in usables() do
+		use(wound)
+	end
+	step(0.1)
+	root.Position = at
+	assert(workspace:GetAttribute("ObjectiveResult") == "won")
+	clearWave()
+	assert(phase() == "Adaptation")
+end
+
 -- Ability and buff end times must be on the clock both client and server share.
 local function startMatch(class)
 	boot({ kind = "match", stageId = "heart", squad = 1, classes = { ["1"] = class } })
@@ -542,13 +593,10 @@ assert(player:GetAttribute("BCellKills") == 0, "lab kills must not feed B-Cell s
 offerIds = { "evasive_reload" }
 startMatch("BCell")
 assert(player:GetAttribute("ClassId") == "BCell", "the class chosen in the lobby must travel along")
-clearWave()
+earnCard()
 assert(player:GetAttribute("BCellKills") > 0, "run kills must feed B-Cell scaling")
 
 -- A melee hit costs health and restarts the "not been hit" clock.
-step(3)
-clearWave()
-assert(phase() == "Adaptation")
 send("PickAdaptation", "evasive_reload")
 step(11)
 assert(phase() == "Wave")
@@ -564,7 +612,7 @@ step(0.01)
 assert(player:GetAttribute("Ammo") == 6 and not player:GetAttribute("Reloading"))
 spawnPos = char:FindFirstChild("HumanoidRootPart").Position + Vector3.new(4, 0, 0)
 local hpBefore = hum.Health
-for _ = 1, 10 do
+for _ = 1, 20 do
 	step(0.1)
 end
 assert(hum.Health < hpBefore, "expected a melee hit")
@@ -1866,9 +1914,7 @@ startMatch("Macrophage")
 assert(player:GetAttribute("Level") == 8 and player:GetAttribute("Rerolls") == 2)
 send("RerollAdaptations")
 assert(player:GetAttribute("Rerolls") == 2, "no reroll outside the card screen")
-clearWave()
-step(3)
-clearWave()
+earnCard()
 assert(phase() == "Adaptation")
 fired.OfferAdaptations = nil
 send("RerollAdaptations")
@@ -1897,9 +1943,7 @@ end
 store = { User_1 = { dna = { Neutrophil = 1e5 }, picks = {}, comfort = {} } }
 offerIds = { "second_wind" }
 startMatch("Neutrophil")
-clearWave()
-step(3)
-clearWave()
+earnCard()
 send("PickAdaptation", "second_wind")
 step(11)
 step(1)
@@ -2116,9 +2160,7 @@ assert(hum.Health < 100, "this test needs a bite")
 -- A giant draws enemies from further away.
 store, offerIds, spawnPos = {}, { "giant_cell" }, Vector3.new(300, 0, 300)
 startMatch("Macrophage")
-clearWave()
-step(3)
-clearWave()
+earnCard()
 send("PickAdaptation", "giant_cell")
 step(11)
 local function follows()
@@ -2168,6 +2210,181 @@ assert(phase() == "Wave" and squad[2]:GetAttribute("IsDead"))
 send("UseUltimate", root().Position, Vector3.zAxis)
 step(0.1)
 assert(not squad[2]:GetAttribute("IsDead"))
+-- The objectives. A wave waits for its own; the cards come only from winning.
+local TO = Tuning.Objectives
+local function objective(id, class)
+	store, spawnPos, offerIds = {}, Vector3.new(300, 0, 300), { "giant_cell" }
+	startMatch(class or "Macrophage")
+	stand(player, Vector3.new(0, 0, 40))
+	toObjective(id)
+	hum.Health = 100
+end
+local function dna()
+	return player:GetAttribute("Dna_Macrophage")
+end
+local function result()
+	return workspace:GetAttribute("ObjectiveResult")
+end
+local function named(id)
+	local out = {}
+	for _, enemy in liveEnemies() do
+		if enemy.Name == id then
+			table.insert(out, enemy)
+		end
+	end
+	return out
+end
+
+-- Hemorrhage: open wounds bleed, shots and hands close them, and nobody clears the room first.
+objective("hemorrhage")
+assert(#usables() == TO.Wounds)
+local organHp = workspace:GetAttribute("OrganHp")
+for _ = 1, 10 do
+	step(0.5)
+end
+local bled = organHp - workspace:GetAttribute("OrganHp")
+-- The organ mends 1 HP a second meanwhile.
+local lost = 5 * (TO.Wounds * TO.WoundBleed * Difficulty.of("heart").harm - 1)
+assert(math.abs(bled - lost) <= 1.5, `bled {bled}`)
+usables()[1].prompt.Triggered.fire(player) -- from the other side of the room
+assert(#usables() == TO.Wounds, "a forged use from far away must not count")
+for _ = 1, 60 do
+	if #usables() < TO.Wounds then
+		break
+	end
+	step(0.5)
+	local wound = usables()[1].part
+	char:FindFirstChild("Head").Position = wound.Position - Vector3.zAxis * 30
+	shoot(nil)
+end
+assert(#usables() < TO.Wounds, "shots must close a wound")
+for _ = 1, 400 do
+	if #workspace:GetChildren() == 0 or result() ~= "" then
+		break
+	end
+	step(0.1)
+	for _, enemy in liveEnemies() do
+		killWith(weak(enemy))
+	end
+end
+assert(result() == "lost", "time runs out")
+clearWave()
+assert(phase() == "Waiting" and player:GetAttribute("Rerolls") == 1, "a loss brings one reroll")
+assert(workspace:GetAttribute("OwnedAdaptationIds") == nil)
+
+-- Reinforcements keep a wave going but are worth nothing.
+objective("second_front")
+local function killAll()
+	for _, enemy in liveEnemies() do
+		killWith(weak(enemy))
+	end
+end
+while workspace:GetAttribute("RemainingSpawns") > 0 do
+	step(0.1)
+	killAll()
+end
+killAll() -- the last ones of the wave itself
+step(3)
+assert(#liveEnemies() > 0 and phase() == "Wave", "reinforcements must keep coming")
+local paid = dna()
+assert(paid > 0)
+killAll()
+assert(dna() == paid, "stalling must not pay")
+for _ = 1, 800 do
+	if result() ~= "" then
+		break
+	end
+	step(0.1)
+	killAll()
+end
+assert(result() == "won", "the lymph node lasted")
+clearWave()
+assert(phase() == "Adaptation")
+
+-- Half of the enemies go for the lymph node, and it falls if nobody helps.
+TO.FrontHealth = 50 -- the organ is so far away here that few reinforcements come
+objective("second_front")
+local node = workspace:FindFirstChild("ImmuneObjective"):GetChildren()[1]
+spawnPos = node.Position + Vector3.new(30, 0, 0)
+stand(player, Vector3.new(0, 0, -400))
+for _ = 1, 600 do
+	if result() ~= "" then
+		break
+	end
+	step(0.1)
+end
+assert(result() == "lost", `node: {node:GetAttribute("Health")}`)
+
+-- Oxygen Run: full hands use no ability, a hard hit empties them, the organ takes the cell.
+objective("oxygen_run")
+use(usables()[1])
+assert(player:GetAttribute("Carrying"))
+cue = nil
+send("UseAbility", root().Position, Vector3.zAxis)
+assert(cue == "YOUR HANDS ARE FULL")
+assert(workspace:GetAttribute("ObjectiveTask") == `0 of {TO.Cells} red cells delivered`)
+player.CharacterAdded.fire(char)
+hum.Health = 0
+hum.Died.fire()
+step(0.1)
+assert(not player:GetAttribute("Carrying"), "the dead carry nothing")
+assert(#usables() == TO.Arteries + 1, "the cell must lie where it fell")
+
+-- Small bites are fine, a hard hit is not.
+for _, limit in { 1000, 1 } do
+	TO.CellDrop = limit
+	objective("oxygen_run")
+	use(usables()[1])
+	spawnPos = root().Position + Vector3.new(4, 0, 0)
+	local before = hum.Health
+	for _ = 1, 60 do
+		step(0.1)
+		if hum.Health < before then
+			break
+		end
+	end
+	assert(hum.Health < before, "this test needs a bite")
+	assert((player:GetAttribute("Carrying") == true) == (limit == 1000), `drop at {limit}`)
+end
+TO.CellDrop = 15
+
+objective("oxygen_run")
+for n = 1, TO.Cells do
+	use(usables()[1])
+	stand(player, Vector3.new(-500, 0, -495))
+	step(0.1)
+	assert(not player:GetAttribute("Carrying"))
+	assert(n == TO.Cells or string.find(workspace:GetAttribute("ObjectiveTask"), `{n} of`))
+end
+assert(result() == "won")
+
+-- Tumor: it divides, only the first cells pay, all dead wins, too many loses.
+objective("tumor")
+assert(#named("TumorCell") == TO.Seeds)
+paid = dna()
+for _, cell in named("TumorCell") do
+	killWith(weak(cell))
+end
+step(0.1)
+assert(dna() > paid and result() == "won")
+
+-- The stand-in for random() always says the middle, so a cell can only divide to one side.
+objective("tumor")
+TO.TumorMost = 5
+objective("tumor")
+for _ = 1, 400 do
+	if result() ~= "" then
+		break
+	end
+	step(0.1)
+end
+assert(result() == "lost", "they fill the room")
+assert(#named("TumorCell") == 0, "the rest must not block the wave")
+TO.TumorMost = 16
+clearWave()
+assert(phase() == "Waiting")
+print("test_game_server objectives ok")
+
 -- Every Macrophage card and perk triggers in an ordinary wave, for somebody who just plays.
 local function playWave(id, seconds)
 	local before = flashes[id] or 0
@@ -2203,9 +2420,7 @@ for _, card in Adaptations.getForClass("Macrophage") do
 	store = {}
 	offerIds = { card.id }
 	startMatch("Macrophage")
-	clearWave()
-	step(3)
-	clearWave()
+	earnCard()
 	send("PickAdaptation", card.id)
 	step(11)
 	local worked, most = playWave(card.id, 60)

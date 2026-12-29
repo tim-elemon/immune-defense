@@ -390,6 +390,7 @@ local toast = UiStyle.glassPanel(
 	18,
 	nil
 )
+UiStyle.belowObjective(toast)
 local toastTitle = label(toast, "", 0, 8, 430, 24, UiStyle.FONT_TITLE, 20, UiStyle.COLORS.Gold)
 local toastText = label(toast, "", 0, 33, 430, 20, UiStyle.FONT_BODY, 15, UiStyle.COLORS.Text)
 toastTitle.TextXAlignment = Enum.TextXAlignment.Center

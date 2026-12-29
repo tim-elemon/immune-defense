@@ -41,7 +41,7 @@ local function total(stageId, id, squad)
 	local st = WaveState.new(squad)
 	WaveState.setStage(st, stageId, id)
 	local n, most = 0, 0
-	for _ = 1, 10 do
+	for _ = 1, #WaveState.wavesFor(stageId) do
 		assert(WaveState.startNextWave(st, squad))
 		for _, id in st.remainingSpawns do
 			n += 1 / (WaveState.ENEMIES[id].pack or 1)
@@ -69,5 +69,5 @@ for _, stage in Stages.LIST do
 	end
 end
 local easy, hard = total("lungs", "easy", 1), total("heart", "hard", 1)
-assert(easy < 285 * 0.65 and hard > easy * 1.8, `solo: {easy} easy, {hard} hard`)
+assert(easy < 437 * 0.65 and hard > easy * 1.8, `solo: {easy} easy, {hard} hard`)
 print("test_difficulty ok")

@@ -92,15 +92,18 @@ bpmUnit.Text = "BPM"
 local alert = UiStyle.glassPanel(
 	hud,
 	UDim2.fromOffset(330, 36),
-	UDim2.new(0.5, -165, 0, 108),
+	UDim2.new(0.5, -165, 0, 108 + UiStyle.EDGE),
 	14,
 	UiStyle.COLORS.Danger
 )
 alert.Name = "PatientAlert"
 alert.Visible = false
 local alertText = text(alert, UDim2.new(), UDim2.fromScale(1, 1), 21)
-local caption = text(hud, UDim2.new(0.5, -260, 0, 146), UDim2.fromOffset(520, 22), 15)
+local caption =
+	text(hud, UDim2.new(0.5, -260, 0, 146 + UiStyle.EDGE), UDim2.fromOffset(520, 22), 15)
 caption.Name = "DoctorCaption"
+UiStyle.belowObjective(alert)
+UiStyle.belowObjective(caption)
 caption.TextStrokeTransparency = 0.4
 caption.TextColor3 = Color3.fromRGB(214, 240, 246)
 

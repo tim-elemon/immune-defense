@@ -20,6 +20,7 @@ B=dict(
  bcell_repeater=dict(receiver=560,muscle=240,grip=100,chamber=60),
  nkt_double=dict(receiver=440,bone=440,grip=100,chamber=70),
  organ=dict(core=420,ring_band=190,pedestal=110),
+ tumor=dict(body=420), objective=dict(node_body=360,node_cord=230,wound_lips=300,wound_blood=70,artery_wall=0,artery_blood=0,red_cell=0),
  fx_props=dict(nucleoid=220,chunk=28,shred=0,claw=140),
  lobby_people=dict(doctor_coat=260,doctor_skin=300,doctor_dark=110,doctor_hair=90,doctor_kit=260,mac_body=340,mac_core=60,neutro_body=340,neutro_core=80,b_body=130,b_arms=420,b_core=50,nkt_body=260,nkt_claws=260,nkt_core=50),
  lobby_ward=dict(bed_frame=420,bed_sheet=80,bed_blanket=170,bed_patient=260,monitor_case=420,monitor_leads=110,iv_stand=260,iv_bag=70,iv_line=90,vent_case=320,vent_bellows=90,vent_hose=160),

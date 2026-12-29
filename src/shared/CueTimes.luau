@@ -43,4 +43,12 @@ return {
 	antibody_storm = { 23.381, 24.201 },
 	perfect_match = { 24.321, 25.381 },
 	rip_cord = { 25.501, 26.281 },
+	goal_start = { 26.401, 27.261 },
+	goal_won = { 27.381, 28.441 },
+	goal_lost = { 28.561, 29.801 },
+	wound_closed = { 29.921, 30.331 },
+	cell_taken = { 30.451, 30.741 },
+	cell_dropped = { 30.861, 31.176 },
+	cell_given = { 31.296, 31.906 },
+	tumor_split = { 32.026, 32.372 },
 } :: { [string]: { number } }

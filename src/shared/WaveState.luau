@@ -2,7 +2,8 @@
 
 local Difficulty = require("./Difficulty")
 local Stages = require("./Stages")
-local W = require("./Tuning").Waves
+local Tuning = require("./Tuning")
+local W = Tuning.Waves
 
 export type Phase = "Hub" | "Testing" | "Waiting" | "Wave" | "Adaptation" | "Victory" | "Defeat"
 
@@ -27,7 +28,7 @@ export type EnemyDef = {
 	rod: boolean?, -- swims like a rod
 	tail: boolean?, -- long enough to be shot at
 	-- What it does besides swimming and biting. Numbers in Tuning.Enemies.
-	trait: ("burst" | "charge" | "split")?,
+	trait: ("burst" | "charge" | "split" | "divide")?,
 	sees: number?, -- hunts players: notices them from this many studs further away
 	pack: number?, -- this many come out of a hole together and take one place in the wave
 	worth: number?, -- of a whole kill, for DNA and kill counts
@@ -55,13 +56,13 @@ export type State = {
 	adaptationTimer: number,
 	lastOrganAttackerId: string?,
 	level: Difficulty.Level,
+	objective: "active" | "won" | "lost" | nil, -- of this wave
 }
 
 local WaveState = {}
 
 WaveState.ADAPTATION_DURATION = 25
 WaveState.SHIFT_WAIT_DURATION = 10
-WaveState.ADAPTATION_EVERY_WAVES = 2
 WaveState.ORGAN_NAME = "HEART (MYOCARDIUM)"
 WaveState.ORGAN_MAX_HP = 360
 
@@ -312,11 +313,33 @@ WaveState.ENEMIES = {
 		trait = "charge",
 		sees = 56,
 	},
+	-- Only in the Tumor objective. It sits where it grew and divides (ObjectiveRules).
+	TumorCell = {
+		id = "TumorCell",
+		label = "TUMOR CELL",
+		species = "Carcinoma (divides)",
+		hp = 55,
+		speed = 0,
+		organDamage = 0,
+		playerDamage = 12,
+		attackCooldown = 1.3,
+		attackKind = "melee",
+		rangedRange = 0,
+		rangedDamage = 0,
+		rangedOrganDamage = 0,
+		sizeScale = 2.4,
+		color = { 0.62, 0.38, 0.72 },
+		asset = "TumorModel",
+		body = { 3.2 },
+		weak = { 0.05, 1.45, 1.80 },
+		trait = "divide",
+	},
 } :: { [string]: EnemyDef }
 
 -- How many come in each wave and how fast. Which ones is up to the organ's `mix`.
-local TOTALS = { 8, 13, 18, 22, 26, 30, 34, 38, 44, 52 }
-local INTERVALS = { 0.90, 0.78, 0.68, 0.60, 0.54, 0.48, 0.44, 0.40, 0.36, 0.32 }
+local TOTALS = { 8, 11, 14, 17, 20, 23, 26, 29, 32, 35, 38, 41, 44, 48, 52 }
+local INTERVALS =
+	{ 0.90, 0.82, 0.74, 0.68, 0.62, 0.57, 0.53, 0.50, 0.47, 0.44, 0.42, 0.40, 0.37, 0.34, 0.32 }
 
 -- Shares `total` out by weight, in whole enemies.
 local function deal(total: number, pool: { Stages.Mix }): { { enemyId: string, count: number } }
@@ -363,7 +386,7 @@ function WaveState.new(squadSize: number): State
 		phase = "Hub",
 		stageId = "heart",
 		waveIndex = 0,
-		totalWaves = 10,
+		totalWaves = #TOTALS,
 		organHp = WaveState.ORGAN_MAX_HP,
 		organMaxHp = WaveState.ORGAN_MAX_HP,
 		squadSize = math.clamp(squadSize, 1, 4),
@@ -375,6 +398,7 @@ function WaveState.new(squadSize: number): State
 		adaptationTimer = 0,
 		lastOrganAttackerId = nil,
 		level = Difficulty.of("heart"),
+		objective = nil,
 	}
 end
 
@@ -420,6 +444,11 @@ function WaveState.lineUp(waveDef: WaveDef, crowd: number): { string }
 	return line
 end
 
+-- The last wave is a plain fight: a card won there would come too late.
+function WaveState.hasObjective(wave: number, total: number): boolean
+	return wave > 0 and wave < total and wave % Tuning.Objectives.Every == 0
+end
+
 function WaveState.startNextWave(state: State, squadSize: number): boolean
 	if state.phase == "Victory" or state.phase == "Defeat" then
 		return false
@@ -450,6 +479,7 @@ function WaveState.startNextWave(state: State, squadSize: number): boolean
 	state.adaptationTimer = 0
 	state.activeEnemies = 0
 	state.remainingSpawns = WaveState.lineUp(waveDef, crowd)
+	state.objective = if WaveState.hasObjective(nextIndex, state.totalWaves) then "active" else nil
 	return true
 end
 
@@ -466,7 +496,7 @@ function WaveState.popSpawn(state: State): string?
 	return enemyId
 end
 
--- Enemies that came from another one. Call this before the parent is removed, or the wave may end too early.
+-- Enemies outside the wave list, such as the buds of a dead one. Call this before the parent is removed, or the wave may end too early.
 function WaveState.onEnemySplit(state: State, count: number)
 	state.activeEnemies += count
 end
@@ -518,6 +548,14 @@ local FATALITY_REPORTS: { [string]: { headline: string, detail: string } } = {
 		headline = "The patient has died of invasive aspergillosis",
 		detail = "Aspergillus fumigatus grew into the blood vessels and caused fatal hemorrhage.",
 	},
+	TumorCell = {
+		headline = "The patient has died of cancer",
+		detail = "A malignant tumor outgrew the healthy tissue and took over the organ.",
+	},
+	Hemorrhage = {
+		headline = "The patient has bled to death",
+		detail = "Too many open wounds led to hemorrhagic shock and circulatory collapse.",
+	},
 	Entamoeba = {
 		headline = "The patient has died of an amoebic abscess",
 		detail = "Entamoeba histolytica dissolved the surrounding tissue until the abscess ruptured.",
@@ -549,24 +587,36 @@ function WaveState.healOrgan(state: State, amount: number)
 	state.organHp = math.min(state.organMaxHp, state.organHp + math.max(0, amount))
 end
 
-function WaveState.onEnemyRemoved(state: State, playerIds: { number })
-	if state.phase ~= "Wave" then
+-- The wave is over once everything is dead and its objective is won or lost. Only a won one brings adaptations.
+local function endIfOver(state: State, playerIds: { number })
+	if state.activeEnemies > 0 or #state.remainingSpawns > 0 or state.objective == "active" then
 		return
 	end
-	state.activeEnemies = math.max(0, state.activeEnemies - 1)
-	if state.activeEnemies == 0 and #state.remainingSpawns == 0 then
-		if state.waveIndex >= state.totalWaves then
-			state.phase = "Victory"
-		elseif state.waveIndex % WaveState.ADAPTATION_EVERY_WAVES == 0 then
-			state.phase = "Adaptation"
-			state.adaptationTimer = WaveState.ADAPTATION_DURATION
-			state.pendingPicks = {}
-			for _, userId in playerIds do
-				state.pendingPicks[userId] = true
-			end
-		else
-			state.phase = "Waiting"
+	if state.waveIndex >= state.totalWaves then
+		state.phase = "Victory"
+	elseif state.objective == "won" then
+		state.phase = "Adaptation"
+		state.adaptationTimer = WaveState.ADAPTATION_DURATION
+		state.pendingPicks = {}
+		for _, userId in playerIds do
+			state.pendingPicks[userId] = true
 		end
+	else
+		state.phase = "Waiting"
+	end
+end
+
+function WaveState.onEnemyRemoved(state: State, playerIds: { number })
+	if state.phase == "Wave" then
+		state.activeEnemies = math.max(0, state.activeEnemies - 1)
+		endIfOver(state, playerIds)
+	end
+end
+
+function WaveState.endObjective(state: State, won: boolean, playerIds: { number })
+	if state.phase == "Wave" and state.objective == "active" then
+		state.objective = if won then "won" else "lost"
+		endIfOver(state, playerIds)
 	end
 end
 

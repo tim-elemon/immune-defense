@@ -75,6 +75,17 @@ function Flesh.floorOffset(stageId: string, x: number, z: number, now: number): 
 		+ OrganMotion.relief(to, x, z) * u
 end
 
+-- The same for any point of living flesh: how far it is from its resting place right now.
+function Flesh.shift(stageId: string, kind: OrganMotion.Kind, p: Vector3, now: number): Vector3
+	if kind == "floor" then
+		return Vector3.yAxis * Flesh.floorOffset(stageId, p.X, p.Z, now)
+	elseif Workspace:GetAttribute("ArenaStill") then
+		return Vector3.zero
+	end
+	local x, y, z = OrganMotion.offset(stageId, kind, p.X, p.Y, p.Z, now * A.Speed)
+	return Vector3.new(x, y, z) * A.Motion
+end
+
 local NEAR = 110
 
 -- Pass `viewer` on a client: distant flesh then moves every second frame, and solid flesh nearby gets its real

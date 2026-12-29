@@ -230,6 +230,16 @@ CUES = {
     "antibody_storm": mix((0, 0.9, blast(0.6)), *[(i * 0.05, 0.55 + 0.05 * i, click(5, 1200, 10000)) for i in range(9)], (0, 1, swell(0.8, 147, 220, 294)), (0, 0.7, breath(0.6, 300, 6500))),
     "perfect_match": mix((0, 0.6, click(4)), (0, 1, note(220, 0.5)), (0.12, 0.6, click(4)), (0.12, 1, note(330, 0.5)), (0.24, 0.7, click(4)), (0.24, 1.1, note(440, 0.8)), (0.24, 0.8, note(110, 0.8))),
     "rip_cord": mix(*[(i * 0.034, 0.5 + 0.05 * i, click(4, 800, 8000)) for i in range(10)], (0, 0.6, breath(0.36, 300, 6000)), (0.36, 1.2, blast(0.8)), (0.36, 1, drop(0.4, 170, 46, 14)), (0.36, 0.8, burst(16, 700, 9000))),
+    # New ones go to the end: they share one random generator, so anything earlier would change what follows it.
+    # Objectives. A knock and two low calls when one starts; notes that climb when it is won, sink when it is lost.
+    "goal_start": mix((0, 1, drop(0.4, 120, 40, 14)), (0, 0.8, burst(18, 300, 6000)), (0.02, 1, note(196, 0.3)), (0.24, 0.6, click(4)), (0.24, 1.1, note(262, 0.6)), (0.24, 0.7, note(131, 0.6))),
+    "goal_won": mix((0, 0.6, click(4)), (0, 1, note(262, 0.3)), (0.12, 0.6, click(4)), (0.12, 1, note(330, 0.3)), (0.24, 0.8, click(5)), (0.24, 1.1, note(392, 0.8)), (0.24, 0.9, note(196, 0.8)), (0.24, 0.6, swell(0.8, 131, 196, 262))),
+    "goal_lost": mix((0, 0.8, burst(20, 200, 4000)), (0, 1, note(220, 0.35)), (0.2, 1, note(165, 0.4)), (0.42, 1.1, note(110, 0.8)), (0.42, 0.9, drop(0.6, 95, 38, 8))),
+    "wound_closed": mix((0, 1, burst(14, 250, 4500)), (0, 0.9, drop(0.18, 150, 58, 24)), (0.07, 0.8, burst(9, 500, 6000)), (0.09, 1, note(247, 0.3))),
+    "cell_taken": mix((0, 0.7, burst(10, 300, 5000)), (0, 1, drop(0.14, 140, 70, 26)), (0.05, 0.9, note(233, 0.22))),
+    "cell_dropped": mix((0, 1, drop(0.24, 160, 50, 18)), (0, 0.9, burst(16, 250, 5000)), (0.05, 0.5, crumble(0.2, 14, 400, 5000))),
+    "cell_given": mix((0, 0.8, breath(0.2, 250, 5000)), (0, 0.5, click(3)), (0.06, 1, note(294, 0.2)), (0.14, 1, note(349, 0.45)), (0.14, 0.7, drop(0.3, 90, 48, 16))),
+    "tumor_split": mix((0, 1, burst(16, 250, 4500)), (0, 1, drop(0.24, 170, 60, 14)), (0.08, 0.8, crumble(0.2, 16, 400, 6000))),
 }
 GAP = 0.12  # silence between two cues, so that one never leaks into the next
 LOOPS = {"room"}
