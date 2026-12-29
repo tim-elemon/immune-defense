@@ -39,6 +39,7 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 | 13 | **Hurt edge** | `hurt_vignette.png` flesh or blood creeping in, clear in the middle | 1920 x 1080 | New. Fades in with damage, beats when you are nearly dead |
 | 13b | **Patient alert** | `patient_alert.png` | 1160 x 130 | Under the monitor: PATIENT CRITICAL, CARDIAC ARREST; beats with the pulse |
 | 14 | **Key caps** | `keycap.png` | 96 x 80 | Behind F, 1, 2 and 3 |
+| 14b | **Status chips** | `chip_<card>.png`, for example `chip_engulf.png`; as many or few as you like | 128 x 128 | Round, in the row above the ability. Emoji stand in for them now; the names are in `src/shared/Chips.luau` |
 
 ## 3. Full screens
 

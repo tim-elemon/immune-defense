@@ -15,6 +15,7 @@ function Kit.guard(G: any, player: Player, data: any, _: number, now: number): b
 		return false
 	end
 	data.kit.skins -= 1
+	G.flash(player, "flesh_shield")
 	G.fx("impact", G.rootOf(player).Position, RED, true)
 	return true
 end
@@ -76,6 +77,7 @@ function Kit.ultimate(G: any, player: Player, data: any, _: Vector3, _: Vector3,
 		end
 	end
 	if #near == 0 then
+		G.cue(player, "NOBODY IN REACH")
 		return nil
 	elseif data.ultimate == "execution" then
 		data.kit.leaps = { left = P.ExecLeaps, made = 0, struck = {}, target = nil, lands = 0 }
@@ -160,19 +162,6 @@ function Kit.step(G: any, player: Player, data: any, _: number, now: number)
 
 	local grind = if now < (data.kit.grindUntil or 0) then data.kit.grind else 0
 	player:SetAttribute("ExtraPellets", grind * P.GrindPellets)
-	G.meter(
-		player,
-		if grind > 0
-			then `MEAT GRINDER · {grind}`
-			elseif data.perks.twin_hooks then `HOOKS · {(if now >= data.abilityReadyAt
-				then 1
-				else 0) + (if now
-					>= math.max(data.abilityReadyAt, data.kit.spareReadyAt or 0)
-				then 1
-				else 0)}`
-			elseif (data.kit.skins or 0) > 0 then `SKIN · {data.kit.skins}`
-			else ""
-	)
 end
 
 function Kit.kill(G: any, player: Player, data: any, enemy: any, now: number)
@@ -190,6 +179,7 @@ function Kit.kill(G: any, player: Player, data: any, enemy: any, now: number)
 	end
 	if data.perks.throw then
 		throwBody(G, player, data, enemy)
+		G.flash(player, "throw")
 	end
 	if data.owned.chain_hook then
 		local nearest, reach = nil, P.ChainHookReach
@@ -201,6 +191,7 @@ function Kit.kill(G: any, player: Player, data: any, enemy: any, now: number)
 		end
 		if nearest then
 			G.hook(nearest, player, 0, now)
+			G.flash(player, "chain_hook")
 		end
 	end
 end

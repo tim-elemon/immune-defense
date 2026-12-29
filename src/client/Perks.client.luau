@@ -1,5 +1,5 @@
 --!strict
--- The client's half of the perks: what only this player sees (glows, the small meter) and what moves them.
+-- The client's half of the perks: what only this player sees (glows, rings) and what moves them.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -25,26 +25,6 @@ local function readPerks()
 end
 me:GetAttributeChangedSignal("Perks"):Connect(readPerks)
 readPerks()
-
--- A line under the crosshair for whatever the class is counting.
-local gui = Instance.new("ScreenGui")
-gui.Name = "PerkMeter"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.Parent = me:WaitForChild("PlayerGui")
-UiStyle.fitToScreen(gui, Vector2.new(900, 420))
-local meter = Instance.new("TextLabel")
-meter.AnchorPoint = Vector2.new(0.5, 0)
-meter.Position = UDim2.new(0.5, 0, 0.5, 44)
-meter.Size = UDim2.fromOffset(320, 20)
-meter.BackgroundTransparency = 1
-meter.Font = UiStyle.FONT_TITLE
-meter.TextSize = 14
-meter.TextColor3 = UiStyle.COLORS.Gold
-meter.TextStrokeColor3 = UiStyle.COLORS.Ink
-meter.TextStrokeTransparency = 0.25
-meter.Text = ""
-meter.Parent = gui
 
 -- Enemies this player may see through walls.
 local glows: { [Model]: Highlight } = {}
@@ -109,7 +89,7 @@ Remotes.waitFor("ShotFeedback").OnClientEvent:Connect(function(kind: string)
 	end
 end)
 
-local wasSliding, wasAiming, aimedAt = false, false, 0
+local wasSliding, wasAiming = false, false
 local launchedAt = 0
 local HOT = math.cos(math.rad(35))
 
@@ -120,7 +100,6 @@ RunService.RenderStepped:Connect(function()
 	wasSliding = Movement.sliding
 	if Movement.aiming ~= wasAiming then
 		wasAiming = Movement.aiming
-		aimedAt = os.clock()
 		movedRemote:FireServer(if wasAiming then "aim" else "aimEnd")
 	end
 	Movement.fallLimit = if perks.airborne and Movement.aiming then P.AirborneFall else math.huge
@@ -128,15 +107,17 @@ RunService.RenderStepped:Connect(function()
 	local character = me.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local fighting = not Movement.calm and root ~= nil and me:GetAttribute("IsDead") ~= true
-	local text = tostring(me:GetAttribute("Meter") or "")
-	if perks.held_breath and Movement.aiming then
-		text = if os.clock() - aimedAt >= P.BreathTime then "BREATH HELD" else ""
-	end
-	meter.Text = if fighting then text else ""
 
 	local chasing = false
 	local match = matching()
-	if perks.chemotaxis or perks.most_wanted or match or next(glows) or next(rings) then
+	if
+		perks.chemotaxis
+		or perks.most_wanted
+		or perks.engulf
+		or match
+		or next(glows)
+		or next(rings)
+	then
 		for _, enemy in Workspace:GetChildren() do
 			if not enemy:IsA("Model") or not enemy:GetAttribute("IsEnemy") then
 				continue
@@ -147,9 +128,13 @@ RunService.RenderStepped:Connect(function()
 			end
 			local hurt = perks.chemotaxis and enemy:GetAttribute("Hurt") == true
 			local wanted = enemy:GetAttribute("WantedBy") == me.UserId
+			local edible = perks.engulf and enemy:GetAttribute("Edible") == true
 			glow(
 				enemy,
-				if hurt then UiStyle.COLORS.Danger elseif wanted then UiStyle.COLORS.Gold else nil
+				if hurt
+					then UiStyle.COLORS.Danger
+					elseif wanted or edible then UiStyle.COLORS.Gold
+					else nil
 			)
 			if hurt and root and enemy.PrimaryPart then
 				local to = (enemy.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)

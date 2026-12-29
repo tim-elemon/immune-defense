@@ -37,7 +37,7 @@ Progression.TRACKS = {
 				{
 					id = "engulf",
 					name = "Engulf",
-					description = "Touch an enemy below 20% health to eat it. It feeds you 12 HP.",
+					description = "Enemies below 35% health glow. Get close and you pull them in and eat them for 12 HP.",
 				},
 				{
 					id = "combo_chamber",

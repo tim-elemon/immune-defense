@@ -42,6 +42,7 @@ function Kit.ability(G: any, player: Player, data: any, origin: Vector3, dir: Ve
 	end
 	G.fx("chain", takeTrap(G, index), G.rootOf(player).Position, GOLD)
 	G.heal(player, CombatMath.NET_HP_COST)
+	G.flash(player, "recycle")
 	return true
 end
 
@@ -58,6 +59,7 @@ function Kit.shot(
 	local index = data.perks.live_wire and aimedTrap(G, player, origin, dir, reach, P.WireCore)
 	if index then
 		G.blast(takeTrap(G, index), P.WireRadius, P.WireDamage, GOLD, player)
+		G.flash(player, "live_wire")
 	end
 	return false
 end
@@ -69,6 +71,7 @@ function Kit.dry(G: any, player: Player, data: any): boolean
 		return false
 	end
 	G.heal(player, -P.BloodPrice)
+	G.flash(player, "blood_price")
 	return true
 end
 
@@ -109,6 +112,7 @@ function Kit.ultimate(G: any, player: Player, data: any, _: Vector3, _: Vector3,
 	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	local cost = if hum then hum.MaxHealth * P.BloodCost else math.huge
 	if not hum or hum.Health <= cost then
+		G.cue(player, "NOT ENOUGH HEALTH")
 		return nil
 	end
 	G.heal(player, -cost)
@@ -192,6 +196,7 @@ function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
 				G.fx("impact", enemy.basePos, ORANGE, true)
 				G.hurt(enemy, P.CheckDamage, player, now)
 				G.putBack(player, data, P.CheckRounds)
+				G.flash(player, "body_check")
 				G.feedback(player, "hit")
 			end
 		end
@@ -206,6 +211,7 @@ function Kit.kill(G: any, player: Player, data: any, enemy: any, now: number, we
 	end
 	if weak and data.owned.swarm_signal then
 		release(G, player, enemy.basePos, P.CellTime, 1)
+		G.flash(player, "swarm_signal")
 	end
 	if G.ulting(data, "overdrive", now) then
 		data.ultUntil = math.min(data.kit.overEnds, data.ultUntil + P.OverKill)

@@ -19,6 +19,7 @@ local IDS = {
 	hit = 85104445466635,
 	weak = 127804572967614,
 	kill = 89848463272041,
+	gulp = 92964814026381,
 	whoosh = 78432040715013,
 	land = 106423285688749,
 	step = 127180965396646, -- a soft thud: footsteps should not crack

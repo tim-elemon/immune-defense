@@ -102,6 +102,42 @@ function draw.strike(target: Vector3)
 	fall:Play()
 end
 
+-- Engulf: what is left of an enemy goes down in one gulp.
+function draw.engulf(owner: Player, from: Vector3, color: Color3)
+	local character = owner.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	if owner == me then
+		Sfx.play("gulp", 0.8)
+	end
+	FxKit.ring(from, GOLD, 5, 0.25)
+	for i = 1, 5 do
+		local bite = FxKit.prop("chunk", color, 1.6)
+		if not bite then
+			return
+		end
+		local start = from
+			+ Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 4
+		local size, born = bite.Size, time() + i * 0.02
+		bite.Position = start
+		bite.Parent = FxKit.folder
+		local follow: RBXScriptConnection
+		follow = RunService.RenderStepped:Connect(function()
+			local along = math.clamp((time() - born) / 0.22, 0, 1)
+			if along >= 1 or not root.Parent then
+				follow:Disconnect()
+				bite:Destroy()
+				return
+			end
+			-- Into the mouth, which is just below the camera.
+			bite.Position = start:Lerp(root.Position + Vector3.new(0, 0.5, 0), along * along)
+			bite.Size = size * (1 - along * 0.6)
+		end)
+	end
+end
+
 -- Somebody uses their ultimate. A wide, slow ring: big enough to notice, thin enough to see through.
 function draw.ultimate(center: Vector3, classId: string)
 	local def = Classes.getClass(classId) :: Classes.ClassDef

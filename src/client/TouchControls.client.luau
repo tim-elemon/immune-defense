@@ -228,6 +228,7 @@ local abilityCard = vitals:WaitForChild("AbilityCard") :: GuiObject
 local ultDisc = vitals:WaitForChild("UltimateDisc") :: GuiObject
 local touchLayout: { [GuiObject]: { [string]: any } } = {
 	[vitals] = { Position = UDim2.fromOffset(12, 58) },
+	[vitals:WaitForChild("Chips") :: GuiObject] = { Position = UDim2.fromOffset(4, 222) },
 	[abilityCard] = {
 		Parent = abilityButton,
 		AnchorPoint = Vector2.new(0.5, 0.5),

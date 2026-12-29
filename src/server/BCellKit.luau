@@ -79,6 +79,7 @@ function Kit.ability(
 		if data.owned.clonal_echo then
 			enemy.slowUntil = math.max(enemy.slowUntil, now + CombatMath.BCELL_CLONAL_SLOW_DURATION)
 			enemy.slowFactor = math.min(enemy.slowFactor, CombatMath.BCELL_CLONAL_SLOW_FACTOR)
+			G.flash(player, "clonal_echo")
 		end
 		if data.owned.crosslink_shot then
 			enemy.crosslinkUntil = now + 8
@@ -107,7 +108,7 @@ function Kit.fire(_: any, _: Player, data: any, _: any, now: number)
 	data.kit.banked = false
 end
 
-function Kit.hit(_: any, _: Player, data: any, _: any, hit: any, enemy: any, now: number)
+function Kit.hit(G: any, player: Player, data: any, _: any, hit: any, enemy: any, now: number)
 	data.kit.lastHit = enemy
 	local times = 1
 	if hit.weakpoint then
@@ -124,12 +125,19 @@ function Kit.hit(_: any, _: Player, data: any, _: any, hit: any, enemy: any, now
 	then
 		times *= CombatMath.BCELL_UNTOUCHED_FOCUS_MULT
 	end
+	if data.kit.quick then
+		G.flash(player, "quickscope")
+	end
+	if data.kit.banked then
+		G.flash(player, "bank_shot")
+	end
 	times *= if data.kit.quick then P.QuickDamage else 1
 	times *= if data.kit.banked then P.BankDamage else 1
 	hit.damage = math.floor(hit.damage * times + 0.5)
 	if enemy.crosslinkUntil > now then
 		hit.damage += CombatMath.BCELL_CROSSLINK_BONUS
 		enemy.crosslinkUntil = 0
+		G.flash(player, "crosslink_shot")
 	end
 end
 
@@ -230,6 +238,7 @@ function Kit.shot(
 		end
 	end
 	if best then
+		G.flash(player, "held_breath")
 		G.feedback(player, best)
 	end
 	return true
@@ -258,6 +267,7 @@ function Kit.step(G: any, player: Player, data: any, _: number, now: number)
 			if (enemy.basePos - zone.pos).Magnitude <= zone.radius + enemy.scale then
 				zone.expiresAt = 0
 				G.fx("chain", zone.pos, enemy.basePos, BLUE)
+				G.flash(player, "antibody_spikes")
 				enemy.slowUntil = math.max(enemy.slowUntil, now + P.SpikeSlow)
 				enemy.slowFactor = math.min(enemy.slowFactor, CombatMath.BCELL_CLONAL_SLOW_FACTOR)
 				G.hurt(enemy, P.SpikeDamage, player, now)
@@ -276,6 +286,7 @@ end
 function Kit.kill(G: any, player: Player, data: any, enemy: any, now: number)
 	if data.kit.wanted == enemy then
 		data.kit.wanted = nil
+		G.flash(player, "most_wanted")
 		data.abilityReadyAt = now
 		G.fx("blast", enemy.basePos, 8, BLUE)
 		G.sync(player, data)

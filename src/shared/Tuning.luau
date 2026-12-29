@@ -71,6 +71,12 @@ Tuning.Feel = {
 	Squirm = 1, -- how much the hand-drawn HUD wriggles; also off with Roblox's Reduce Motion setting
 }
 
+-- The small status chips above the ability: which cards and perks work right now.
+Tuning.Chips = {
+	Size = 1, -- 0 hides them
+	Most = 6, -- at once; the busy ones come first
+}
+
 -- The lobby and the trip to a patient. Times are in seconds.
 Tuning.Lobby = {
 	Wait = 15, -- from the first player on a bed's pad until the trip
@@ -169,8 +175,10 @@ Tuning.Visuals = {
 -- Perks (levels 3 and 5) and mutations (level 7 cards). Distances in studs, times in seconds.
 Tuning.Perks = {
 	-- Macrophage
-	EngulfBelow = 0.2, -- share of health
+	EngulfBelow = 0.35, -- share of health
 	EngulfReach = 7,
+	EngulfPull = 18, -- from here an edible enemy is drawn in
+	EngulfSpeed = 60,
 	EngulfHeal = 12,
 	OrganReach = 15, -- how close to the organ a Repair shot must land
 	OrganHeal = 1, -- HP per Repair shot

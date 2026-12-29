@@ -46,6 +46,7 @@ function Kit.ultimate(G: any, player: Player, data: any, _: Vector3, _: Vector3,
 		end
 	end
 	if #near == 0 then
+		G.cue(player, "NOBODY IN REACH")
 		return nil
 	end
 	table.sort(near, function(a, b)
@@ -56,6 +57,7 @@ function Kit.ultimate(G: any, player: Player, data: any, _: Vector3, _: Vector3,
 		G.fx("chain", near[i].basePos, at, GOLD)
 		G.hurt(near[i], near[i].hp, player, now)
 	end
+	G.cue(player, `ATE {data.kit.belly} · SHOOT TO SPIT`)
 	return P.SwallowWait
 end
 
@@ -66,15 +68,24 @@ function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
 	end
 	if data.perks.engulf then
 		for _, enemy in table.clone(G.enemies) do
+			local to = root.Position - enemy.basePos
 			if
-				enemy.hp <= enemy.maxHp * P.EngulfBelow
-				and (enemy.basePos - root.Position).Magnitude
-					<= P.EngulfReach + enemy.scale * 1.5
+				enemy.hp > enemy.maxHp * P.EngulfBelow
+				or to.Magnitude > P.EngulfPull + enemy.scale
 			then
-				G.fx("chain", enemy.basePos, root.Position, GOLD)
-				G.hurt(enemy, enemy.hp, player, now)
-				G.heal(player, P.EngulfHeal)
+				continue
 			end
+			local pull = P.EngulfSpeed * dt
+			if to.Magnitude - pull > P.EngulfReach + enemy.scale * 1.5 then
+				enemy.basePos += to.Unit * pull
+				continue
+			end
+			G.fx("engulf", player, enemy.basePos, enemy.color)
+			G.hurt(enemy, enemy.hp, player, now)
+			G.heal(player, P.EngulfHeal)
+			G.flash(player, "engulf")
+			G.feedback(player, "kill")
+			G.cue(player, `EATEN  +{P.EngulfHeal}`)
 		end
 	end
 	if G.ulting(data, "fever", now) then
@@ -103,21 +114,19 @@ function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
 		data.kit.shrinkAt = now + P.GiantFade
 		setGiant(player, data, if data.owned.giant_cell then stacks - 1 else 0)
 	end
-	G.meter(
-		player,
-		if data.kit.belly
-			then `FULL · {data.kit.belly}`
-			elseif data.owned.giant_cell and stacks > 0 then `GIANT CELL · {stacks}`
-			elseif data.owned.cytokine_storm then `STORM · {data.kit.storm or 0} / {P.StormKills}`
-			else ""
-	)
 end
 
 function Kit.switched(_: any, _: Player, data: any)
 	data.kit.fresh = data.perks.combo_chamber
 end
 
-function Kit.fire(G: any, player: Player, data: any, _: any, _: number, dir: Vector3)
+function Kit.fire(G: any, player: Player, data: any, mode: any, _: number, dir: Vector3)
+	if mode.id == "Cytokine" then
+		data.kit.echo = (data.kit.echo or 0) + 1
+	end
+	if data.kit.fresh then
+		G.flash(player, "combo_chamber")
+	end
 	data.kit.double, data.kit.fresh = data.kit.fresh, false
 	local belly = data.kit.belly
 	if belly then
@@ -146,6 +155,7 @@ function Kit.landed(G: any, player: Player, data: any, mode: any, pos: Vector3)
 		if data.perks.bedside_manner then
 			WaveState.healOrgan(G.state, P.OrganHeal * (if data.kit.double then 2 else 1))
 			G.feedback(player, "heal")
+			G.flash(player, "bedside_manner")
 		end
 	elseif data.perks.tissue_graft then
 		for _, zone in G.zones do
@@ -154,6 +164,7 @@ function Kit.landed(G: any, player: Player, data: any, mode: any, pos: Vector3)
 			end
 		end
 		G.zone("TissueGraft", player, pos, P.GraftRadius, P.GraftTime, P.Grafts)
+		G.flash(player, "tissue_graft")
 	end
 end
 
@@ -182,6 +193,7 @@ function Kit.bolt(G: any, player: Player, data: any, pos: Vector3): boolean
 	end
 	G.fx("impact", pos, GOLD, true)
 	G.putBack(player, data, P.ShieldRounds)
+	G.flash(player, "opsonin_shield")
 	return true
 end
 
@@ -189,6 +201,8 @@ local function storm(G: any, player: Player, data: any, now: number)
 	data.kit.storm = (data.kit.storm or 0) + 1
 	if data.kit.storm >= P.StormKills then
 		data.kit.storm = 0
+		G.flash(player, "cytokine_storm")
+		G.cue(player, "CYTOKINE STORM")
 		G.fx("blast", G.rootOf(player).Position, 60, CYAN)
 		for _, enemy in G.enemies do
 			enemy.rootUntil = math.max(enemy.rootUntil, now + P.StormFreeze)

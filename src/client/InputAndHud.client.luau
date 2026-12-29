@@ -444,6 +444,7 @@ omScroll.ZIndex = 10
 omScroll.Parent = ownedModal
 local omLayout = Instance.new("UIListLayout")
 omLayout.Padding = UDim.new(0, 6)
+omLayout.SortOrder = Enum.SortOrder.LayoutOrder
 omLayout.Parent = omScroll
 local sidebarList = Instance.new("Frame")
 sidebarList.Size = UDim2.new(1, -16, 1, -30)
@@ -1704,11 +1705,41 @@ local function rebuildOwnedModal()
 			ch:Destroy()
 		end
 	end
-	local list: { string } = {}
+	local list: { { id: string, name: string, description: string, tag: string, color: Color3 } } =
+		{}
 	for id in parseOwnedSet() do
-		table.insert(list, id)
+		local card = Adaptations.getById(id)
+		if card then
+			local tag, color = UiStyle.strengthBadge(card.strength)
+			table.insert(list, {
+				id = id,
+				name = card.name,
+				description = card.description,
+				tag = tag,
+				color = color,
+			})
+		end
 	end
-	table.sort(list)
+	table.sort(list, function(a, b)
+		return a.name < b.name
+	end)
+	-- Perks come first: they are always there.
+	local perks = tostring(player:GetAttribute("Perks") or "")
+	local Progression = require(Shared:WaitForChild("Progression")) :: any
+	local track = Progression.TRACKS[tostring(player:GetAttribute("ClassId"))]
+	for _, level in { 5, 3 } do
+		for _, perk in if track then track.choices[level] else {} do
+			if table.find(string.split(perks, ","), perk.id) then
+				table.insert(list, 1, {
+					id = perk.id,
+					name = perk.name,
+					description = perk.description,
+					tag = "PERK",
+					color = C.Gold,
+				})
+			end
+		end
+	end
 	if #list == 0 then
 		local empty = Instance.new("TextLabel")
 		empty.Size = UDim2.new(1, 0, 0, 36)
@@ -1721,36 +1752,33 @@ local function rebuildOwnedModal()
 		empty.Parent = omScroll
 		return
 	end
-	for _, id in list do
-		local aDef = Adaptations.getById(id)
-		if aDef then
-			local tag, col = UiStyle.strengthBadge(aDef.strength)
-			local row = UiStyle.glassPanel(omScroll, UDim2.new(1, -6, 0, 62), UDim2.new(), 12, col)
-			row.ZIndex = 11
-			local title = Instance.new("TextLabel")
-			title.Size = UDim2.new(1, -24, 0, 20)
-			title.Position = UDim2.fromOffset(12, 6)
-			title.BackgroundTransparency = 1
-			title.TextColor3 = col
-			title.Font = UiStyle.FONT_TITLE
-			title.TextSize = 13
-			title.TextXAlignment = Enum.TextXAlignment.Left
-			title.Text = `{aDef.name}  ·  {tag}`
-			title.ZIndex = 12
-			title.Parent = row
-			local desc = Instance.new("TextLabel")
-			desc.Size = UDim2.new(1, -24, 0, 30)
-			desc.Position = UDim2.fromOffset(12, 26)
-			desc.BackgroundTransparency = 1
-			desc.TextColor3 = C.Text
-			desc.Font = UiStyle.FONT_BODY
-			desc.TextSize = 12
-			desc.TextWrapped = true
-			desc.TextXAlignment = Enum.TextXAlignment.Left
-			desc.Text = aDef.description
-			desc.ZIndex = 12
-			desc.Parent = row
+	for order, card in list do
+		local row =
+			UiStyle.glassPanel(omScroll, UDim2.new(1, -6, 0, 62), UDim2.new(), 12, card.color)
+		row.ZIndex = 11
+		row.LayoutOrder = order
+		local function text(size: UDim2, y: number, textSize: number, color: Color3, words: string)
+			local label = Instance.new("TextLabel")
+			label.Size = size
+			label.Position = UDim2.fromOffset(12, y)
+			label.BackgroundTransparency = 1
+			label.TextColor3 = color
+			label.Font = if y < 10 then UiStyle.FONT_TITLE else UiStyle.FONT_BODY
+			label.TextSize = textSize
+			label.TextWrapped = true
+			label.TextXAlignment = Enum.TextXAlignment.Left
+			label.Text = words
+			label.ZIndex = 12
+			label.Parent = row
+			return label
 		end
+		text(UDim2.new(1, -24, 0, 20), 6, 13, card.color, `{card.name}  ·  {card.tag}`)
+		text(UDim2.new(1, -24, 0, 30), 26, 12, C.Text, card.description)
+		-- Chips.client.luau fills this in while the list is open.
+		local state = text(UDim2.new(1, -24, 0, 20), 6, 11, C.Muted, "")
+		state.TextXAlignment = Enum.TextXAlignment.Right
+		state:SetAttribute("Card", card.id)
+		state:AddTag("CardState")
 	end
 end
 

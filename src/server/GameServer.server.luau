@@ -21,6 +21,7 @@ local WaveState = require(Shared:WaitForChild("WaveState"))
 local ArenaBuilder = require(script.Parent:WaitForChild("ArenaBuilder"))
 local Progress = require(script.Parent:WaitForChild("Progress"))
 local Travel = require(script.Parent:WaitForChild("Travel"))
+local Status = require(script.Parent:WaitForChild("Status"))
 
 -- One behaviour file per class. A new class needs its entry in Classes and Progression and a file here.
 local Kits: { [string]: any } = {}
@@ -184,6 +185,7 @@ type PlayerData = {
 	bloodlustUntil: number,
 	kills: number,
 	lastDamagedAt: number,
+	flashAt: { [string]: number }, -- when each card may flash again
 	wpStreak: number,
 	savageUntil: number,
 	level: number, -- of the current class; 10 in the lab
@@ -281,6 +283,9 @@ local function updateHealthBar(enemy: EnemyEntity, now: number)
 	local slowed = enemy.slowUntil > now
 	if enemy.model:GetAttribute("Hurt") ~= (ratio < 0.5) then
 		enemy.model:SetAttribute("Hurt", ratio < 0.5)
+	end
+	if enemy.model:GetAttribute("Edible") ~= (ratio <= Tuning.Perks.EngulfBelow) then
+		enemy.model:SetAttribute("Edible", ratio <= Tuning.Perks.EngulfBelow)
 	end
 	if enemy.model:GetAttribute("IsRooted") ~= rooted then
 		enemy.model:SetAttribute("IsRooted", rooted)
@@ -653,7 +658,7 @@ local function setPlayerClass(player: Player, classId: string)
 		player.Character:ScaleTo(1)
 	end
 	data.kit = {}
-	player:SetAttribute("Meter", "")
+	player:SetAttribute("Chips", "")
 	player:SetAttribute("Marks", "")
 	player:SetAttribute("ClassId", classId)
 	syncLevel(player, data)
@@ -1143,18 +1148,21 @@ local function applyKillRewards(owner: Player, enemy: EnemyEntity, now: number, 
 	end
 	if data.owned.engulfment_dash and now < data.rallyUntil then
 		data.rallyUntil += CombatMath.RALLY_KILL_EXTEND
+		G.flash(owner, "engulfment_dash")
 	end
 	-- A quick kill on the hook gives the hook back.
 	if enemy.hookedBy == owner and CombatMath.shouldRefundHook(enemy.hookedAt, now) then
 		data.abilityReadyAt = now
 		if data.owned.hook_reload then
 			putBack(owner, data, CombatMath.NKT_HOOK_RELOAD_SHELLS)
+			G.flash(owner, "hook_reload")
 		end
 		if data.owned.blood_tether then
 			-- 1 while it is still on its way or just here, 0 when the refund window closes.
 			local window = CombatMath.NKT_HOOK_REFUND_WINDOW
 			local left = (enemy.hookUntil + window - now) / (CombatMath.NKT_HOOK_HOLD + window)
 			heal(owner, CombatMath.NKT_TETHER_HEAL * math.clamp(left, 0, 1))
+			G.flash(owner, "blood_tether")
 		end
 	end
 	syncPlayerAmmo(owner, data)
@@ -1168,6 +1176,7 @@ local function applyKillRewards(owner: Player, enemy: EnemyEntity, now: number, 
 		if #data.killTimes >= 3 then
 			data.bloodlustUntil = now + CombatMath.BLOODLUST_DURATION
 			table.clear(data.killTimes)
+			G.flash(owner, "bloodlust_momentum")
 		end
 	end
 	call(owner, data, "kill", enemy, now, weak)
@@ -1217,6 +1226,9 @@ function applyAreaBlast(
 				table.insert(chainPositions, ePos)
 			end
 		end
+	end
+	if #chainPositions > 0 then
+		G.flash(owner, "complement_cascade")
 	end
 	for _, cp in chainPositions do
 		applyAreaBlast(
@@ -1284,6 +1296,7 @@ local function reelEnemy(enemy: EnemyEntity, dt: number, now: number): boolean
 		(by :: Player):SetAttribute("ChokeUntil", now + Tuning.Perks.ChokeTime)
 		if data.owned.serrated_barb then
 			local pulled = (enemy.basePos - enemy.hookFrom).Magnitude
+			G.flash(by :: Player, "serrated_barb")
 			fx("impact", enemy.basePos, Color3.fromRGB(255, 72, 96), true)
 			hurtEnemy(
 				enemy,
@@ -1332,6 +1345,7 @@ local function applyEnemyDamage(
 				local gap = if apart.Magnitude > 6 then apart.Unit * 3 else apart / 2
 				enemy.dragTo, other.dragTo = middle - gap, middle + gap
 				other.rootUntil = math.max(other.rootUntil, enemy.rootUntil)
+				G.flash(owner, "sticky_pseudopods")
 				fx("chain", enemy.basePos, other.basePos, Color3.fromRGB(92, 212, 232))
 				break
 			end
@@ -1342,6 +1356,7 @@ local function applyEnemyDamage(
 		enemy.taggedUntil = now + 6.0
 	elseif hit.detonatedMark then
 		enemy.taggedUntil = 0
+		G.flash(owner, "cross_presentation")
 	end
 	local bursts = owned.myeloperoxidase
 		and hit.weakpoint
@@ -1355,6 +1370,7 @@ local function applyEnemyDamage(
 	end
 	if hit.selfHealSip > 0 then
 		heal(owner, hit.selfHealSip)
+		G.flash(owner, "adrenal_siphon")
 	end
 
 	local wasSlowOrTagged = (enemy.slowUntil > now) or (enemy.taggedUntil > now)
@@ -1373,6 +1389,7 @@ local function applyEnemyDamage(
 				and (data.magAmmo[data.ammoMode] or 0) < CombatMath.LAST_ROUNDS
 			then
 				putBack(owner, data, CombatMath.LAST_ROUNDS_REFUND)
+				G.flash(owner, "rapid_phagocytosis")
 			end
 			if
 				data.owned.savage_momentum
@@ -1380,10 +1397,12 @@ local function applyEnemyDamage(
 			then
 				heal(owner, CombatMath.NKT_SAVAGE_HEAL)
 				data.savageUntil = now + CombatMath.NKT_SAVAGE_DURATION
+				G.flash(owner, "savage_momentum")
 				syncPlayerAmmo(owner, data)
 			end
 			if wasWebbed and data.owned.sticky_webbing then
 				local webColor = Color3.fromRGB(246, 232, 168)
+				G.flash(owner, "sticky_webbing")
 				for _, other in enemies do
 					if (other.basePos - pos).Magnitude <= CombatMath.WEB_SPREAD_RADIUS then
 						fx("chain", pos, other.basePos, webColor)
@@ -1406,6 +1425,7 @@ local function applyEnemyDamage(
 				and (pos - ownerRoot.Position).Magnitude <= CombatMath.NKT_POINT_BLANK_DIST
 			then
 				if data.owned.perforin_shrapnel then
+					G.flash(owner, "perforin_shrapnel")
 					heal(owner, -CombatMath.NKT_SHRAPNEL_COST)
 					applyAreaBlast(
 						pos,
@@ -1423,6 +1443,7 @@ local function applyEnemyDamage(
 				if data.recallShot == data.shotCounter - 1 then
 					data.recallShot = -1
 					putBack(owner, data, mode.magSize)
+					G.flash(owner, "memory_recall")
 				else
 					data.recallShot = data.shotCounter
 				end
@@ -1433,6 +1454,7 @@ local function applyEnemyDamage(
 				if hum and hum.Health >= hum.MaxHealth - 0.5 then
 					data.abilityReadyAt =
 						math.max(now, data.abilityReadyAt - CombatMath.BCELL_GERMINAL_CD_TRIM)
+					G.flash(owner, "germinal_poise")
 					syncPlayerAmmo(owner, data)
 				end
 			end
@@ -1445,6 +1467,12 @@ local function applyEnemyDamage(
 					local ci = left > 0 and table.find(enemies, other)
 					if ci and (other.primary.Position - pos).Magnitude <= cRadius then
 						left -= 1
+						G.flash(owner, "chain_resonance")
+						if isChain then
+							G.flash(owner, "endless_chain")
+						elseif cRadius > CombatMath.BCELL_CHAIN_RADIUS then
+							G.flash(owner, "pure_line")
+						end
 						fx("chain", pos, other.primary.Position, blue)
 						fx("blast", other.primary.Position, 3.2, blue)
 						local cHit = CombatMath.resolveHit(mode, data.owned, {
@@ -1459,6 +1487,7 @@ local function applyEnemyDamage(
 			end
 			if not isChain then
 				if hit.weakpoint and data.owned.oxidative_burst then
+					G.flash(owner, "oxidative_burst")
 					applyAreaBlast(
 						pos,
 						CombatMath.OXIDATIVE_RADIUS,
@@ -1468,6 +1497,7 @@ local function applyEnemyDamage(
 					)
 				end
 				if wasSlowOrTagged and data.owned.complement_cascade then
+					G.flash(owner, "complement_cascade")
 					applyAreaBlast(
 						pos,
 						CombatMath.CASCADE_RADIUS,
@@ -1494,6 +1524,7 @@ local function applyEnemyDamage(
 							cHit.slowFactor = CombatMath.CHAIN_SLOW_FACTOR
 							applyEnemyDamage(ci, cHit, owner, mode, true, now)
 							spawned += 1
+							G.flash(owner, "phagocytic_chain")
 							if spawned >= CombatMath.CHAIN_COUNT then
 								break
 							end
@@ -1504,6 +1535,7 @@ local function applyEnemyDamage(
 		end
 	end
 	if bursts then
+		G.flash(owner, "myeloperoxidase")
 		applyAreaBlast(
 			pos,
 			CombatMath.BURN_BLAST_RADIUS,
@@ -1586,7 +1618,6 @@ local function landHit(
 		slowed = enemy.slowUntil > now,
 		tagged = enemy.taggedUntil > now,
 		weakpoint = weak,
-		shotNumber = data.shotCounter,
 	})
 	if index and applyEnemyDamage(index, hit, player, mode, false, now) then
 		return if weak then "weakpoint_kill" else "kill"
@@ -1616,9 +1647,13 @@ end
 function G.cue(player: Player, text: string)
 	remotes.Fx:FireClient(player, "cue", text)
 end
-function G.meter(player: Player, text: string)
-	if player:GetAttribute("Meter") ~= text then
-		player:SetAttribute("Meter", text)
+-- A card just did its thing: its chip lights up for a moment.
+function G.flash(player: Player, id: string)
+	local data = playerData[player]
+	local now = Workspace:GetServerTimeNow()
+	if data and now >= (data.flashAt[id] or 0) then
+		data.flashAt[id] = now + 0.15
+		remotes.Fx:FireClient(player, "flash", id)
 	end
 end
 function G.ulting(data: PlayerData, id: string, now: number): boolean
@@ -1713,6 +1748,7 @@ local function onPlayerReady(player: Player)
 		bloodlustUntil = 0,
 		kills = 0,
 		lastDamagedAt = 0,
+		flashAt = {},
 		wpStreak = 0,
 		savageUntil = 0,
 		level = 1,
@@ -1912,6 +1948,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir, held)
 		end
 		-- Ligand Surge: refill 35% of magazine & knock close pathogens back.
 		if data.owned.vortex_engulf then
+			G.flash(player, "vortex_engulf")
 			local addAmmo = math.ceil(mode.magSize * CombatMath.RALLY_SURGE_MAG_FRAC)
 			data.magAmmo[data.ammoMode] =
 				math.min(mode.magSize, (data.magAmmo[data.ammoMode] or 0) + addAmmo)
@@ -2007,6 +2044,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir, held)
 							<= CombatMath.NKT_LASH_RADIUS
 					then
 						hookEnemy(other, player, 1, now)
+						G.flash(player, "double_lash")
 						break
 					end
 				end
@@ -2046,6 +2084,7 @@ remotes.Moved.OnServerEvent:Connect(function(player, kind)
 		data.aimSince = nil
 	elseif kind == "dash" and data.owned.evasive_reload and now < data.reloadingUntil then
 		data.reloadingUntil = now -- the next step fills the magazine
+		G.flash(player, "evasive_reload")
 	end
 	if typeof(kind) == "string" then
 		call(player, data, "moved", kind)
@@ -2198,13 +2237,14 @@ local function splash(
 	center: Vector3,
 	direct: EnemyEntity?,
 	weak: boolean,
-	shotNumber: number,
+	shotNumber: number?, -- of the Cytokine shots
 	now: number
 ): (number, boolean)
 	local first =
 		CombatMath.resolveHit(mode, data.owned, { kind = "enemy", shotNumber = shotNumber })
 	local radius = mode.splashRadius * (if first.echoRipple then 1.65 else 1)
 	if first.echoRipple then
+		G.flash(player, "cytokine_echo")
 		fx("blast", center, radius, Color3.fromRGB(92, 238, 255))
 	end
 	local caught, killed = 0, false
@@ -2230,6 +2270,7 @@ local function splash(
 		end
 	end
 	if first.puddleDuration > 0 then
+		G.flash(player, "mucus_trap")
 		spawnPuddle(center, mode.splashRadius, mode.slowFactor, first.puddleDuration)
 	end
 	return caught, killed
@@ -2256,10 +2297,12 @@ local function mend(
 		then 50
 		else math.min(hum.MaxHealth, hum.Health + hit.heal)
 	if hit.pullCdTrim > 0 then
+		G.flash(player, "repair_conduit")
 		data.abilityReadyAt = math.max(now, data.abilityReadyAt - hit.pullCdTrim)
 		syncPlayerAmmo(player, data)
 	end
 	if hit.triageDamage > 0 then
+		G.flash(player, "triage_splash")
 		applyAreaBlast(
 			pos,
 			CombatMath.TRIAGE_RADIUS,
@@ -2279,7 +2322,7 @@ local function lobShot(
 	from: Vector3,
 	dir: Vector3
 )
-	local color, shotNumber = color3FromRgb(mode.color), data.shotCounter
+	local color, shotNumber = color3FromRgb(mode.color), data.kit.echo
 	local double = data.kit.double -- Combo Chamber belongs to this shot, not to the one fired when it lands
 	throwGlob(
 		player,
@@ -2470,13 +2513,13 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 					slowed = pellet.enemy.slowUntil > now,
 					tagged = pellet.enemy.taggedUntil > now,
 					weakpoint = pellet.weak,
-					shotNumber = data.shotCounter,
 				})
 				anyKill = applyEnemyDamage(index, pHit, player, mode, false, now) or anyKill
 			end
 		end
 		if data.owned.point_blank_fury and #hits == pelletCount and not bottomless then
 			putBack(player, data, 1)
+			G.flash(player, "point_blank_fury")
 		end
 		report(player, #hits, anyWeak, anyKill)
 		return
@@ -2524,7 +2567,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		if mode.splashRadius > 0 then
 			local center = enemy.primary.Position
 			local caught, killed =
-				splash(player, data, mode, center, enemy, weak, data.shotCounter, now)
+				splash(player, data, mode, center, enemy, weak, data.kit.echo, now)
 			report(player, caught, weak, killed)
 		else
 			remotes.ShotFeedback:FireClient(player, landHit(enemy, player, data, mode, weak, now))
@@ -2657,6 +2700,7 @@ RunService.Heartbeat:Connect(function(dt)
 								<= CombatMath.NKT_REEL_WIDTH + enemy.scale
 						then
 							data.reelCut[enemy.model] = true
+							G.flash(player, "razor_reel")
 							fx("impact", enemy.basePos, Color3.fromRGB(255, 72, 96), true)
 							hurtEnemy(enemy, CombatMath.NKT_REEL_CUT, player, now)
 						end
@@ -2666,6 +2710,7 @@ RunService.Heartbeat:Connect(function(dt)
 					data.reelAt = nil
 					player:SetAttribute("ChokeUntil", now + Tuning.Perks.ChokeTime)
 					if data.owned.killer_slam then
+						G.flash(player, "killer_slam")
 						applyAreaBlast(
 							root.Position,
 							CombatMath.NKT_SLAM_RADIUS,
@@ -2689,6 +2734,7 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 		if not data.isDead then
 			call(player, data, "step", dt, now)
+			Status.update(G, player, data, now)
 		end
 	end
 
@@ -2716,6 +2762,7 @@ RunService.Heartbeat:Connect(function(dt)
 			and (root.Position - pickup.part.Position).Magnitude <= CombatMath.ANTIGEN_REACH
 		if taken then
 			heal(pickup.owner, CombatMath.ANTIGEN_HEAL)
+			G.flash(pickup.owner, "antigen_tag")
 			data.abilityReadyAt = math.max(now, data.abilityReadyAt - CombatMath.ANTIGEN_CD_TRIM)
 			syncPlayerAmmo(pickup.owner, data)
 			fx("blast", pickup.part.Position, 5, pickup.part.Color)
@@ -2874,6 +2921,7 @@ RunService.Heartbeat:Connect(function(dt)
 					enemy.trapStunnedBy = trap.owner
 					if owned.trap_overcharge and not trap.caught[enemy.model] then
 						trap.caught[enemy.model] = true
+						G.flash(trap.owner, "trap_overcharge")
 						fx("blast", enemy.primary.Position, 5, Color3.fromRGB(239, 222, 152))
 						if hurtEnemy(enemy, CombatMath.TRAP_OVERCHARGE_DAMAGE, trap.owner, now) then
 							continue

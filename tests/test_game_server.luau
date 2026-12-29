@@ -4,6 +4,7 @@ local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
 local Adaptations = require("../src/shared/Adaptations")
 local Boarding = require("../src/shared/Boarding")
+local Chips = require("../src/shared/Chips")
 local Classes = require("../src/shared/Classes")
 local CombatMath = require("../src/shared/CombatMath")
 local Difficulty = require("../src/shared/Difficulty")
@@ -142,6 +143,7 @@ local spawnPos = Vector3.new(300, 0, 300)
 local rayTarget = nil
 local offerIds = {}
 
+local flashes, cue = {}, nil -- which cards said they triggered, over the whole run; the last words under the crosshair
 local workspace, heartbeat, fired, remotes, players, callbacks, beds, teleports
 local squad, player, char, hum
 local trips, tripsFail = {}, false
@@ -199,8 +201,14 @@ local function boot(joinData, count, forged)
 	remotes = setmetatable({}, {
 		__index = function(self, name)
 			local ev = { OnServerEvent = newSignal() }
-			function ev:FireClient(_, ...)
-				fired[name] = { ... }
+			function ev:FireClient(_, kind, ...)
+				if name == "Fx" and kind == "flash" then
+					flashes[...] = (flashes[...] or 0) + 1
+				elseif name == "Fx" and kind == "cue" then
+					cue = ...
+				else
+					fired[name] = { kind, ... }
+				end
 			end
 			function ev:FireAllClients(...)
 				fired[name] = { ... }
@@ -275,6 +283,7 @@ local function boot(joinData, count, forged)
 			end,
 		}, { __index = Adaptations }),
 		Boarding = Boarding,
+		Chips = Chips,
 		Classes = Classes,
 		CombatMath = CombatMath,
 		Progression = Progression,
@@ -415,21 +424,16 @@ local function boot(joinData, count, forged)
 	do
 		env[name] = roblox[name]
 	end
+	local own = { "Progress", "Travel", "Status" }
 	for _, def in Classes.ROSTER do
-		local kit = `{def.id}Kit`
+		table.insert(own, `{def.id}Kit`)
+	end
+	for _, kit in own do
 		modules[kit] = luau.load(fs.readFile(`src/server/{kit}.luau`), {
 			debugName = kit,
 			environment = env,
 		})()
 	end
-	modules.Progress = luau.load(fs.readFile("src/server/Progress.luau"), {
-		debugName = "Progress",
-		environment = env,
-	})()
-	modules.Travel = luau.load(fs.readFile("src/server/Travel.luau"), {
-		debugName = "Travel",
-		environment = env,
-	})()
 	luau.load(fs.readFile("src/server/GameServer.server.luau"), {
 		debugName = "GameServer",
 		environment = env,
@@ -459,6 +463,11 @@ local function shoot(target)
 	rayTarget = target
 	send("FireShot", char:FindFirstChild("Head").Position, Vector3.zAxis)
 	rayTarget = nil
+end
+-- What the player's status chip for this card says it has.
+local function chip(id)
+	local state = Chips.read(player:GetAttribute("Chips") or "")[id]
+	return if state then state.have else 0
 end
 local function clearWave()
 	for _ = 1, 5000 do
@@ -999,9 +1008,9 @@ local function strikeKinds(card)
 	root().Position = body(dummies[1]).Position + Vector3.new(0, 0, 40)
 	step(1)
 	send("UseAbility", root().Position, -Vector3.zAxis, true)
-	assert(remaining("AbilityReadyAt") <= 0 and fired.Fx[2] == "NOTHING MARKED")
+	assert(remaining("AbilityReadyAt") <= 0 and cue == "NOTHING MARKED")
 	send("UseAbility", root().Position, Vector3.yAxis)
-	assert(fired.Fx[2] == "NO TARGET")
+	assert(cue == "NO TARGET")
 	-- Four species: beyond the limit the oldest mark gives way. The bud shares the mark of the yeast.
 	for _, name in { "Candida", "CandidaBud" } do
 		send("LabSpawnDummy", name)
@@ -1168,18 +1177,24 @@ list = ult("Macrophage", "swallow", "EColi", "EColi")
 away()
 useUlt()
 assert(remaining("UltReadyAt") <= 0, "nobody near: it costs nothing")
+assert(cue == "NOBODY IN REACH")
 moveTo(list[2], Vector3.new(0, 0, 10))
 useUlt()
 local eaten = 5 - #liveEnemies()
 step(0.1)
-assert(eaten >= 1 and player:GetAttribute("Meter") == `FULL · {eaten}`)
+assert(
+	eaten >= 1
+		and chip("swallow") == eaten
+		and select(2, string.gsub(player:GetAttribute("Chips"), "swallow", "")) == 1
+)
 send("LabSpawnDummy", "Klebsiella")
 local victim = liveEnemies()[#liveEnemies()]
 step(1)
 shootFrom(body(victim).Position + Vector3.new(0, 1, 30), -Vector3.zAxis)
 run(1)
 assert(not victim.Parent or hpBar(victim) < 1, "it all comes back out with the next shot")
-assert(player:GetAttribute("Meter") == "")
+step(0.1)
+assert(chip("swallow") == 0)
 
 list = ult("Macrophage", "regenerate")
 hum.Health = 12
@@ -1551,13 +1566,13 @@ while prey.Parent do
 	shoot(weak(prey))
 end
 step(0.1)
-assert(player:GetAttribute("Meter") == "SKIN · 1", player:GetAttribute("Meter"))
+assert(chip("flesh_shield") == 1)
 hum.Health = 100
 fired.Fx = nil
 local flashed = false
 for _ = 1, 300 do
 	flashed = flashed or (fired.Fx ~= nil and fired.Fx[1] == "hurt")
-	if player:GetAttribute("Meter") == "" then
+	if chip("flesh_shield") == 0 then
 		break
 	end
 	local near = liveEnemies()[1]
@@ -1566,7 +1581,7 @@ for _ = 1, 300 do
 	end
 	step(0.1)
 end
-assert(player:GetAttribute("Meter") == "" and hum.Health == 100, "the skin takes the bite")
+assert(chip("flesh_shield") == 0 and hum.Health == 100, "the skin takes the bite")
 assert(not flashed, "a blocked bite must not flash the screen")
 for _ = 1, 40 do
 	root().Position = body(liveEnemies()[1]).Position + Vector3.new(0, 0, 4)
@@ -1737,4 +1752,80 @@ assert(phase() == "Wave" and squad[2]:GetAttribute("IsDead"))
 send("UseUltimate", root().Position, Vector3.zAxis)
 step(0.1)
 assert(not squad[2]:GetAttribute("IsDead"))
+-- Every Macrophage card and perk triggers in an ordinary wave, for somebody who just plays.
+local function playWave(id, seconds)
+	local before = flashes[id] or 0
+	local most = 0
+	for i = 1, seconds * 5 do
+		if i % 10 == 1 then
+			send("SwitchAmmo", if i % 20 == 1 then "Cytokine" else "Phagocyte")
+		end
+		local list = liveEnemies()
+		local enemy = list[i % 2 + 1] or list[1]
+		if enemy then
+			moveTo(enemy, Vector3.new(0, 0, 14))
+			char:FindFirstChild("Head").Position = root().Position
+			shoot(if i % 3 == 0 then weak(enemy) else body(enemy))
+		end
+		if i % 25 == 0 then
+			send("UseAbility", root().Position, Vector3.zAxis)
+		end
+		hum.Health = 60
+		step(0.2)
+		most = math.max(most, chip(id))
+		if (flashes[id] or 0) > before then
+			return true, most
+		end
+	end
+	return false, most
+end
+local quiet = {}
+for _, card in Adaptations.getForClass("Macrophage") do
+	if card.team then
+		continue
+	end
+	store = {}
+	offerIds = { card.id }
+	startMatch("Macrophage")
+	clearWave()
+	step(3)
+	clearWave()
+	send("PickAdaptation", card.id)
+	step(11)
+	local worked, most = playWave(card.id, 60)
+	if not worked and most == 0 then
+		table.insert(quiet, card.id)
+	end
+end
+for level, ids in { [3] = { "engulf", "combo_chamber" }, [5] = { "ligand_beacon" } } do
+	for _, id in ids do
+		matchAs("Macrophage", level, id)
+		local worked, most = playWave(id, 60)
+		if not worked and most == 0 then
+			table.insert(quiet, id)
+		end
+	end
+end
+assert(#quiet == 0, table.concat(quiet, " "))
+
+-- A chip that nothing ever lights would look like a broken card.
+local source = ""
+for _, name in
+	{ "GameServer.server", "Status", "MacrophageKit", "NeutrophilKit", "BCellKit", "NKTKit" }
+do
+	source ..= fs.readFile(`src/server/{name}.luau`)
+end
+for id in Chips.LOOK do
+	assert(
+		string.find(source, `, "{id}")`, 1, true) or string.find(source, `\t{id} = `, 1, true),
+		`{id} has a chip, but nothing drives it`
+	)
+end
+for _, card in Adaptations.POOL do
+	assert(Chips.LOOK[card.id] or card.id == "isotype_switch", `{card.id} has no chip`)
+end
+assert(not Chips.show(nil, 0) and Chips.show(Chips.read("a:2:5:9.0").a, 7))
+local _, share, words =
+	Chips.show(Chips.read(Chips.write("a", { have = 0, need = 6, ends = 10 })).a, 7)
+assert(share == 0.5 and words == "3", "a wait fills up")
 print("test_game_server perks ok")
