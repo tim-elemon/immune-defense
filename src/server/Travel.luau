@@ -4,6 +4,8 @@
 local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
+local Comfort =
+	require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Comfort"))
 
 export type Kind = "lobby" | "match" | "lab"
 export type Session = {
@@ -13,8 +15,6 @@ export type Session = {
 	still: boolean, -- somebody in the squad wants the arena to hold still
 	squad: number,
 }
--- Each player's own comfort switches, kept as player attributes with these names.
-export type Comfort = { ComfortStill: boolean, ComfortSmooth: boolean }
 
 local ATTEMPTS = 3
 local Travel = {}
@@ -49,15 +49,17 @@ function Travel.read(player: Player): Session
 	return { kind = "lobby", stageId = "heart", still = false, squad = 1 }
 end
 
-function Travel.comfortOf(player: Player): Comfort
+-- The switches the player came with.
+function Travel.comfortOf(player: Player): { [string]: Comfort.Value }
 	local data = dataOf(player)
 	local all = data and data.comfort
 	local mine = if typeof(all) == "table" then all[tostring(player.UserId)] else nil
-	local known = typeof(mine) == "table"
-	return {
-		ComfortStill = known and mine.ComfortStill == true,
-		ComfortSmooth = known and mine.ComfortSmooth == true,
-	}
+	local out = {}
+	for name, values in Comfort.VALUES do
+		local value = if typeof(mine) == "table" then mine[name] else nil
+		out[name] = if Comfort.allows(name, value) then value else values[1]
+	end
+	return out
 end
 
 function Travel.classOf(player: Player): string?
@@ -93,16 +95,17 @@ end
 -- Sends the group to one server together. Yields until the trip has started or failed.
 function Travel.send(group: { Player }, kind: Kind, stageId: string, difficulty: string?)
 	local classes: { [string]: string } = {}
-	local comfort: { [string]: Comfort } = {}
+	local comfort: { [string]: { [string]: any } } = {}
 	local still = false
 	for _, player in group do
 		Travel.leaving[player] = true
 		triesLeft[player] = ATTEMPTS
 		classes[tostring(player.UserId)] = tostring(player:GetAttribute("ClassId"))
-		comfort[tostring(player.UserId)] = {
-			ComfortStill = player:GetAttribute("ComfortStill") == true,
-			ComfortSmooth = player:GetAttribute("ComfortSmooth") == true,
-		}
+		local mine = {}
+		for name in Comfort.VALUES do
+			mine[name] = player:GetAttribute(name)
+		end
+		comfort[tostring(player.UserId)] = mine
 		still = still or player:GetAttribute("ComfortStill") == true
 	end
 	local from = group[1] and dataOf(group[1])

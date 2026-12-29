@@ -365,6 +365,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **An invisible wall reads as a bug.** Whatever stops the player has to be visible at that height.
 - **Many short sounds fit in one upload.** `AudioPlayer.PlaybackRegion` plays a piece of a file and stops at its end. It loads at once and needs one moderation check instead of forty.
 - **A border drawn once fits every screen:** the drawing is enlarged past the screen until only the wanted width shows, separately for width and height (`fit` in `Border.client.luau`).
+- **A commit must depend on the tests.** `3b6b149` was pushed with a failing test: a helper for trying out matches had put an old copy of `Travel.luau` back, and the commit did not wait for the result. Chain them (`checks && git commit`), and snapshot a file right before changing it temporarily. Place version 31 has the same fault.
 - **Per-frame damage must not become per-frame messages.** Burns and traps hurt every frame. `tally` adds them up and sends ten times a second, and at once only for a direct hit.
 - **Freeze an effect to judge it.** A beam lives 0.4 s and a screenshot takes longer. In Play, clone its parts into a folder on `DescendantAdded` and look at the copy. That showed at once that the first beam covered the crosshair.
 - **Big effects at the gun start a few studs ahead of the player's own camera** (`draw.beam`). Others see them whole.
