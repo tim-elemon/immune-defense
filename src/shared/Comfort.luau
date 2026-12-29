@@ -7,7 +7,7 @@ export type Value = boolean | string
 Comfort.VALUES = {
 	ComfortStill = { false, true }, -- true holds the arena still, for the whole squad
 	ComfortSmooth = { false, true }, -- true hides tight clusters of bumps
-	ComfortNumbers = { "small", "large", "off" }, -- damage numbers
+	ComfortNumbers = { "medium", "small", "large", "off" }, -- damage numbers
 	ComfortBorder = { "thick", "thin" }, -- the flesh around the screen
 } :: { [string]: { Value } }
 

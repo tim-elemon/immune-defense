@@ -17,7 +17,7 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 
 | # | What | Files | Canvas | What I do with it |
 |---|---|---|---|---|
-| 0 | **Screen border** (new, stand-in is in the game) | `border_left.png`, `border_right.png` in grey-white, the two halves of the screen. Flesh about 85 px deep, clear in the middle, meeting without a seam | 960 x 1080 each | Always there. Tinted by class, darkens as the organ dies, breathes, flushes red when you are hit. Draw to the very edge here; the outer half may be cut off |
+| 0 | **Screen border** (new, stand-in is in the game) | `border_left.png`, `border_right.png` in grey-white, the two halves of the screen. Exact measurements below the table | 960 x 1080 each | Always there. Tinted by class, darkens as the organ dies, breathes, flushes red when you are hit. Draw to the very edge here, without the 12 px gap |
 | 1 | **Patient monitor** | `organbar_frame.png` flesh frame with an open channel, and a calm spot at the right end for the pulse number | 1560 x 200 | Sits top centre and squirms, harder as the organ weakens. I draw the live heart trace in the channel |
 | | | `organbar_fill.png` blood or tissue filling the whole channel | 1560 x 200 | Cut off from the right as health drops; tinted pale, then dark red |
 | | | `organbar_damage.png` cracks and wounds over the whole bar | 1560 x 200 | Fades in as health is lost |
@@ -28,6 +28,20 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 | 6 | **Dash charges** | `dash_full.png`, `dash_empty.png` one droplet | 64 x 64 | One per dash; refills by growing |
 | 6b | **Damage digits** (new) | `digits.png` the digits 0 to 9 in one row, grey-white with a thick ink line, each in a 96 px cell | 960 x 128 | Pop out of the enemies you hit; tinted, gold on weak points |
 | 7 | **Enemy health bar** | `enemybar_frame.png`, `enemybar_fill.png` (grey-white) | 512 x 96 | Floats over each enemy; the fill shrinks and is tinted |
+
+**The screen border, exactly.** Draw it on one canvas of **1920 x 1080 px** and cut it down the middle into two files of **960 x 1080 px**. `assets/ui/guide_border.png` shows these zones; put it on a layer below your drawing.
+
+| Part | Length | Width of the flesh |
+|---|---|---|
+| Top and bottom | 1920 px each (960 px per file) | 84 px on average, never less than 50 or more than 115 |
+| Left and right | 1080 px each | the same |
+| Corners | rounded, inner radius about 110 px | flesh reaches about 120 px in from both edges |
+
+- **0 to 44 px from the edge is cut off** on a full HD screen, so only plain flesh there. Small windows and phones show some of it, large screens cut a little more.
+- **44 to 84 px is what everybody sees.** Put the ink line, folds and details here.
+- **Everything further in than 115 px stays transparent.**
+- The two halves must meet at 960 px with the flesh equally deep on both sides, at the top and at the bottom.
+- Prefer another width? Draw it, and tell me the average. It is one number in the game.
 
 ## 2. Now and then in a fight
 

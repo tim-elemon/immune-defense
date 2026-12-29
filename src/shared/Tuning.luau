@@ -131,7 +131,8 @@ Tuning.Border = {
 -- The damage numbers.
 Tuning.Numbers = {
 	Size = 22, -- of an average one
-	Large = 1.5, -- times that, for players who choose LARGE at the bed
+	Small = 0.7, -- times that, for players who choose SMALL at the bed
+	Large = 1.5,
 	Life = 0.9, -- seconds after the last hit that counts towards it
 	Merge = 0.45, -- hits on one enemy that follow each other faster than this share a number
 	Most = 24, -- at once

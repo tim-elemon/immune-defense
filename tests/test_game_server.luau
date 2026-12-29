@@ -643,7 +643,7 @@ shoot(body(list[2]))
 step(0.01)
 assert(fired.Damage[1][1][1] == told[1] and fired.Damage[1][1][4] == false, "the same enemy")
 send("SetComfort", "ComfortNumbers", "enormous")
-assert(player:GetAttribute("ComfortNumbers") == "small", "only the values on offer")
+assert(player:GetAttribute("ComfortNumbers") == "medium", "only the values on offer")
 send("SetComfort", "ComfortNumbers", "off")
 fired.Damage = nil
 step(1)

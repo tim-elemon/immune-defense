@@ -85,7 +85,9 @@ end)
 
 RunService.RenderStepped:Connect(function()
 	local now, camera = os.clock(), Workspace.CurrentCamera
-	local size = N.Size * (if me:GetAttribute("ComfortNumbers") == "large" then N.Large else 1)
+	local choice = me:GetAttribute("ComfortNumbers")
+	local size = N.Size
+		* (if choice == "large" then N.Large elseif choice == "small" then N.Small else 1)
 	for i = #shown, 1, -1 do
 		local n = shown[i]
 		local age = now - n.hitAt
