@@ -24,16 +24,13 @@ local mOwned = {
 	phagocytic_chain = true,
 	cross_presentation = true,
 	mucus_trap = true,
-	cytokine_echo = true,
 	repair_conduit = true,
 	antigen_tag = true,
 	complement_cascade = true,
 }
 
-local c3 = CombatMath.resolveHit(cytokine, mOwned, { kind = "enemy", shotNumber = 3 })
-assert(c3.echoRipple == true and c3.echoDamage == CombatMath.ECHO_RIPPLE_DAMAGE)
+local c3 = CombatMath.resolveHit(cytokine, mOwned, { kind = "enemy" })
 assert(c3.rootDuration == CombatMath.ROOT_DURATION)
-assert(c3.puddleDuration == CombatMath.PUDDLE_DURATION)
 
 local pTag =
 	CombatMath.resolveHit(phagocyte, mOwned, { kind = "enemy", weakpoint = true, slowed = true })

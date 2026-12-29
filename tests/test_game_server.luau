@@ -91,6 +91,14 @@ function Inst:FindFirstChild(name)
 	return nil
 end
 Inst.WaitForChild = Inst.FindFirstChild
+function Inst:FindFirstChildWhichIsA(class)
+	for _, kid in self._kids do
+		if kid:IsA(class) then
+			return kid
+		end
+	end
+	return nil
+end
 function Inst:FindFirstChildOfClass(class)
 	for _, kid in self._kids do
 		if kid.ClassName == class then
@@ -599,6 +607,24 @@ local function killWith(part)
 	error("could not kill the dummy")
 end
 
+-- Perks and mutations. In the lab every perk can be tried.
+local P = Tuning.Perks
+local function perkLab(class, level, perk, ...)
+	local out = lab(class, "none", ...)
+	send("ChoosePerk", class, level, perk)
+	assert(player:GetAttribute("Perks") == perk, `{perk} is not on`)
+	return out
+end
+local root = function()
+	return char:FindFirstChild("HumanoidRootPart")
+end
+local function moveTo(enemy, offset)
+	root().Position = body(enemy).Position + offset
+end
+local function away()
+	root().Position = Vector3.new(0, 0, 400)
+end
+
 local list = lab("Macrophage", "sticky_pseudopods")
 send("SwitchAmmo", "Cytokine")
 local before = apart(list[1], list[2])
@@ -671,6 +697,32 @@ local shocked = hpBar(list[4])
 step(0.1)
 assert(shocked < 1 and hpBar(list[4]) == shocked, "one shock, on the catch")
 
+-- With company in the trap it leaps on, harder every time.
+send("Lab", "clear")
+for _ = 1, 3 do
+	send("Lab", "spawn", { "Klebsiella" }, 1)
+end
+step(20)
+root().Position = body(liveEnemies()[1]).Position + Vector3.new(0, 0, 10)
+send("UseAbility", root().Position, -Vector3.zAxis)
+step(0.1)
+step(0.1)
+local lost = 0
+for _, enemy in liveEnemies() do
+	lost += (1 - hpBar(enemy)) * WaveState.ENEMIES.Klebsiella.hp * Tuning.Lab.Health
+end
+-- Three catches in one moment, each shock runs through all three: 1 + 1.5 + 2 times.
+local one3 = CombatMath.TRAP_OVERCHARGE_DAMAGE * 4.5
+assert(math.abs(lost - one3 * 3) < 2, `{lost} of {one3 * 3}`)
+
+list = lab("Neutrophil", "netosis_anchor")
+send("UseAbility", root().Position, Vector3.yAxis)
+for _ = 1, 10 do
+	step(0.1)
+end
+local wide = workspace:FindFirstChild("ImmuneActiveFx"):FindFirstChild("NETosisTrap").Size.X
+assert(wide == CombatMath.TRAP_RADIUS * 2 * CombatMath.TRAP_ANCHOR_SIZE)
+
 list = lab("Neutrophil", "sticky_webbing", "EColi", "EColi")
 local trapAt = body(list[4]).Position
 char:FindFirstChild("HumanoidRootPart").Position = trapAt + Vector3.new(0, 0, 10)
@@ -697,13 +749,50 @@ assert(WaveState.ENEMIES.Streptococcus.hp * 2 <= strep.damage * 2, "this test ne
 assert(shootWeakUntil(list[4]) == 1)
 send("Lab", "spawn", { "Streptococcus" }, 1)
 assert(shootWeakUntil(liveEnemies()[1]) == 1)
-assert(player:GetAttribute("Ammo") == 6, "two weak point kills in a row refill the magazine")
-
-list = lab("NKT", "point_blank_fury")
-shoot(body(list[2]))
-assert(player:GetAttribute("Ammo") == 6, "all pellets hit: the shell is free")
 step(1)
 shoot(nil)
+assert(player:GetAttribute("Ammo") == 3 and chip("memory_recall") == 2, "a miss does not matter")
+send("Lab", "spawn", { "Streptococcus" }, 1)
+assert(shootWeakUntil(liveEnemies()[1]) == 1)
+assert(player:GetAttribute("Ammo") == 6, "the third weak point kill refills the magazine")
+
+-- The endless chain goes for weak points: twice the damage of an ordinary chain bullet.
+local function chained(card)
+	local dummies = lab("BCell", card, "Streptococcus", "Klebsiella")
+	root().Position = body(dummies[4]).Position + Vector3.new(0, 0, 40)
+	send("Lab", "clear")
+	spawnPos = Vector3.new(300, 0, 300)
+	send("Lab", "spawn", { "Streptococcus" }, 1)
+	send("Lab", "spawn", { "Klebsiella" }, 1)
+	local first, second = liveEnemies()[1], liveEnemies()[2]
+	killWith(weak(first))
+	return 1 - hpBar(second)
+end
+local usual = chained("pure_line")
+assert(usual > 0 and math.abs(chained("endless_chain") - usual * 2) < 0.01)
+
+-- All pellets on one enemy: the blast leaps on to three more, not four, and the shell is spent.
+list = lab(
+	"NKT",
+	"point_blank_fury",
+	"Klebsiella",
+	"Klebsiella",
+	"Klebsiella",
+	"Klebsiella",
+	"Klebsiella"
+)
+send("Lab", "clear")
+for _ = 1, 5 do
+	send("Lab", "spawn", { "Klebsiella" }, 1)
+end
+list = liveEnemies()
+step(1)
+shoot(body(list[1]))
+local reached = 0
+for _, enemy in list do
+	reached += if hpBar(enemy) < 1 then 1 else 0
+end
+assert(reached == 1 + CombatMath.NKT_FURY_CHAINS, `{reached} were hit`)
 assert(player:GetAttribute("Ammo") == 5)
 
 local function hookFrom(enemy, distance)
@@ -771,24 +860,27 @@ step(0.1)
 local once = hpBar(list[1])
 step(0.1)
 assert(once < 1 and hpBar(list[1]) == once, "a flight cuts each enemy once")
+assert(list[1]:GetAttribute("IsSlowed"), "and slows it")
 
--- Perks and mutations. In the lab every perk can be tried.
-local P = Tuning.Perks
-local function perkLab(class, level, perk, ...)
-	local out = lab(class, "none", ...)
-	send("ChoosePerk", class, level, perk)
-	assert(player:GetAttribute("Perks") == perk, `{perk} is not on`)
-	return out
+-- Flying all the way to a wall hooks the three closest enemies; a short hop hooks nobody.
+local function flyTo(goal, distance)
+	root().Position = goal + Vector3.new(0, 0, distance)
+	far.Position = goal
+	rayTarget = far
+	send("UseAbility", root().Position, -Vector3.zAxis)
+	rayTarget = nil
+	root().Position = goal + Vector3.new(0, 0, 5)
+	step(0.1)
+	local n = 0
+	for _, enemy in liveEnemies() do
+		n += if enemy:GetAttribute("HookedBy") == 1 then 1 else 0
+	end
+	return n
 end
-local root = function()
-	return char:FindFirstChild("HumanoidRootPart")
-end
-local function moveTo(enemy, offset)
-	root().Position = body(enemy).Position + offset
-end
-local function away()
-	root().Position = Vector3.new(0, 0, 400)
-end
+list = lab("NKT", "none", "EColi", "EColi")
+assert(flyTo(body(list[2]).Position + Vector3.new(0, 30, 0), 20) == 0, "too short")
+step(10)
+assert(flyTo(body(list[2]).Position + Vector3.new(0, 30, 0), 80) == CombatMath.NKT_BURST_HOOKS)
 
 list = perkLab("Macrophage", 3, "engulf")
 away()
@@ -815,7 +907,7 @@ local doubled = 1 - hpBar(list[2]) - plain
 step(1)
 shoot(body(list[2]))
 local after = 1 - hpBar(list[2]) - plain - doubled
-assert(math.abs(doubled - plain * 2) < 1e-3 and math.abs(after - plain) < 1e-3)
+assert(math.abs(doubled - plain * P.ComboTimes) < 1e-3 and math.abs(after - plain) < 1e-3)
 
 list = perkLab("Macrophage", 5, "tissue_graft")
 send("SwitchAmmo", "Repair")
@@ -833,6 +925,17 @@ assert(hum.Health == 50, "only two patches, the oldest is gone")
 root().Position = spot + Vector3.new(60, 0, 0)
 step(1)
 assert(hum.Health == 50 + P.GraftHeal)
+local graft = workspace:FindFirstChild("ImmuneActiveFx"):FindFirstChild("TissueGraft")
+flesh.Position = body(list[2]).Position
+step(1)
+shoot(flesh)
+send("SwitchAmmo", "Phagocyte")
+killWith(body(list[2]))
+local grew = false
+for _, part in workspace:FindFirstChild("ImmuneActiveFx"):GetChildren() do
+	grew = grew or part.Name == "TissueGraft" and part.Size.X == (P.GraftRadius + P.GraftGrow) * 2
+end
+assert(grew and graft, "a kill inside makes the patch grow")
 
 list = perkLab("Macrophage", 5, "ligand_beacon")
 root().Position = spot
@@ -849,9 +952,37 @@ assert(player:GetAttribute("RallyUntil") > workspace:GetServerTimeNow())
 
 list = lab("Macrophage", "giant_cell")
 killWith(body(list[1]))
-assert(char.Scale == 1 + P.GiantGrowth)
+assert(char.Scale == 1 + P.GiantGrowth and hum.MaxHealth == 100 + P.GiantHealth)
 step(P.GiantFade + 0.1)
-assert(char.Scale == 1, "a giant without kills shrinks")
+assert(char.Scale == 1 and hum.MaxHealth == 100, "a giant without kills shrinks")
+killWith(body(list[2]))
+send("Lab", "class", "NKT")
+assert(char.Scale == 1 and hum.MaxHealth == 100, "and so does one that changes class")
+
+-- Every third Cytokine shot is a beam that hurts everything on its line, whatever stands in front.
+list = lab("Macrophage", "cytokine_echo")
+send("SwitchAmmo", "Cytokine")
+local pierced = body(list[2]).Position
+for i = 1, 3 do
+	step(1)
+	char:FindFirstChild("Head").Position = pierced + Vector3.new(0, 0, 60)
+	assert(hpBar(list[2]) == 1, "two ordinary misses first")
+	send("FireShot", char:FindFirstChild("Head").Position, -Vector3.zAxis)
+	assert(chip("cytokine_echo") == i - 1)
+end
+assert(fired.Fx and hpBar(list[2]) < 1)
+
+-- Ligand Surge hurts and throws back whoever is near, and nobody else.
+list = lab("Macrophage", "vortex_engulf")
+moveTo(list[2], Vector3.new(0, 0, 12))
+local wasAt = body(list[2]).Position
+send("UseAbility", root().Position, Vector3.zAxis)
+assert(hpBar(list[2]) < 1)
+for _ = 1, 5 do
+	step(0.1)
+end
+local thrownBack = (body(list[2]).Position - wasAt).Magnitude
+assert(thrownBack > CombatMath.SURGE_SHOVE * 0.7, `thrown {thrownBack} studs`)
 
 list = lab("Macrophage", "cytokine_storm")
 send("SwitchAmmo", "Cytokine")
@@ -883,9 +1014,92 @@ local function trapCount()
 	end
 	return n
 end
-assert(trapCount() == 1 and hum.Health == 42)
+assert(trapCount() == 1 and hum.Health == 60 - 18 - P.RecycleCost)
 send("UseAbility", root().Position, Vector3.yAxis)
-assert(trapCount() == 0 and hum.Health == 60, "the trap must come back with its price")
+assert(trapCount() == 0 and hum.Health == 60 - P.RecycleCost, "the usual price comes back")
+
+-- Such a trap hurts what it holds, and so does one the acid has hit.
+local function trapHurts(level, perk, spray)
+	local dummies = perkLab("Neutrophil", level, perk, "Klebsiella")
+	hum.Health = 100
+	moveTo(dummies[4], Vector3.new(0, 0, 12))
+	send("UseAbility", root().Position, -Vector3.zAxis)
+	step(0.1)
+	step(0.1)
+	if spray then
+		char:FindFirstChild("Head").Position = root().Position
+		send("FireShot", root().Position, -Vector3.zAxis)
+	end
+	local start = hpBar(dummies[4])
+	for _ = 1, 10 do
+		step(0.1)
+	end
+	return (start - hpBar(dummies[4])) * WaveState.ENEMIES.Klebsiella.hp * Tuning.Lab.Health
+end
+assert(math.abs(trapHurts(3, "recycle") - P.RecycleHurt) < 1)
+assert(math.abs(trapHurts(9, "neutrophil_spray", true) - P.AcidHurt) < 1)
+assert(trapHurts(9, "neutrophil_spray") == 0)
+
+-- Chemotaxis: harder on the weakened.
+list = perkLab("Neutrophil", 3, "chemotaxis", "Klebsiella")
+step(1)
+shoot(body(list[4]))
+local healthy = 1 - hpBar(list[4])
+while hpBar(list[4]) >= 0.5 do
+	step(1)
+	shoot(body(list[4]))
+end
+local halved = hpBar(list[4])
+step(1)
+shoot(body(list[4]))
+assert(math.abs((halved - hpBar(list[4])) / healthy - P.ChemoDamage) < 0.06)
+
+-- Trap Jump: three seconds of everything, but only from a trap that is really there.
+list = perkLab("Neutrophil", 5, "trap_jump", "Klebsiella")
+step(0.1)
+send("Moved", "trapjump")
+step(0.1)
+assert(player:GetAttribute("Boost") == 1, "no trap, no boost")
+send("UseAbility", root().Position, Vector3.yAxis)
+for _ = 1, 10 do
+	step(0.1)
+end
+root().Position = workspace:FindFirstChild("ImmuneActiveFx"):FindFirstChild("NETosisTrap").Position
+send("Moved", "trapjump")
+step(0.1)
+assert(player:GetAttribute("Boost") == P.TrapJumpBoost and chip("trap_jump") == 1)
+shoot(body(list[4]))
+send("Reload")
+assert(
+	math.abs(player:GetAttribute("ReloadDuration") * P.TrapJumpBoost * 1.1 - 1) < 0.01,
+	"a boost also reloads faster"
+)
+step(P.TrapJumpTime)
+step(0.1)
+assert(player:GetAttribute("Boost") == 1)
+
+-- Second Wind: no cap, a price, and never deadly.
+list = lab("Neutrophil", "second_wind")
+send("Lab", "clear")
+for i = 1, 14 do
+	send("Lab", "spawn", { "Streptococcus" }, 1)
+	hum.Health = 100
+	local target = liveEnemies()[1]
+	while target.Parent do
+		step(0.1)
+		shoot(weak(target))
+	end
+	step(0.01)
+	assert(player:GetAttribute("Boost") >= 1 + i * P.WindBoost - 0.01, `{i} kills`)
+end
+hum.Health = 100
+step(1)
+assert(hum.Health < 100 - 4 * 14 * P.WindDrain + 1, "a stack has to be paid for")
+step(P.WindHold)
+for _ = 1, 60 do
+	step(0.1)
+end
+assert(player:GetAttribute("Boost") == 1 and hum.Health > 0, "it falls quickly without kills")
 
 list = perkLab("Neutrophil", 3, "body_check")
 moveTo(list[2], Vector3.new(0, 0, 8))
@@ -979,6 +1193,63 @@ step(1.5)
 send("FireShot", char:FindFirstChild("Head").Position, Vector3.zAxis)
 assert(not list[2].Parent or hpBar(list[2]) < 1, "a held breath goes through")
 
+-- Together with weak points: the held breath hits them harder.
+local function breathOn(aimAt, seconds)
+	local dummies = perkLab("BCell", 3, "held_breath", "Entamoeba")
+	send("Lab", "clear")
+	send("Lab", "spawn", { "Entamoeba" }, 1)
+	local target = liveEnemies()[1]
+	send("Moved", "aim")
+	step(seconds)
+	local at = if aimAt == "weak" then weak(target) else body(target)
+	char:FindFirstChild("Head").Position = at.Position - Vector3.new(0, 0, 60)
+	rayTarget = at
+	send("FireShot", char:FindFirstChild("Head").Position, Vector3.zAxis)
+	rayTarget = nil
+	return 1 - hpBar(target)
+end
+local short2, held = breathOn("weak", 0.6), breathOn("weak", 2)
+assert(math.abs(held / short2 - P.BreathWeak) < 0.02, `{short2} / {held}`)
+
+-- A bounced shot that would miss turns to an enemy near its path, but not to one far off it.
+local function bank(offset)
+	local dummies = perkLab("BCell", 3, "bank_shot")
+	send("ChoosePerk", "BCell", 5, "antibody_spikes")
+	send("Lab", "clear")
+	send("Lab", "spawn", { "Klebsiella" }, 1)
+	local target = liveEnemies()[1]
+	mirror.Position = body(target).Position + Vector3.new(offset, 0, 100)
+	local eye = mirror.Position - Vector3.new(0, 0, 60)
+	char:FindFirstChild("Head").Position = eye
+	step(1)
+	local real, n = Inst.Raycast, 0
+	-- First the mirror, which throws the shot straight back. After that only a ray at the enemy meets it.
+	function Inst.Raycast(_, from, ray)
+		n += 1
+		if n <= 2 then
+			return { Instance = mirror, Position = mirror.Position, Normal = -Vector3.zAxis }
+		end
+		local to = body(target).Position - from
+		if ray.Unit:Dot(to.Unit) > 0.9999 and ray.Magnitude > to.Magnitude + 1 then
+			return {
+				Instance = body(target),
+				Position = body(target).Position,
+				Normal = Vector3.zAxis,
+			}
+		end
+		return nil
+	end
+	send("FireShot", eye, Vector3.zAxis)
+	Inst.Raycast = real
+	local spikes = 0
+	for _, part in workspace:FindFirstChild("ImmuneActiveFx"):GetChildren() do
+		spikes += if part.Name == "AntibodySpike" then 1 else 0
+	end
+	assert(spikes == 1, "and a spike stays where it bounced")
+	return hpBar(target) < 1
+end
+assert(bank(25) and not bank(90))
+
 list = perkLab("BCell", 5, "antibody_spikes")
 flesh.Position = body(list[2]).Position + Vector3.new(0, -5, 0)
 step(1)
@@ -987,25 +1258,32 @@ step(0.1)
 step(0.1)
 assert(math.abs(1 - hpBar(list[2]) - P.SpikeDamage / 152) < 0.01, "a spike stings once")
 
-list = perkLab("BCell", 5, "most_wanted")
+-- Most Wanted: every enemy of one species, and a second off the strike for each.
+list = perkLab("BCell", 5, "most_wanted", "EColi", "EColi", "Staphylococcus", "Streptococcus")
 step(0.1)
-local wanted
-for _, enemy in list do
-	wanted = if enemy:GetAttribute("WantedBy") == 1 then enemy else wanted
+local wanted, others = {}, {}
+for _, enemy in liveEnemies() do
+	table.insert(if enemy:GetAttribute("Wanted1") then wanted else others, enemy)
 end
-assert(wanted)
-root().Position = body(wanted).Position + Vector3.new(0, 0, 40)
+assert(#wanted >= 2 and string.find(cue, "MOST WANTED"))
+for _, enemy in others do
+	assert(enemy.Name ~= wanted[1].Name)
+end
+root().Position = body(others[1]).Position + Vector3.new(0, 0, 40)
 send("UseAbility", root().Position, -Vector3.zAxis)
 send("UseAbility", root().Position, -Vector3.zAxis, true)
 step(1.5)
-assert(remaining("AbilityReadyAt") > 5)
-for _ = 1, 8 do
-	if wanted.Parent then
-		step(1)
-		shoot(weak(wanted))
-	end
+local function trimmed(enemy)
+	local readyAt = player:GetAttribute("AbilityReadyAt")
+	killWith(weak(enemy))
+	return readyAt - player:GetAttribute("AbilityReadyAt")
 end
-assert(not wanted.Parent and remaining("AbilityReadyAt") <= 0)
+assert(trimmed(wanted[1]) == P.WantedTrim)
+local other = nil
+for _, enemy in others do
+	other = if enemy.Parent then enemy else other
+end
+assert(trimmed(other) == 0)
 
 local function strikeKinds(card)
 	local dummies = lab("BCell", card)
@@ -1075,6 +1353,23 @@ for _, enemy in list do
 end
 assert(burst > 1, "the burst must hurt somebody else")
 
+-- Whoever the burst kills is thrown on, at the closest one that is left.
+list = perkLab("NKT", 5, "throw")
+send("Lab", "clear")
+local gapWas = Tuning.Lab.Ahead
+local row = {}
+for i, kind in { "Streptococcus", "CandidaBud", "Klebsiella" } do
+	Tuning.Lab.Ahead = 10 + i * 40
+	send("Lab", "spawn", { kind }, 1)
+	row[i] = liveEnemies()[i]
+end
+Tuning.Lab.Ahead = gapWas
+hookKill(row[1], 0)
+for _ = 1, 30 do
+	step(0.1)
+end
+assert(not row[2].Parent and hpBar(row[3]) < 1, "the bud must be thrown on at the last one")
+
 list = perkLab("NKT", 3, "wall_hunter")
 step(1)
 shoot(nil)
@@ -1135,6 +1430,18 @@ rayTarget.Position = Vector3.new(0, 0, 392)
 step(0.05)
 rayTarget = nil
 assert(hum.Health > 40, "a repair glob heals its owner too")
+local patient = newInst("Model", "AllyDummy")
+patient:SetAttribute("IsAllyDummy", true)
+local belly, life = newInst("Part"), newInst("Humanoid")
+belly.Position = Vector3.new(100, 0, 392)
+life.Health, life.MaxHealth = 50, 100
+belly.Parent, life.Parent, patient.Parent = patient, patient, workspace
+step(1)
+shootFrom(Vector3.new(100, 0, 400), -Vector3.zAxis)
+rayTarget = belly
+step(0.05)
+rayTarget = nil
+assert(life.Health > 50, "and the lab's patient")
 send("ChoosePerk", "Macrophage", 9, "")
 assert(player:GetAttribute("Gun") == "" and player:GetAttribute("MaxAmmo") ~= 5)
 
@@ -1173,7 +1480,7 @@ local function run(seconds)
 	end
 end
 
-list = ult("Macrophage", "fever", "Klebsiella")
+list = ult("Macrophage", "fever", "Entamoeba")
 useUlt()
 assert(remaining("UltUntil") == P.FeverTime and remaining("UltReadyAt") >= P.FeverTime)
 run(2)
@@ -1206,8 +1513,11 @@ send("Lab", "spawn", { "Klebsiella" }, 1)
 local victim = liveEnemies()[#liveEnemies()]
 step(1)
 shootFrom(body(victim).Position + Vector3.new(0, 1, 30), -Vector3.zAxis)
+assert(chip("swallow") == eaten and hpBar(victim) == 1, "shooting does not spit")
+assert(remaining("UltReadyAt") > 0)
+send("UseUltimate", body(victim).Position + Vector3.new(0, 1, 30), -Vector3.zAxis)
 run(1)
-assert(not victim.Parent or hpBar(victim) < 1, "it all comes back out with the next shot")
+assert(not victim.Parent or hpBar(victim) < 1, "the same key spits it all out")
 step(0.1)
 assert(chip("swallow") == 0)
 
@@ -1261,8 +1571,10 @@ assert(hurtCount(list) == 3, "everybody in view is hit")
 
 list = ult("BCell", "plasma_turret", "Klebsiella")
 useUlt()
-run(P.TurretTime - 1)
-assert(hurtCount(list) >= 1)
+run(P.TurretEvery + 0.1)
+assert(hurtCount(list) == 1 + P.TurretBounces, "its shots bounce on")
+assert(list[2]:GetAttribute("IsSlowed"))
+run(P.TurretTime - 1.5)
 run(1.5)
 assert(not workspace:FindFirstChild("ImmuneActiveFx"):FindFirstChild("PlasmaTurret"))
 
@@ -1545,7 +1857,7 @@ local function matchAs(class, level, perk)
 	assert(player:GetAttribute("Perks") == perk)
 	return liveEnemies()[1]
 end
--- Every kill stops the life drain for a while.
+-- In a wave Second Wind adds to the usual drain, but only down to the last of your health.
 store = { User_1 = { dna = { Neutrophil = 1e5 }, picks = {}, comfort = {} } }
 offerIds = { "second_wind" }
 startMatch("Neutrophil")
@@ -1565,9 +1877,10 @@ while prey.Parent do
 end
 hum.Health = 80
 step(1)
-assert(hum.Health == 80)
-step(P.WindTime)
-assert(hum.Health < 80)
+assert(math.abs(80 - hum.Health - 4 * (1 + P.WindDrain)) < 0.01, `{80 - hum.Health} in a second`)
+hum.Health = 100 * P.WindLow
+step(1)
+assert(math.abs(100 * P.WindLow - hum.Health - 4) < 0.01, "the extra drain stops there")
 
 -- A skin from a hooked kill takes the next bite, and only that one.
 matchAs("NKT", 3, "flesh_shield")
@@ -1747,6 +2060,58 @@ for _ = 1, 50 do
 	step(0.1)
 end
 assert(remaining("UltUntil") > 0 and hum.Health == 1, `bitten, but alive: {hum.Health}`)
+
+-- Death Grip: nothing hurts while it holds, and then it does again.
+matchAs("NKT", 10, "death_grip")
+root().Position = body(liveEnemies()[1]).Position + Vector3.new(0, 0, 20)
+send("UseUltimate", root().Position, Vector3.zAxis)
+assert(remaining("UltUntil") == P.GripGuard)
+hum.Health = 100
+for i = 1, 80 do
+	local near = liveEnemies()[1]
+	if near and not near:GetAttribute("HookedBy") then
+		root().Position = body(near).Position + Vector3.new(0, 0, 4)
+	end
+	step(0.1)
+	assert(hum.Health == 100 or remaining("UltUntil") <= 0, "hurt during Death Grip")
+end
+assert(hum.Health < 100, "this test needs a bite")
+
+-- A giant draws enemies from further away.
+store, offerIds, spawnPos = {}, { "giant_cell" }, Vector3.new(300, 0, 300)
+startMatch("Macrophage")
+clearWave()
+step(3)
+clearWave()
+send("PickAdaptation", "giant_cell")
+step(11)
+local function follows()
+	local enemy = liveEnemies()[1]
+	local side = Vector3.new(24, 0, 24) -- 34 studs away, on the far side from the organ
+	hum.Health = 100
+	root().Position = body(enemy).Position + side
+	step(0.5)
+	return (body(enemy).Position - root().Position).Magnitude < side.Magnitude
+end
+step(1)
+assert(not follows(), "too far away for an ordinary cell")
+for _ = 1, 6 do
+	killWith(weak(liveEnemies()[1]))
+	step(0.5)
+end
+assert(chip("giant_cell") >= 4 and follows(), "a giant is noticed from further away")
+
+-- A perk that has left the game counts as no choice at all.
+store = {
+	User_1 = {
+		dna = { Macrophage = 1e5 },
+		picks = { Macrophage = { ["3"] = "bedside_manner", ["5"] = "tissue_graft" } },
+		comfort = {},
+	},
+}
+boot({ kind = "match", stageId = "lungs", squad = 1, classes = { ["1"] = "Macrophage" } })
+step(0.1)
+assert(player:GetAttribute("Perks") == "tissue_graft", player:GetAttribute("Perks"))
 
 -- Regenerate calls a dead teammate back at once.
 store = {

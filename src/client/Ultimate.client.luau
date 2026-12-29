@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Classes = require(Shared:WaitForChild("Classes"))
 local Progression = require(Shared:WaitForChild("Progression"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local GunFeel = require(script.Parent:WaitForChild("GunFeel"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 
@@ -28,10 +29,19 @@ for _, key in { Enum.KeyCode.Q, Enum.KeyCode.ButtonR3 } do
 end
 action.Parent = ReplicatedStorage:WaitForChild("ImmuneDefenseControls")
 
+-- Swallow is full: the same key spits it all out again, whatever the cooldown says.
+local function full(): boolean
+	return string.find(tostring(me:GetAttribute("Chips")), "swallow:", 1, true) ~= nil
+end
+
 local useRemote = Remotes.waitFor("UseUltimate")
 action.Pressed:Connect(function()
 	if not menuLayer.Visible and me:GetAttribute("IsDead") ~= true then
 		local cf = Workspace.CurrentCamera.CFrame
+		if full() then
+			GunFeel.kick({ recoilKick = 0.6, recoilPitch = 0.05 }, 0)
+			Sfx.play("strike_cast", 0.9)
+		end
 		useRemote:FireServer(cf.Position, cf.LookVector)
 	end
 end)
@@ -107,9 +117,12 @@ RunService.RenderStepped:Connect(function()
 	end
 	local now = Workspace:GetServerTimeNow()
 	local readyAt, lasts = number("UltReadyAt"), number("UltUntil") - now
-	local ready = now >= readyAt
+	local spits = full()
+	local ready = spits or now >= readyAt
 	local share = if ready then 1 else math.clamp((now - startedAt) / (readyAt - startedAt), 0, 1)
-	local color = if lasts > 0 then C.Gold else tint:Lerp(C.Ink, if ready then 0.25 else 0.55)
+	local color = if lasts > 0 or spits
+		then C.Gold
+		else tint:Lerp(C.Ink, if ready then 0.25 else 0.55)
 	-- A gradient needs its steps in order, a little apart.
 	local edge = math.clamp(share, 0.01, 0.98)
 	fill.Color = if share >= 1
@@ -123,6 +136,7 @@ RunService.RenderStepped:Connect(function()
 	rim.Color = if ready or lasts > 0 then C.Gold else C.FleshBorder
 	count.Text = if lasts > 0
 		then tostring(math.ceil(lasts))
+		elseif spits then "SPIT"
 		elseif ready then ""
 		else tostring(math.ceil(readyAt - now))
 	key.Text = UiStyle.keyHint("Q")

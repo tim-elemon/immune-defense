@@ -61,7 +61,7 @@ end
 local SHOW: { [string]: (G: any, player: Player, data: any, now: number) -> (number, number, number?) } =
 	{
 		cytokine_echo = function(_, _, data)
-			return (data.kit.echo or 0) % 3, 3
+			return (data.kit.echo or 0) % CombatMath.ECHO_EVERY, CombatMath.ECHO_EVERY
 		end,
 		engulfment_dash = function(_, _, data, now)
 			return on(now < data.rallyUntil, data.rallyUntil)
@@ -93,7 +93,10 @@ local SHOW: { [string]: (G: any, player: Player, data: any, now: number) -> (num
 
 		netosis_anchor = traps,
 		recycle = traps,
-		trap_jump = traps,
+		trap_jump = function(_, _, data, now)
+			local ends = data.kit.jumpUntil or 0
+			return on(now < ends, ends)
+		end,
 		live_wire = traps,
 		rapid_phagocytosis = function(_, _, data)
 			return on(rounds(data) < CombatMath.LAST_ROUNDS)
@@ -118,9 +121,9 @@ local SHOW: { [string]: (G: any, player: Player, data: any, now: number) -> (num
 		catalytic_reload = function(_, player)
 			return math.floor((1 - health(player)) * 10) / 10, 1
 		end,
-		second_wind = function(_, player, _, now)
-			local ends = (player:GetAttribute("WindUntil") or 0) :: number
-			return on(now < ends, ends)
+		second_wind = function(_, _, data)
+			local wind = data.kit.wind or 0
+			return wind, 10, if wind > 0 then data.kit.windUntil else nil -- ten only for its sound: there is no limit
 		end,
 		swarm_signal = zones("HunterCell"),
 		body_check = function(_, _, data)
@@ -139,7 +142,7 @@ local SHOW: { [string]: (G: any, player: Player, data: any, now: number) -> (num
 			return data.wpStreak, CombatMath.BCELL_AFFINITY_MAX_STACKS
 		end,
 		memory_recall = function(_, _, data)
-			return if data.recallShot >= 0 and data.recallShot == data.shotCounter then 1 else 0, 2
+			return data.recallKills, CombatMath.BCELL_RECALL_KILLS
 		end,
 		untouched_focus = function(_, _, data, now)
 			local wait = CombatMath.BCELL_UNTOUCHED_FOCUS_TIME
@@ -174,9 +177,12 @@ local SHOW: { [string]: (G: any, player: Player, data: any, now: number) -> (num
 			local ends = (data.aimSince or -math.huge) + P.QuickWindow
 			return on(now < ends, ends)
 		end,
-		antibody_spikes = zones("AntibodySpike", P.Spikes),
+		antibody_spikes = function(G, player, data)
+			return (zones("AntibodySpike")(G, player)),
+				P.Spikes * (if data.perks.bank_shot then 2 else 1)
+		end,
 		most_wanted = function(_, _, data)
-			return on(data.kit.wanted and data.kit.wanted.hp > 0)
+			return on(data.kit.wanted)
 		end,
 		airborne = function(G, player, data)
 			return on(data.aimSince and inAir(G, player))

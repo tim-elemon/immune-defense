@@ -42,29 +42,24 @@ Progression.TRACKS = {
 				{
 					id = "combo_chamber",
 					name = "Combo Chamber",
-					description = "The first shot after switching ammo counts double.",
-				},
-				{
-					id = "bedside_manner",
-					name = "Bedside Manner",
-					description = "Repair shots heal the organ too.",
+					description = "The first shot after switching ammo counts triple.",
 				},
 			},
 			[5] = {
 				{
 					id = "opsonin_shield",
 					name = "Opsonin Shield",
-					description = "While you aim with Repair, enemy bolts from the front turn into ammo.",
+					description = "While you aim with Repair, enemy bolts from the front each give you 4 rounds.",
 				},
 				{
 					id = "tissue_graft",
 					name = "Tissue Graft",
-					description = "Repair shots on flesh plant a patch that heals whoever stands on it. Two at most.",
+					description = "Repair shots on flesh plant a healing patch. Kills inside it make it grow. Two at most.",
 				},
 				{
 					id = "ligand_beacon",
 					name = "Ligand Beacon",
-					description = "Rallying Ligands stays where you cast it for 12 s and buffs everyone inside.",
+					description = "Rallying Ligands stays where you cast it for 12 s and buffs everyone in a wide circle.",
 				},
 			},
 			[9] = {
@@ -78,17 +73,17 @@ Progression.TRACKS = {
 				{
 					id = "fever",
 					name = "Fever",
-					description = "For 10 s every enemy is slow and burning. 90 s to recover.",
+					description = "For 10 s every enemy is slow and burns away. 90 s to recover.",
 				},
 				{
 					id = "swallow",
 					name = "Swallow",
-					description = "Eat up to 8 enemies near you, then spit them out as one blast. 90 s to recover.",
+					description = "Eat up to 8 enemies near you. Use it again to spit them out as one blast. 90 s to recover.",
 				},
 				{
 					id = "regenerate",
 					name = "Regenerate",
-					description = "Heal the organ by 30% and bring back the whole squad. 90 s to recover.",
+					description = "Heal the organ by 30% and bring back the whole squad. 120 s to recover.",
 				},
 			},
 		},
@@ -101,7 +96,7 @@ Progression.TRACKS = {
 				{
 					id = "recycle",
 					name = "Recycle",
-					description = "Use your ability while looking at your own trap to take it back with its 18 HP.",
+					description = "Traps hurt what they hold but cost 5 HP more. Use your ability on one to take it back for 18 HP.",
 				},
 				{
 					id = "body_check",
@@ -111,14 +106,14 @@ Progression.TRACKS = {
 				{
 					id = "chemotaxis",
 					name = "Chemotaxis",
-					description = "Enemies below half health glow through walls, and you run 20% faster at them.",
+					description = "Enemies below half health glow through walls. Run 20% faster at them, hit them 20% harder.",
 				},
 			},
 			[5] = {
 				{
 					id = "trap_jump",
 					name = "Trap Jump",
-					description = "Your own traps launch you.",
+					description = "Your own traps launch you. For 3 s you are 25% faster, also at firing, and hit 25% harder.",
 				},
 				{
 					id = "blood_price",
@@ -135,7 +130,7 @@ Progression.TRACKS = {
 				{
 					id = "neutrophil_spray",
 					name = "Acid Spray",
-					description = "A short, wide spray that goes through enemies.",
+					description = "A short, wide spray through enemies. It turns your traps to acid that eats what they hold.",
 				},
 			},
 			[10] = {
@@ -165,12 +160,12 @@ Progression.TRACKS = {
 				{
 					id = "bank_shot",
 					name = "Bank Shot",
-					description = "Shots bounce off flesh once. A bounced hit does 60% more damage.",
+					description = "Shots bounce off flesh once, towards an enemy near their path, and then do 60% more damage.",
 				},
 				{
 					id = "held_breath",
 					name = "Held Breath",
-					description = "Aim for 1.2 s and the next shot goes through everything in line.",
+					description = "Aim for 1.2 s: the next shot goes through everything and hits weak points 50% harder.",
 				},
 				{
 					id = "quickscope",
@@ -182,24 +177,24 @@ Progression.TRACKS = {
 				{
 					id = "antibody_spikes",
 					name = "Antibody Spikes",
-					description = "Shots that hit flesh leave a spike that stings the first enemy near it. Four at most.",
+					description = "Shots on flesh leave a big spike that stings the first enemy near it. 4 at most, 8 with Bank Shot.",
 				},
 				{
 					id = "most_wanted",
 					name = "Most Wanted",
-					description = "One enemy per wave is marked for you. Kill it and Clonal Strike is ready again.",
+					description = "One species per wave is marked for you. Each kill brings Clonal Strike back 1 s sooner.",
 				},
 				{
 					id = "airborne",
 					name = "Airborne",
-					description = "Aiming in the air slows your fall, and kills in the air return a dash.",
+					description = "Aiming in the air lets you glide, and kills in the air return a dash.",
 				},
 			},
 			[9] = {
 				{
 					id = "bcell_repeater",
 					name = "Repeater",
-					description = "Fires three times as fast, with less damage and less zoom.",
+					description = "Fires three times as fast and reloads quickly, with less damage and less zoom.",
 				},
 			},
 			[10] = {
@@ -211,7 +206,7 @@ Progression.TRACKS = {
 				{
 					id = "plasma_turret",
 					name = "Plasma Turret",
-					description = "Plant a cell that shoots whatever you last hit, for 20 s. 90 s to recover.",
+					description = "For 20 s a cell shoots what you last hit. Its shots slow and bounce on twice. 90 s to recover.",
 				},
 				{
 					id = "perfect_match",
@@ -251,7 +246,7 @@ Progression.TRACKS = {
 				{
 					id = "throw",
 					name = "Throw",
-					description = "The body of an enemy killed on the hook flies on at the next one and bursts.",
+					description = "The body of an enemy killed on the hook bursts on the closest one. If that kills, it flies on.",
 				},
 				{
 					id = "twin_hooks",
@@ -263,19 +258,19 @@ Progression.TRACKS = {
 				{
 					id = "nkt_double",
 					name = "Double Barrel",
-					description = "Two huge shots, then a reload. The kick throws you backwards.",
+					description = "Two huge, wide shots, then a reload. The kick throws you backwards.",
 				},
 			},
 			[10] = {
 				{
 					id = "death_grip",
 					name = "Death Grip",
-					description = "Drag every enemy within 70 studs in front of you. 75 s to recover.",
+					description = "Drag every enemy within 70 studs in front of you. Nothing hurts you for 3 s. 75 s to recover.",
 				},
 				{
 					id = "rip_cord",
 					name = "Rip Cord",
-					description = "For 8 s your hook has no cooldown. 75 s to recover.",
+					description = "For 8 s your hook has no cooldown. 60 s to recover.",
 				},
 				{
 					id = "execution",

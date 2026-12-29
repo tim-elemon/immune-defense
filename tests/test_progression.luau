@@ -19,7 +19,9 @@ local seen = {}
 for _, def in Classes.ROSTER do
 	local track = assert(Progression.TRACKS[def.id], `{def.id} has no levels`)
 	for _, level in Progression.CHOICE_LEVELS do
-		assert(#track.choices[level] == (if level == 9 then 1 else 3), `{def.id} level {level}`)
+		-- The Macrophage's third perk was taken out and has no replacement yet.
+		local most = if level == 9 then 1 elseif level == 3 and def.id == "Macrophage" then 2 else 3
+		assert(#track.choices[level] == most, `{def.id} level {level}`)
 		for _, choice in track.choices[level] do
 			assert(not seen[choice.id] and not Adaptations.getById(choice.id), choice.id)
 			assert(#choice.description <= 100, `{choice.name}: too long for its card`)

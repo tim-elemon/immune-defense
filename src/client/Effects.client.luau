@@ -23,6 +23,7 @@ local BLUE = Color3.fromRGB(110, 190, 255)
 local GREEN = Color3.fromRGB(120, 226, 130)
 local CYAN = Color3.fromRGB(96, 220, 232)
 local ROPE = Color3.fromRGB(255, 148, 138)
+local ACID = Color3.fromRGB(196, 226, 62)
 local CLAW_SPEED = 700
 
 local function tail(part: BasePart, color: Color3, width: number, rate: number)
@@ -46,11 +47,21 @@ local function tail(part: BasePart, color: Color3, width: number, rate: number)
 	drips.Parent = part
 end
 
+local weave: (BasePart, number, number, Color3, number, boolean) -> ()
+local handOf: (Player) -> Vector3?
+
 local draw: { [string]: (...any) -> () } = {}
 
-function draw.shot(from: Vector3, to: Vector3, color: Color3, width: number, shooter: number)
+function draw.shot(
+	from: Vector3,
+	to: Vector3,
+	color: Color3,
+	width: number,
+	shooter: number,
+	life: number?
+)
 	if shooter ~= me.UserId then -- GunFeel already drew your own
-		FxKit.tracer(from, to, color, width)
+		FxKit.tracer(from, to, color, width, life)
 	end
 end
 
@@ -224,6 +235,79 @@ function draw.rally(center: Vector3, radius: number)
 	end
 end
 
+-- Cytokine Echo: a thick round beam, with rings running down it.
+function draw.beam(eye: Vector3, to: Vector3, radius: number, color: Color3, shooter: number)
+	local own = shooter == me.UserId
+	local from = if own then handOf(me) :: Vector3 else eye
+	local way = to - from
+	if way.Magnitude < 8 then
+		way = (if way.Magnitude > 0.1 then way.Unit else Vector3.zAxis) * 8
+	end
+	if own then
+		Sfx.cue("cytokine_echo", 1)
+		GunFeel.kick({ recoilKick = 0.7, recoilPitch = 0.045 }, 0)
+	end
+	for _, layer in { { 0.3, 0, 0.75, 0 }, { 1, 0.6, 0.15, 7 } } do
+		local rod = FxKit.ghost(Enum.PartType.Cylinder)
+		local wide = radius * 0.8 * layer[1]
+		local skip = way.Unit * (if own then layer[4] else 0) -- the glow starts past your crosshair
+		rod.Material = Enum.Material.Neon
+		rod.Color = color:Lerp(Color3.new(1, 1, 1), layer[3])
+		rod.Transparency = layer[2]
+		rod.Size = Vector3.new((way - skip).Magnitude, wide, wide)
+		rod.CFrame = CFrame.lookAt(from + (way + skip) * 0.5, from + way)
+			* CFrame.Angles(0, math.rad(90), 0)
+		rod.Parent = FxKit.folder
+		TweenService:Create(rod, TweenInfo.new(0.42, Enum.EasingStyle.Quad), {
+			Size = Vector3.new(rod.Size.X, 0.05, 0.05),
+			Transparency = 1,
+		}):Play()
+		task.delay(0.45, rod.Destroy, rod)
+	end
+	for along = 14, math.min(way.Magnitude, 130), 14 do
+		task.delay(along / 900, FxKit.ring, from + way.Unit * along, color, radius, 0.3)
+	end
+	draw.blast(from + way, radius * 1.6, color)
+end
+
+-- Sticky Webbing: strands shoot out of the corpse and wrap whoever they reach for as long as they are stuck.
+function draw.web(center: Vector3, targets: { Model }, seconds: number)
+	draw.blast(center, 9, GOLD)
+	local born = time()
+	for _, target in targets do
+		local body = target.PrimaryPart
+		if not body then
+			continue
+		end
+		local cocoon = FxKit.ghost(Enum.PartType.Ball)
+		cocoon.Transparency = 1
+		cocoon.Size = Vector3.one
+		cocoon.Position = body.Position
+		cocoon:SetAttribute("ExpiresAt", Workspace:GetServerTimeNow() + seconds)
+		cocoon.Parent = FxKit.folder
+		weave(cocoon, body.Size.Magnitude * 0.62, 12, GOLD, 0.8, false)
+		local root, tip = FxKit.point(center, seconds), FxKit.point(center, seconds)
+		for side = -1, 1 do -- three strands, bent apart
+			local strand = FxKit.strand(root, tip, GOLD, 1.1 - math.abs(side) * 0.4)
+			strand.CurveSize0 = side * 5
+			strand.CurveSize1 = side * -5
+		end
+		local follow: RBXScriptConnection
+		follow = RunService.RenderStepped:Connect(function()
+			local age = time() - born
+			if age > seconds or not body.Parent then
+				follow:Disconnect()
+				cocoon:Destroy()
+				root:Destroy()
+				tip:Destroy()
+				return
+			end
+			cocoon.Position = body.Position
+			tip.Position = center:Lerp(body.Position, math.min(1, age / 0.16) ^ 0.5)
+		end)
+	end
+end
+
 type Hook = {
 	owner: Player,
 	claw: BasePart?,
@@ -241,7 +325,7 @@ type Hook = {
 }
 local hooks: { Hook } = {}
 
-local function handOf(player: Player): Vector3?
+function handOf(player: Player): Vector3?
 	if player == me then
 		return (Workspace.CurrentCamera.CFrame * CFrame.new(0.78, -0.55, -2.6)).Position
 	end
@@ -419,7 +503,7 @@ type Tangle = {
 }
 local tangles: { Tangle } = {}
 
-local function weave(
+function weave(
 	part: BasePart,
 	radius: number,
 	count: number,
@@ -502,6 +586,28 @@ local function shell(zone: BasePart, color: Color3)
 	ball.Size = zone.Size
 	ball.CFrame = zone.CFrame
 	ball.Parent = zone
+	zone:GetPropertyChangedSignal("Size"):Connect(function()
+		TweenService:Create(ball, TweenInfo.new(0.3, Enum.EasingStyle.Back), { Size = zone.Size })
+			:Play()
+	end)
+end
+
+-- Acid Spray: the trap turns the colour of the acid and starts to drip.
+local function sour(trap: BasePart)
+	for _, thing in trap:GetDescendants() do
+		if thing:IsA("Beam") then
+			thing.Color = ColorSequence.new(ACID)
+		elseif thing:IsA("BasePart") then
+			thing.Color = ACID
+		end
+	end
+	local drops = FxKit.splatEmitter(ACID, 1.5)
+	drops.Shape = Enum.ParticleEmitterShape.Sphere
+	drops.Rate = 26
+	drops.Lifetime = NumberRange.new(0.5, 1)
+	drops.Speed = NumberRange.new(0, 2)
+	drops.Acceleration = Vector3.new(0, -16, 0)
+	drops.Parent = trap
 end
 
 -- Great Net: a spider's web draped over the floor, which moves, so every knot is laid on it again each frame.
@@ -573,6 +679,9 @@ local function dress(part: Instance)
 	if part.Name == "NETosisTrap" then
 		weave(part, part.Size.X / 2, 16, GOLD, 1, true)
 		shell(part, GOLD)
+		part:GetAttributeChangedSignal("Acid"):Once(function()
+			sour(part)
+		end)
 	elseif part.Name == "MucusTrap" then
 		weave(part, part.Size.X / 2, 9, CYAN, 1.3, false)
 		shell(part, CYAN)
@@ -588,7 +697,13 @@ local function dress(part: Instance)
 	elseif part.Name == "LigandBeacon" then
 		patch(part, GOLD)
 	elseif part.Name == "AntibodySpike" then
-		weave(part, 3, 5, BLUE, 0.7, false)
+		weave(part, 7, 9, BLUE, 1.1, false)
+		local spike = FxKit.prop("antibody", BLUE, 6)
+		if spike then
+			spike.CFrame = CFrame.new(part.Position)
+				* CFrame.Angles(math.rad(90), math.random() * 6, 0)
+			spike.Parent = part
+		end
 	elseif part.Name == "GreatNet" then
 		layNet(part)
 	elseif part.Name == "PlasmaTurret" then

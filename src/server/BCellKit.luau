@@ -10,8 +10,8 @@ local BLUE = Color3.fromRGB(92, 184, 255)
 local BETTER = { hit = 1, weakpoint = 2, kill = 3, weakpoint_kill = 4 }
 local Kit = {}
 
-local function speciesOf(enemy: any): string
-	return WaveState.ENEMIES[enemy.enemyId].kin or enemy.enemyId
+local function speciesOf(enemyId: string): string
+	return WaveState.ENEMIES[enemyId].kin or enemyId
 end
 
 -- Marks the species closest to the crosshair. Once more takes the mark off; a new one beyond the limit replaces the oldest.
@@ -28,7 +28,7 @@ local function mark(G: any, player: Player, data: any, origin: Vector3, dir: Vec
 		return
 	end
 	local marks = data.kit.marks or {}
-	local species = speciesOf(target)
+	local species = speciesOf(target.enemyId)
 	local at = table.find(marks, species)
 	if at then
 		table.remove(marks, at)
@@ -59,7 +59,7 @@ function Kit.ability(
 	local marks = data.kit.marks or {}
 	local struck = {}
 	for _, enemy in G.enemies do
-		if table.find(marks, speciesOf(enemy)) then
+		if table.find(marks, speciesOf(enemy.enemyId)) then
 			table.insert(struck, enemy)
 		end
 	end
@@ -116,7 +116,7 @@ local function landStrikes(G: any, player: Player, data: any, now: number)
 	end
 	if #flight == 0 then
 		data.kit.flight = nil
-		-- After the kills, so one of the Most Wanted cannot hand the strike back while it is still going on.
+		-- After the kills, so the Most Wanted cannot hand the strike back while it is still going on.
 		data.abilityReadyAt = flight.ready
 		G.sync(player, data)
 		G.cue(
@@ -162,6 +162,7 @@ function Kit.hit(G: any, player: Player, data: any, _: any, hit: any, enemy: any
 	end
 	times *= if data.kit.quick then P.QuickDamage else 1
 	times *= if data.kit.banked then P.BankDamage else 1
+	times *= if data.kit.breath and hit.weakpoint then P.BreathWeak else 1
 	hit.damage = math.floor(hit.damage * times + 0.5)
 	if enemy.crosslinkUntil > now then
 		hit.damage += CombatMath.BCELL_CROSSLINK_BONUS
@@ -204,6 +205,35 @@ local function split(G: any, player: Player, mode: any, origin: Vector3, dir: Ve
 	end
 end
 
+-- The turret's shot slows, and goes on to the closest enemies it has not hit yet.
+local function turretShot(G: any, player: Player, from: Vector3, first: any, now: number)
+	local target, struck = first, {}
+	for _ = 0, P.TurretBounces do
+		local at = target.basePos
+		struck[target] = true
+		G.fx("shot", from, at, BLUE, 0.14, 0)
+		G.fx("impact", at, BLUE, false)
+		target.slowUntil = math.max(target.slowUntil, now + P.TurretSlow)
+		target.slowFactor = math.min(target.slowFactor, CombatMath.BCELL_CLONAL_SLOW_FACTOR)
+		G.hurt(target, P.TurretDamage, player, now)
+		local nearest, reach = nil, P.TurretBounceReach
+		for _, other in G.enemies do
+			local away = (other.basePos - at).Magnitude
+			if
+				away < reach
+				and not struck[other]
+				and not G.cast(at, other.basePos - at, player)
+			then
+				nearest, reach = other, away
+			end
+		end
+		if not nearest then
+			return
+		end
+		from, target = at, nearest
+	end
+end
+
 -- Shoots what the player last hit while it can see it, otherwise whatever is closest.
 local function turretStep(G: any, player: Player, data: any, zone: any, now: number)
 	if now < (zone.nextShot or 0) then
@@ -224,9 +254,7 @@ local function turretStep(G: any, player: Player, data: any, zone: any, now: num
 	end)
 	for _, enemy in near do
 		if not G.cast(zone.pos, enemy.basePos - zone.pos, player) then
-			G.fx("shot", zone.pos, enemy.basePos, BLUE, 0.14, 0)
-			G.fx("impact", enemy.basePos, BLUE, false)
-			G.hurt(enemy, P.TurretDamage, player, now)
+			turretShot(G, player, zone.pos, enemy, now)
 			return
 		end
 	end
@@ -273,9 +301,41 @@ function Kit.shot(
 	return true
 end
 
+local function spikesOf(data: any): number
+	return P.Spikes * (if data.perks.bank_shot then 2 else 1)
+end
+
 function Kit.landed(G: any, player: Player, data: any, _: any, pos: Vector3)
 	if data.perks.antibody_spikes then
-		G.zone("AntibodySpike", player, pos, P.SpikeReach, P.SpikeTime, P.Spikes)
+		G.zone("AntibodySpike", player, pos, P.SpikeReach, P.SpikeTime, spikesOf(data))
+	end
+end
+
+-- Most Wanted: one species of the wave, whether it is here already or still on its way.
+local function wantedStep(G: any, player: Player, data: any)
+	local kinds, alive = {}, {}
+	for _, enemy in G.enemies do
+		alive[speciesOf(enemy.enemyId)] = true
+	end
+	-- The lab has no waves, so there the next one is chosen when nobody is left.
+	local over = G.state.phase == "Testing" and not alive[data.kit.wanted]
+	if data.kit.wantedWave ~= G.state.waveIndex or over then
+		for _, id in G.state.remainingSpawns do
+			alive[speciesOf(id)] = true
+		end
+		for species in alive do
+			table.insert(kinds, species)
+		end
+		data.kit.wantedWave = G.state.waveIndex
+		data.kit.wanted = kinds[math.random(1, #kinds)]
+		G.cue(player, `MOST WANTED: {string.upper(WaveState.ENEMIES[data.kit.wanted].label)}`)
+	end
+	local mark = `Wanted{player.UserId}`
+	for _, enemy in G.enemies do
+		local wanted = speciesOf(enemy.enemyId) == data.kit.wanted
+		if (enemy.model:GetAttribute(mark) == true) ~= wanted then
+			enemy.model:SetAttribute(mark, wanted)
+		end
 	end
 end
 
@@ -307,19 +367,15 @@ function Kit.step(G: any, player: Player, data: any, _: number, now: number)
 			end
 		end
 	end
-	if data.perks.most_wanted and data.kit.wantedWave ~= G.state.waveIndex and #G.enemies > 0 then
-		data.kit.wantedWave = G.state.waveIndex
-		local enemy = G.enemies[math.random(1, #G.enemies)]
-		data.kit.wanted = enemy
-		enemy.model:SetAttribute("WantedBy", player.UserId)
+	if data.perks.most_wanted and #G.enemies > 0 then
+		wantedStep(G, player, data)
 	end
 end
 
 function Kit.kill(G: any, player: Player, data: any, enemy: any, now: number)
-	if data.kit.wanted == enemy then
-		data.kit.wanted = nil
+	if data.perks.most_wanted and speciesOf(enemy.enemyId) == data.kit.wanted then
 		G.flash(player, "most_wanted")
-		data.abilityReadyAt = now
+		data.abilityReadyAt = math.max(now, data.abilityReadyAt - P.WantedTrim)
 		G.fx("blast", enemy.basePos, 8, BLUE)
 		G.sync(player, data)
 	end

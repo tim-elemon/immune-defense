@@ -188,10 +188,11 @@ CUES = {
     "rapid_phagocytosis": mix(*[(i * 0.045, 0.9, click(4)) for i in range(4)], (0.18, 1, note(196, 0.28)), (0.18, 0.6, click(6, 900, 7000))),
     "memory_recall": mix((0, 0.6, click(3)), (0, 0.9, note(262, 0.14)), (0.09, 0.6, click(3)), (0.09, 0.9, note(262, 0.14)), (0.18, 0.7, click(5)), (0.18, 1.1, note(392, 0.36))),
     "hook_reload": mix(*[layer for at in (0, 0.13) for layer in ((at, 1, click(7, 900, 8000)), (at, 1, drop(0.12, 190, 90, 34)))], (0.13, 0.5, note(175, 0.26))),
-    "point_blank_fury": mix((0, 1, click(8, 800, 9000)), (0, 1, drop(0.16, 170, 70, 28)), (0.06, 0.9, note(262, 0.3)), (0.06, 0.5, note(349, 0.24))),
     "body_check": mix((0, 1, drop(0.2, 150, 48, 24)), (0, 0.8, burst(14, 400, 6000)), *[(0.09 + i * 0.03, 0.6, click(3, 1500, 9000)) for i in range(5)]),
     "evasive_reload": mix((0, 0.8, breath(0.16, 300, 6500)), (0.11, 1, click(6, 1000, 9000)), (0.11, 0.9, drop(0.12, 220, 100, 36)), (0.0, 0.5, click(3))),
-    "vortex_engulf": mix((0, 0.5, click(4)), (0, 0.9, breath(0.34, 200, 3800)), (0.2, 0.8, click(5)), (0.26, 0.8, click(5)), (0.26, 0.9, note(220, 0.28))),
+    "vortex_engulf": mix((0, 1, blast(1.4)), (0, 0.9, burst(16, 500, 7000)), (0, 1.2, drop(0.45, 150, 36, 12)), (0.03, 0.9, breath(0.5, 180, 5000))),  # a wave now, not a pickup
+    "cytokine_echo": mix((0, 1, blast(0.9)), (0, 1, burst(20, 700, 9000)), (0, 1.1, purr(0.55, 98, 38, 300, 6000)), (0, 0.9, drop(0.4, 190, 52, 14))),
+    "trap_jump": mix((0, 0.8, click(6, 900, 9000)), (0, 0.9, drop(0.2, 120, 60, 12)), (0.05, 0.9, breath(0.3, 300, 6500)), (0.1, 1, note(220, 0.16)), (0.19, 1.1, note(330, 0.36))),
     "wall_hunter": mix((0, 1, click(5, 900, 7000)), (0, 0.8, drop(0.09, 210, 120, 40))),
     "airborne": mix((0, 0.5, click(3)), (0, 0.9, breath(0.22, 350, 6000)), (0.06, 1, note(349, 0.24))),
     # Health.

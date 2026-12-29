@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Chips = require(Shared:WaitForChild("Chips"))
 local MoveMath = require(Shared:WaitForChild("MoveMath"))
 local Tuning = require(Shared:WaitForChild("Tuning"))
 local FxKit = require(script.Parent:WaitForChild("FxKit"))
@@ -141,14 +142,17 @@ function GunFeel.fire(mode: any, aim: CFrame, muzzle: Vector3)
 	if mode.cone then
 		FxKit.spray(muzzle, aim.LookVector, mode.range, mode.cone, color)
 	end
-	if mode.cone or mode.lob then
-		return -- the glob itself comes from the server
+	local me = Players.LocalPlayer
+	local echo = Chips.read(tostring(me:GetAttribute("Chips"))).cytokine_echo
+	local beams = mode.id == "Cytokine" and echo and echo.have == echo.need - 1
+	if mode.cone or mode.lob or beams then
+		return -- the glob and Cytokine Echo's beam come from the server
 	end
 	local ignore: { Instance } = { Workspace.CurrentCamera }
 	local arena = Workspace:FindFirstChild("ImmuneArena")
 	for _, item in
 		{
-			Players.LocalPlayer.Character or false,
+			me.Character or false,
 			Workspace:FindFirstChild("ImmuneActiveFx") or false,
 			arena and arena:FindFirstChild("SpawnTunnels") or false,
 			arena and arena:FindFirstChild("ProceduralBioVfx") or false,
@@ -163,8 +167,9 @@ function GunFeel.fire(mode: any, aim: CFrame, muzzle: Vector3)
 	params.FilterDescendantsInstances = ignore
 	local pellets = mode.pellets or 1
 	local spread = if pellets > 1 then mode.spreadRad or 0.09 else 0
+	local banks = string.find(tostring(me:GetAttribute("Perks")), "bank_shot")
+	local width = if pellets > 1 then 0.05 elseif banks then Tuning.Perks.BankWidth else 0.07
 	if pellets > 1 then
-		local me = Players.LocalPlayer
 		pellets += (me:GetAttribute("ExtraPellets") or 0) :: number
 		if
 			string.find(tostring(me:GetAttribute("Perks")), "tight_choke")
@@ -181,7 +186,7 @@ function GunFeel.fire(mode: any, aim: CFrame, muzzle: Vector3)
 		)).LookVector
 		local hit = Workspace:Raycast(aim.Position, dir * mode.range, params)
 		local to = if hit then hit.Position else aim.Position + dir * mode.range
-		FxKit.tracer(muzzle, to, color, if pellets > 1 then 0.05 else 0.07)
+		FxKit.tracer(muzzle, to, color, width, if banks then Tuning.Perks.BankLinger else nil)
 		if hit then
 			FxKit.splats(to, color, if pellets > 1 then 1 else 3, 0.7, 14)
 		end

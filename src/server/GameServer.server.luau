@@ -124,6 +124,7 @@ type TrapEntity = {
 	expiresAt: number,
 	triggered: boolean,
 	caught: { [Instance]: boolean },
+	acid: boolean?, -- hit by the Acid Spray
 }
 
 type EnemyProjEntity = {
@@ -177,9 +178,10 @@ type PlayerData = {
 	lastTrapCastTime: number,
 	reelAt: Vector3?, -- the wall the hook is flying the player to
 	reelUntil: number,
+	reelFar: boolean, -- far enough for the hooks at the end
 	reelCut: { [Instance]: boolean }, -- enemies Razor Reel has cut on this flight
 	movedAt: number, -- last slide, wall jump or hook, for Savage Momentum
-	recallShot: number, -- the shot that made the last weak point kill
+	recallKills: number, -- weak point kills towards Memory Recall
 	rallyUntil: number,
 	shotCounter: number,
 	killTimes: { number },
@@ -642,11 +644,24 @@ local function beginShiftWait()
 	syncAttributes()
 end
 
+-- The toolbox handed to the kits; filled once all its functions exist.
+local G: any = {}
+
+-- Calls a function of the player's kit, if it has that one.
+local function call(player: Player, data: PlayerData, name: string, ...: any): ...any
+	local fn = Kits[data.classId][name]
+	if fn then
+		return fn(G, player, data, ...)
+	end
+	return nil
+end
+
 local function setPlayerClass(player: Player, classId: string)
 	local data = playerData[player]
 	if not data or not Classes.isUnlocked(classId) then
 		return
 	end
+	call(player, data, "reset")
 	data.classId = classId
 	local def = Classes.getClass(classId) :: Classes.ClassDef
 	data.ammoMode = def.modeOrder[1]
@@ -655,10 +670,9 @@ local function setPlayerClass(player: Player, classId: string)
 	data.reloadingUntil = 0
 	data.abilityReadyAt = 0
 	data.rallyUntil = 0
-	if data.kit.giant and player.Character then
-		player.Character:ScaleTo(1)
-	end
+	data.recallKills = 0
 	data.kit = {}
+	player:SetAttribute("Boost", 1)
 	player:SetAttribute("Chips", "")
 	player:SetAttribute("Marks", "")
 	player:SetAttribute("ClassId", classId)
@@ -735,18 +749,6 @@ local function findEnemyAncestor(inst: Instance): Model?
 			return cur
 		end
 		cur = cur.Parent
-	end
-	return nil
-end
-
--- The toolbox handed to the kits; filled once all its functions exist.
-local G: any = {}
-
--- Calls a function of the player's kit, if it has that one.
-local function call(player: Player, data: PlayerData, name: string, ...: any): ...any
-	local fn = Kits[data.classId][name]
-	if fn then
-		return fn(G, player, data, ...)
 	end
 	return nil
 end
@@ -834,15 +836,17 @@ local function deployTrapAt(owner: Player, dropPos: Vector3)
 	end
 
 	local expiresAt = now + CombatMath.TRAP_LIFETIME
-	fx("blast", dropPos, CombatMath.TRAP_RADIUS * 0.55, Color3.fromRGB(246, 232, 168))
+	local radius = CombatMath.TRAP_RADIUS
+		* (if data.owned.netosis_anchor then CombatMath.TRAP_ANCHOR_SIZE else 1)
+	fx("blast", dropPos, radius * 0.55, Color3.fromRGB(246, 232, 168))
 
-	local part = makeZone("NETosisTrap", dropPos, CombatMath.TRAP_RADIUS, expiresAt)
+	local part = makeZone("NETosisTrap", dropPos, radius, expiresAt)
 	part:SetAttribute("Owner", owner.UserId)
 	table.insert(traps, {
 		part = part,
 		owner = owner,
 		pos = dropPos,
-		radius = CombatMath.TRAP_RADIUS,
+		radius = radius,
 		expiresAt = expiresAt,
 		triggered = false,
 		caught = {},
@@ -1137,7 +1141,8 @@ local function putBack(player: Player, data: PlayerData, rounds: number)
 	end
 end
 
-local applyAreaBlast: (Vector3, number, number, Color3, Player, number?) -> ()
+-- Returns the first enemy it killed.
+local applyAreaBlast: (Vector3, number, number, Color3, Player, number?) -> EnemyEntity?
 
 local function applyKillRewards(owner: Player, enemy: EnemyEntity, now: number, weak: boolean?)
 	local data = playerData[owner]
@@ -1185,6 +1190,17 @@ local function applyKillRewards(owner: Player, enemy: EnemyEntity, now: number, 
 			G.flash(owner, "bloodlust_momentum")
 		end
 	end
+	-- Tissue Graft: whatever dies in it feeds it.
+	for _, zone in zones do
+		if
+			zone.name == "TissueGraft"
+			and (enemy.basePos - zone.pos).Magnitude <= zone.radius + enemy.scale
+		then
+			zone.radius = math.min(Tuning.Perks.GraftMost, zone.radius + Tuning.Perks.GraftGrow)
+			zone.part.Size = Vector3.one * zone.radius * 2
+			G.flash(zone.owner, "tissue_graft")
+		end
+	end
 	call(owner, data, "kill", enemy, now, weak)
 	if enemy.def.trait == "burst" then
 		local E = Tuning.Enemies
@@ -1217,19 +1233,23 @@ function applyAreaBlast(
 	color: Color3,
 	owner: Player,
 	chainDepth: number?
-)
+): EnemyEntity?
 	local now = Workspace:GetServerTimeNow()
 	local depth = chainDepth or 0
 	fx("blast", center, radius, color)
 	local data = playerData[owner]
 	local cascades = data and data.owned.complement_cascade and depth < CombatMath.CASCADE_MAX_DEPTH
 	local chainPositions: { Vector3 } = {}
+	local dead: EnemyEntity? = nil
 	for _, enemy in table.clone(enemies) do
 		local ePos = enemy.primary.Position
 		if (ePos - center).Magnitude <= radius then
 			local wasSlowed = enemy.slowUntil > now
-			if hurtEnemy(enemy, damage, owner, now) and wasSlowed and cascades then
-				table.insert(chainPositions, ePos)
+			if hurtEnemy(enemy, damage, owner, now) then
+				dead = dead or enemy
+				if wasSlowed and cascades then
+					table.insert(chainPositions, ePos)
+				end
 			end
 		end
 	end
@@ -1246,6 +1266,7 @@ function applyAreaBlast(
 			depth + 1
 		)
 	end
+	return dead
 end
 
 -- Antigen Reclaim: the drop sinks to the ground below, so a kill near the ceiling is still worth picking up.
@@ -1407,11 +1428,11 @@ local function applyEnemyDamage(
 				syncPlayerAmmo(owner, data)
 			end
 			if wasWebbed and data.owned.sticky_webbing then
-				local webColor = Color3.fromRGB(246, 232, 168)
+				local webbed: { Model } = {}
 				G.flash(owner, "sticky_webbing")
 				for _, other in enemies do
 					if (other.basePos - pos).Magnitude <= CombatMath.WEB_SPREAD_RADIUS then
-						fx("chain", pos, other.basePos, webColor)
+						table.insert(webbed, other.model)
 						other.rootUntil =
 							math.max(other.rootUntil, now + CombatMath.WEB_SPREAD_STUN)
 						other.slowUntil = math.max(
@@ -1422,6 +1443,7 @@ local function applyEnemyDamage(
 						other.trapStunnedBy = owner
 					end
 				end
+				fx("web", pos, webbed, CombatMath.WEB_SPREAD_STUN)
 			end
 			-- NKT close-range aggression kills.
 			local ownerRoot = owner.Character
@@ -1445,13 +1467,12 @@ local function applyEnemyDamage(
 			if hit.weakpoint and data.owned.antigen_tag and owner.Character then
 				dropAntigen(owner, pos, now)
 			end
-			if hit.weakpoint and data.owned.memory_recall and not isChain then
-				if data.recallShot == data.shotCounter - 1 then
-					data.recallShot = -1
+			if hit.weakpoint and data.owned.memory_recall then
+				data.recallKills += 1
+				if data.recallKills >= CombatMath.BCELL_RECALL_KILLS then
+					data.recallKills = 0
 					putBack(owner, data, mode.magSize)
 					G.flash(owner, "memory_recall")
-				else
-					data.recallShot = data.shotCounter
 				end
 			end
 			-- B-Cell Germinal Poise: while at full HP, weakpoint kills trim Clonal Strike cooldown.
@@ -1479,12 +1500,16 @@ local function applyEnemyDamage(
 						elseif cRadius > CombatMath.BCELL_CHAIN_RADIUS then
 							G.flash(owner, "pure_line")
 						end
-						fx("chain", pos, other.primary.Position, blue)
-						fx("blast", other.primary.Position, 3.2, blue)
+						local seeks = data.owned.endless_chain == true
+						local goal = if seeks
+							then other.weakpoint.Position
+							else other.primary.Position
+						fx("chain", pos, goal, blue)
+						fx("blast", goal, 3.2, blue)
 						local cHit = CombatMath.resolveHit(mode, data.owned, {
 							kind = "enemy",
 							slowed = other.slowUntil > now,
-							weakpoint = data.owned.chain_resonance and hit.weakpoint,
+							weakpoint = seeks or data.owned.chain_resonance and hit.weakpoint,
 						})
 						cHit.damage = math.floor(cHit.damage * dmgFrac)
 						applyEnemyDamage(ci, cHit, owner, mode, true, now)
@@ -1553,6 +1578,11 @@ local function applyEnemyDamage(
 	return enemy.hp <= 0
 end
 
+-- Trap Jump and Second Wind.
+local function boostOf(player: Player): number
+	return (player:GetAttribute("Boost") or 1) :: number
+end
+
 local function beginReload(player: Player, data: PlayerData)
 	local mode = Classes.getMode(data.classId, data.ammoMode, data.gun)
 	if not mode then
@@ -1573,7 +1603,7 @@ local function beginReload(player: Player, data: PlayerData)
 		data.owned,
 		hpRatio,
 		now < data.rallyUntil
-	)
+	) / boostOf(player)
 	data.reloadingUntil = now + dur
 	player:SetAttribute("ReloadDuration", dur)
 	syncPlayerAmmo(player, data)
@@ -1739,9 +1769,10 @@ local function onPlayerReady(player: Player)
 		lastTrapCastTime = 0,
 		reelAt = nil,
 		reelUntil = 0,
+		reelFar = false,
 		reelCut = {},
 		movedAt = -math.huge,
-		recallShot = -1,
+		recallKills = 0,
 		rallyUntil = 0,
 		shotCounter = 0,
 		killTimes = {},
@@ -1877,12 +1908,14 @@ remotes.UseUltimate.OnServerEvent:Connect(function(player, origin, dir)
 		or not root
 		or data.isDead
 		or data.ultimate == ""
-		or now < data.ultReadyAt
 		or (state.phase ~= "Wave" and state.phase ~= "Testing")
 	then
 		return
 	end
 	local from, aim = aimOf(root, origin, dir)
+	if call(player, data, "recast", from, aim) or now < data.ultReadyAt then
+		return
+	end
 	local wait, seconds = call(player, data, "ultimate", from, aim, now)
 	if wait then
 		wait = if state.phase == "Testing" then Tuning.Perks.LabWait else wait
@@ -1892,6 +1925,21 @@ remotes.UseUltimate.OnServerEvent:Connect(function(player, origin, dir)
 		fx("ultimate", root.Position, data.classId, data.ultimate)
 	end
 end)
+
+-- Throws an enemy back from a place. It glides there and is let go on arrival.
+local function shove(enemy: EnemyEntity, from: Vector3, studs: number, now: number)
+	local away = (enemy.basePos - from) * Vector3.new(1, 0, 1)
+	local goal = enemy.basePos
+		+ (if away.Magnitude > 0.1 then away.Unit else Vector3.xAxis) * studs
+		+ Vector3.new(0, 4, 0)
+	local reach = world.labRadius and world.labRadius - 6
+	if enemy.isDummy and reach then -- not out of the dish
+		local out = (goal - world.labCenter) * Vector3.new(1, 0, 1)
+		goal -= out * math.max(0, 1 - reach / math.max(1, out.Magnitude))
+	end
+	enemy.dragTo = goal
+	enemy.rootUntil = math.max(enemy.rootUntil, now + 0.35)
+end
 
 -- Active Abilities: Macrophage Rallying Ligands & Neutrophil HP-cost fibrous NETosis Trap.
 remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir, held)
@@ -1946,20 +1994,20 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir, held)
 				end
 			end
 		end
-		-- Ligand Surge: refill 35% of magazine & knock close pathogens back.
 		if data.owned.vortex_engulf then
 			G.flash(player, "vortex_engulf")
-			local addAmmo = math.ceil(mode.magSize * CombatMath.RALLY_SURGE_MAG_FRAC)
-			data.magAmmo[data.ammoMode] =
-				math.min(mode.magSize, (data.magAmmo[data.ammoMode] or 0) + addAmmo)
 			for _, enemy in enemies do
-				if Lab.LabAlive or not enemy.isDummy then
-					local away = enemy.basePos - root.Position
-					if away.Magnitude > 0.1 and away.Magnitude <= 20 then
-						enemy.basePos += away.Unit * 10
-					end
+				if (enemy.basePos - root.Position).Magnitude <= CombatMath.SURGE_RADIUS then
+					shove(enemy, root.Position, CombatMath.SURGE_SHOVE, now)
 				end
 			end
+			applyAreaBlast(
+				root.Position,
+				CombatMath.SURGE_RADIUS,
+				CombatMath.SURGE_DAMAGE,
+				Color3.fromRGB(246, 226, 150),
+				player
+			)
 		end
 		syncPlayerAmmo(player, data)
 	elseif cDef.ability.id == "netosis_trap" then
@@ -1968,11 +2016,13 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir, held)
 		if (now - data.lastTrapCastTime) < CombatMath.NET_DEBOUNCE then
 			return
 		end
-		if not CombatMath.canPayAbilityHp(hum.Health, cDef.ability.hpCost) then
+		local cost = cDef.ability.hpCost
+			+ (if data.perks.recycle then Tuning.Perks.RecycleCost else 0)
+		if not CombatMath.canPayAbilityHp(hum.Health, cost) then
 			return
 		end
 		data.lastTrapCastTime = now
-		hum.Health = math.max(1, hum.Health - cDef.ability.hpCost)
+		hum.Health = math.max(1, hum.Health - cost)
 
 		local aimDir = if typeof(dir) == "Vector3" and dir.Magnitude > 0.01
 			then dir.Unit
@@ -2053,6 +2103,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir, held)
 		elseif res then
 			data.abilityReadyAt = readyAgain()
 			data.reelAt = hitPos
+			data.reelFar = (hitPos - root.Position).Magnitude >= CombatMath.NKT_BURST_FLIGHT
 			data.reelUntil = now + (hitPos - eye).Magnitude / Tuning.Movement.HookSpeed + 0.7
 			table.clear(data.reelCut)
 			fx("hook", player, hitPos, nil, true)
@@ -2114,6 +2165,7 @@ remotes.ChoosePerk.OnServerEvent:Connect(function(player, classId, level, id)
 			Progress.choose(player, classId, level, id)
 		end
 		if data and classId == data.classId then
+			call(player, data, "reset")
 			data.kit, data.ultUntil = {}, 0
 			syncLevel(player, data)
 			syncPlayerAmmo(player, data)
@@ -2201,6 +2253,13 @@ local function report(player: Player, hits: number, weak: boolean, killed: boole
 	end
 end
 
+local function mucus(player: Player, data: PlayerData, mode: Classes.AmmoMode, center: Vector3)
+	if mode.id == "Cytokine" and data.owned.mucus_trap then
+		G.flash(player, "mucus_trap")
+		spawnPuddle(center, mode.splashRadius, mode.slowFactor, CombatMath.PUDDLE_DURATION)
+	end
+end
+
 -- A shot that bursts at `center`. Only the enemy it hit directly can take it on the weak point. Returns how many it
 -- caught and whether one of them died.
 local function splash(
@@ -2210,31 +2269,25 @@ local function splash(
 	center: Vector3,
 	direct: EnemyEntity?,
 	weak: boolean,
-	shotNumber: number?, -- of the Cytokine shots
 	now: number
 ): (number, boolean)
-	local first =
-		CombatMath.resolveHit(mode, data.owned, { kind = "enemy", shotNumber = shotNumber })
-	local radius = mode.splashRadius * (if first.echoRipple then 1.65 else 1)
-	if first.echoRipple then
-		G.flash(player, "cytokine_echo")
-		fx("blast", center, radius, Color3.fromRGB(92, 238, 255))
-	end
 	local caught, killed = 0, false
 	-- Snapshot: a cascade kill inside the loop removes other enemies and shifts indices.
 	for _, other in table.clone(enemies) do
 		local index = table.find(enemies, other)
-		if index and (other == direct or (other.primary.Position - center).Magnitude <= radius) then
+		if
+			index
+			and (
+				other == direct
+				or (other.primary.Position - center).Magnitude <= mode.splashRadius
+			)
+		then
 			local hit = CombatMath.resolveHit(mode, data.owned, {
 				kind = "enemy",
 				slowed = other.slowUntil > now,
 				tagged = other.taggedUntil > now,
 				weakpoint = other == direct and weak,
-				shotNumber = shotNumber,
 			})
-			if hit.echoRipple then
-				hit.damage += hit.echoDamage
-			end
 			if other ~= direct then
 				hit.rootDuration = 0
 			end
@@ -2242,11 +2295,41 @@ local function splash(
 			killed = applyEnemyDamage(index, hit, player, mode, false, now) or killed
 		end
 	end
-	if first.puddleDuration > 0 then
-		G.flash(player, "mucus_trap")
-		spawnPuddle(center, mode.splashRadius, mode.slowFactor, first.puddleDuration)
-	end
+	mucus(player, data, mode, center)
 	return caught, killed
+end
+
+-- Cytokine Echo: instead of the usual shot, a thick beam through everything up to the next wall.
+local function beamShot(
+	player: Player,
+	data: PlayerData,
+	mode: Classes.AmmoMode,
+	from: Vector3,
+	dir: Vector3,
+	now: number
+)
+	local wall = G.cast(from, dir * mode.range, player)
+	local stop = if wall then wall.Position else from + dir * mode.range
+	local reach = (stop - from).Magnitude
+	G.flash(player, "cytokine_echo")
+	fx("beam", from, stop, CombatMath.ECHO_WIDTH, color3FromRgb(mode.color), player.UserId)
+	local caught, killed = 0, false
+	for _, enemy in table.clone(enemies) do
+		local index = table.find(enemies, enemy)
+		local to = enemy.primary.Position - from
+		local along = math.clamp(to:Dot(dir), 0, reach)
+		if index and (to - dir * along).Magnitude <= CombatMath.ECHO_WIDTH + enemy.scale * 1.5 then
+			local hit = CombatMath.resolveHit(mode, data.owned, {
+				kind = "enemy",
+				slowed = enemy.slowUntil > now,
+			})
+			hit.damage += CombatMath.ECHO_DAMAGE
+			caught += 1
+			killed = applyEnemyDamage(index, hit, player, mode, false, now) or killed
+		end
+	end
+	mucus(player, data, mode, stop)
+	report(player, caught, false, killed)
 end
 
 -- A Repair hit on a teammate, or on the lab's patient.
@@ -2295,8 +2378,8 @@ local function lobShot(
 	from: Vector3,
 	dir: Vector3
 )
-	local color, shotNumber = color3FromRgb(mode.color), data.kit.echo
-	local double = data.kit.double -- Combo Chamber belongs to this shot, not to the one fired when it lands
+	local color = color3FromRgb(mode.color)
+	local combo = data.kit.combo -- Combo Chamber belongs to this shot, not to the one fired when it lands
 	throwGlob(
 		player,
 		"MortarGlob",
@@ -2308,29 +2391,34 @@ local function lobShot(
 		4,
 		function(pos, direct, weak)
 			local now = Workspace:GetServerTimeNow()
-			local current = data.kit.double
-			data.kit.double = double
+			local current = data.kit.combo
+			data.kit.combo = combo
 			fx("blast", pos, mode.splashRadius, color)
 			if mode.id == "Repair" then
 				for _, ally in getConnectedPlayers() do
 					local root = rootOf(ally)
 					if root and (root.Position - pos).Magnitude <= mode.splashRadius then
 						if ally == player then
-							heal(player, mode.heal)
+							heal(player, mode.heal * (if combo then Tuning.Perks.ComboTimes else 1))
+							G.feedback(player, "heal")
 						else
 							mend(player, data, mode, ally.Character :: Model, pos, now)
 						end
 					end
 				end
+				local patient = Workspace:FindFirstChild("AllyDummy", true) -- in the lab
+				local middle = patient and patient:FindFirstChildWhichIsA("BasePart")
+				if middle and (middle.Position - pos).Magnitude <= mode.splashRadius + 3 then
+					mend(player, data, mode, patient :: Instance, pos, now)
+				end
 			else
-				local caught, killed =
-					splash(player, data, mode, pos, direct, weak, shotNumber, now)
+				local caught, killed = splash(player, data, mode, pos, direct, weak, now)
 				report(player, caught, weak, killed)
 			end
 			if not direct then
 				call(player, data, "landed", mode, pos)
 			end
-			data.kit.double = current
+			data.kit.combo = current
 		end
 	)
 end
@@ -2402,7 +2490,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		(now < data.rallyUntil) or (now < data.savageUntil),
 		data.owned,
 		hpRatio
-	)
+	) / boostOf(player)
 	local shotTime = CombatMath.acceptShot(now, data.lastFireTime, effCooldown)
 	if now < data.reloadingUntil or not shotTime then
 		return
@@ -2444,7 +2532,14 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		then origin + unitDir * 3.0 + side * 0.45 - up * 0.32
 		else origin + unitDir * 1.2
 
-	if mode.lob then
+	if
+		mode.id == "Cytokine"
+		and data.owned.cytokine_echo
+		and data.kit.echo % CombatMath.ECHO_EVERY == 0
+	then
+		beamShot(player, data, mode, origin, unitDir, now)
+		return
+	elseif mode.lob then
 		lobShot(player, data, mode, origin, unitDir)
 		return
 	elseif mode.cone then
@@ -2478,6 +2573,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 				anyWeak = anyWeak or pWeak
 			end
 		end
+		local last = if #hits > 0 then hits[#hits].enemy.primary.Position else endPos
 		for _, pellet in hits do
 			local index = table.find(enemies, pellet.enemy)
 			if index then
@@ -2490,26 +2586,70 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 				anyKill = applyEnemyDamage(index, pHit, player, mode, false, now) or anyKill
 			end
 		end
-		if data.owned.point_blank_fury and #hits == pelletCount and not bottomless then
-			putBack(player, data, 1)
-			G.flash(player, "point_blank_fury")
+		if data.owned.point_blank_fury and #hits == pelletCount then
+			local struck: { [EnemyEntity]: boolean } = {}
+			for _, pellet in hits do
+				struck[pellet.enemy] = true
+			end
+			for _ = 1, CombatMath.NKT_FURY_CHAINS do
+				local nearest: EnemyEntity?, reach = nil, CombatMath.NKT_FURY_REACH
+				for _, other in enemies do
+					local gap = (other.primary.Position - last).Magnitude
+					if gap < reach and not struck[other] then
+						nearest, reach = other, gap
+					end
+				end
+				if not nearest then
+					break
+				end
+				local color, to = color3FromRgb(mode.color), nearest.primary.Position
+				G.flash(player, "point_blank_fury")
+				fx("chain", last, to, color)
+				fx("impact", to, color, true)
+				local pHit = CombatMath.resolveHit(mode, data.owned, { kind = "enemy" })
+				pHit.damage = math.floor(pHit.damage * pelletCount * CombatMath.NKT_FURY_FRAC)
+				struck[nearest], last = true, to
+				local index = table.find(enemies, nearest) :: number
+				anyKill = applyEnemyDamage(index, pHit, player, mode, true, now) or anyKill
+			end
 		end
 		report(player, #hits, anyWeak, anyKill)
 		return
 	end
 
-	fx("shot", muzzleStart, endPos, color3FromRgb(mode.color), 0.07, player.UserId)
+	local banks = data.perks.bank_shot
+	local width = if banks then Tuning.Perks.BankWidth else 0.07
+	local linger = if banks then Tuning.Perks.BankLinger else nil
+	fx("shot", muzzleStart, endPos, color3FromRgb(mode.color), width, player.UserId, linger)
 	if call(player, data, "shot", mode, origin, unitDir, endPos, now) then
 		return
 	end
-	if data.perks.bank_shot and result and not findEnemyAncestor(result.Instance) then
+	if banks and result and not findEnemyAncestor(result.Instance) then
 		local normal = result.Normal
+		call(player, data, "landed", mode, endPos)
 		origin = endPos + normal * 0.3
 		unitDir = (unitDir - normal * 2 * unitDir:Dot(normal)).Unit
 		result = castWorld(origin, unitDir * mode.range, exclude)
+		if not (result and findEnemyAncestor(result.Instance)) then
+			-- It would miss: turn to the enemy closest to its path, if one is close enough to it.
+			local path, best = unitDir, Tuning.Perks.BankSeek
+			for _, enemy in enemies do
+				local to = enemy.primary.Position - origin
+				if
+					to.Magnitude <= mode.range
+					and to.Unit:Dot(path) > best
+					and not G.cast(origin, to, player)
+				then
+					best, unitDir = to.Unit:Dot(path), to.Unit
+				end
+			end
+			if unitDir ~= path then
+				result = castWorld(origin, unitDir * mode.range, exclude)
+			end
+		end
 		endPos = if result then result.Position else origin + unitDir * mode.range
 		data.kit.banked = true
-		fx("shot", origin, endPos, color3FromRgb(mode.color), 0.07, 0)
+		fx("shot", origin, endPos, color3FromRgb(mode.color), width, 0, linger)
 	end
 	if data.owned.adrenal_siphon and not (result and findEnemyAncestor(result.Instance)) then
 		heal(player, -CombatMath.ADRENAL_MISS_HP)
@@ -2539,8 +2679,7 @@ remotes.FireShot.OnServerEvent:Connect(function(player, origin, dir)
 		fx("impact", endPos, color3FromRgb(mode.color), weak)
 		if mode.splashRadius > 0 then
 			local center = enemy.primary.Position
-			local caught, killed =
-				splash(player, data, mode, center, enemy, weak, data.kit.echo, now)
+			local caught, killed = splash(player, data, mode, center, enemy, weak, now)
 			report(player, caught, weak, killed)
 		else
 			remotes.ShotFeedback:FireClient(player, landHit(enemy, player, data, mode, weak, now))
@@ -2613,6 +2752,54 @@ local function updateBeds(dt: number)
 	end
 end
 
+-- The grappling hook's arrival: more hooks fly out at the closest enemies in sight.
+local function hookAround(player: Player, at: Vector3, now: number)
+	local near: { EnemyEntity } = {}
+	for _, enemy in enemies do
+		local to = enemy.basePos - at
+		if
+			to.Magnitude <= CombatMath.NKT_BURST_REACH
+			and not enemy.hookHeld
+			and not G.cast(at, to, player)
+		then
+			table.insert(near, enemy)
+		end
+	end
+	table.sort(near, function(a, b)
+		return (a.basePos - at).Magnitude < (b.basePos - at).Magnitude
+	end)
+	for i = 1, math.min(#near, CombatMath.NKT_BURST_HOOKS) do
+		hookEnemy(near[i], player, i // 2 * (if i % 2 == 0 then 1 else -1), now)
+	end
+end
+
+-- Trap Overcharge: from the enemy it caught just now through the others it holds, harder with every leap.
+local function shock(trap: TrapEntity, held: { EnemyEntity }, first: EnemyEntity, now: number)
+	local spark = Color3.fromRGB(239, 222, 152)
+	local order = { first }
+	for _, enemy in held do
+		if
+			enemy ~= first
+			and table.find(enemies, enemy)
+			and #order < CombatMath.TRAP_OVERCHARGE_MOST
+		then
+			table.insert(order, enemy)
+		end
+	end
+	G.flash(trap.owner, "trap_overcharge")
+	local from: Vector3? = nil
+	for i, enemy in order do
+		local at = enemy.primary.Position
+		fx("blast", at, 5, spark)
+		if from then
+			fx("chain", from, at, spark)
+		end
+		from = at
+		local times = 1 + (i - 1) * CombatMath.TRAP_OVERCHARGE_GROWTH
+		hurtEnemy(enemy, CombatMath.TRAP_OVERCHARGE_DAMAGE * times, trap.owner, now)
+	end
+end
+
 local SAVE_EVERY = 120
 local nextSave = Workspace:GetServerTimeNow() + SAVE_EVERY
 
@@ -2675,6 +2862,10 @@ RunService.Heartbeat:Connect(function(dt)
 							data.reelCut[enemy.model] = true
 							G.flash(player, "razor_reel")
 							fx("impact", enemy.basePos, Color3.fromRGB(255, 72, 96), true)
+							enemy.slowUntil =
+								math.max(enemy.slowUntil, now + CombatMath.NKT_REEL_SLOW)
+							enemy.slowFactor =
+								math.min(enemy.slowFactor, CombatMath.NKT_REEL_SLOW_FACTOR)
 							hurtEnemy(enemy, CombatMath.NKT_REEL_CUT, player, now)
 						end
 					end
@@ -2692,15 +2883,22 @@ RunService.Heartbeat:Connect(function(dt)
 							player
 						)
 					end
+					if data.reelFar then
+						hookAround(player, root.Position, now)
+					end
 				end
 			end
 		end
-		if state.phase == "Wave" and not data.isDead then
+		if (state.phase == "Wave" or state.phase == "Testing") and not data.isDead then
 			local cDef = Classes.getClass(data.classId)
 			if cDef and cDef.apoptosisDrain > 0 and player.Character then
 				local hum = player.Character:FindFirstChildOfClass("Humanoid")
 				if hum and hum.Health > 0 then
-					local drain = cDef.apoptosisDrain * (call(player, data, "drain", now) or 1)
+					local share = call(player, data, "drain", now) or 1
+					if state.phase == "Testing" then
+						share = math.max(0, share - 1) -- only what a card adds
+					end
+					local drain = cDef.apoptosisDrain * share
 					hum.Health = CombatMath.applyApoptosis(hum.Health, drain, dt)
 				end
 			end
@@ -2885,9 +3083,12 @@ RunService.Heartbeat:Connect(function(dt)
 		else
 			local ownerData = playerData[trap.owner]
 			local owned = if ownerData then ownerData.owned else {}
-			for _, enemy in table.clone(enemies) do
+			local held: { EnemyEntity } = {}
+			local caught: { EnemyEntity } = {}
+			for _, enemy in enemies do
 				local d = (enemy.basePos - trap.pos).Magnitude
 				if d <= trap.radius + enemy.scale * 1.1 then
+					table.insert(held, enemy)
 					trap.triggered = true
 					enemy.rootUntil = math.max(enemy.rootUntil, now + CombatMath.TRAP_STUN_DURATION)
 					enemy.slowUntil = math.max(
@@ -2898,11 +3099,7 @@ RunService.Heartbeat:Connect(function(dt)
 					enemy.trapStunnedBy = trap.owner
 					if owned.trap_overcharge and not trap.caught[enemy.model] then
 						trap.caught[enemy.model] = true
-						G.flash(trap.owner, "trap_overcharge")
-						fx("blast", enemy.primary.Position, 5, Color3.fromRGB(239, 222, 152))
-						if hurtEnemy(enemy, CombatMath.TRAP_OVERCHARGE_DAMAGE, trap.owner, now) then
-							continue
-						end
+						table.insert(caught, enemy)
 					end
 					if owned.netosis_anchor and (Lab.LabAlive or not enemy.isDummy) then
 						local toCenter = trap.pos - enemy.basePos
@@ -2911,6 +3108,13 @@ RunService.Heartbeat:Connect(function(dt)
 						end
 					end
 				end
+			end
+			for _, enemy in caught do
+				shock(trap, held, enemy, now)
+			end
+			local hurt = if ownerData then call(trap.owner, ownerData, "trapHurt", trap) or 0 else 0
+			for _, enemy in if hurt > 0 then held else {} do
+				hurtEnemy(enemy, hurt * dt, trap.owner, now)
 			end
 		end
 	end
@@ -2978,7 +3182,9 @@ RunService.Heartbeat:Connect(function(dt)
 		if root and hum and hum.Health > 0 then
 			local data = playerData[p]
 			local cDef = data and Classes.getClass(data.classId)
-			local effRange = CombatMath.AGGRO_RANGE + (if cDef then cDef.aggroBonus else 0)
+			local effRange = CombatMath.AGGRO_RANGE
+				+ (if cDef then cDef.aggroBonus else 0)
+				+ (data and call(p, data, "aggro") or 0)
 			table.insert(
 				aliveCoords,
 				{ x = root.Position.X, z = root.Position.Z, aggroRange = effRange }

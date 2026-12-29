@@ -73,7 +73,12 @@ function Progress.pick(player: Player, classId: string, level: number): string?
 	local p = profiles[player]
 	local picks = p and p.have.picks[classId]
 	local id = picks and picks[tostring(level)]
-	return if id and id ~= "" then id else nil
+	-- A choice that has left the game counts as none.
+	return if id
+			and id ~= ""
+			and Progression.canPick(classId, level, math.huge, id)
+		then id
+		else nil
 end
 
 local function show(player: Player, classId: string)

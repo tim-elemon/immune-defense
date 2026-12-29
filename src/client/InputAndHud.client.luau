@@ -2140,14 +2140,16 @@ RunService.RenderStepped:Connect(function(dt)
 	-- Update [F] Ability graphic (hand-drawn organic sphincter: open ready vs closed cooldown).
 	if classDef and classDef.ability and combatLeft.Visible then
 		if classDef.ability.hpCost > 0 then
-			local canPay = hum ~= nil
-				and CombatMath.canPayAbilityHp(hum.Health, classDef.ability.hpCost)
+			local recycles = string.find(tostring(player:GetAttribute("Perks")), "recycle")
+			local cost = classDef.ability.hpCost
+				+ (if recycles then Tuning.Perks.RecycleCost else 0)
+			local canPay = hum ~= nil and CombatMath.canPayAbilityHp(hum.Health, cost)
 			abilityImg.Image = if canPay
 				then UiStyle.ABILITY_READY_IMAGE
 				else UiStyle.ABILITY_DOWN_IMAGE
 			local pulse = if canPay then 1 + math.sin(now * 4.5) * 0.04 else 1
 			UiStyle.squirm(abilityImg, pulse, pulse * 0.8, 2)
-			abilityCdText.Text = `-{classDef.ability.hpCost}`
+			abilityCdText.Text = `-{cost}`
 			abilityCdText.TextColor3 = if canPay then C.Danger else C.Muted
 		else
 			local readyAt = (player:GetAttribute("AbilityReadyAt") or 0) :: number
@@ -2333,7 +2335,7 @@ RunService.RenderStepped:Connect(function(dt)
 			rallyActive or savageActive,
 			parseOwnedSet(),
 			if hum then hum.Health / math.max(1, hum.MaxHealth) else 1
-		)
+		) / ((player:GetAttribute("Boost") or 1) :: number)
 		muzzleFlashUntil = now + 0.045
 		GunFeel.kick(mode, adsAlpha)
 		GunFeel.fire(mode, cf, vmMuzzleFlash.Position)

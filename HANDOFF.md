@@ -144,6 +144,9 @@ Studio & Git notes:
 - **Illnesses are flavour only.** Every match in an organ uses all of that organ's enemies.
 - **Living HUD:** `UiStyle.squirm` leans and squeezes the hand-drawn pieces by 1 to 2 degrees and about 2 percent, more when the cell is hurt. `Tuning.Feel.Squirm` scales it, and Roblox's Reduce Motion setting turns it off. The ammo belt only sways, because rotated parts are not clipped.
 - **Next drawings:** `docs/ui-art-list.md` lists every UI piece the user will draw, with file names and canvas sizes. Wire them in as they arrive.
+- **Boost:** the player attribute `Boost` (1 = none) speeds up walking, firing and reloading and raises damage. Trap Jump and Second Wind write it (`windStep` in `NeutrophilKit`), the server and every client only read it.
+- **Second press of an ultimate:** `UseUltimate` asks the kit's `recast` before it checks the wait. Swallow uses it to spit; the button turns gold and says SPIT.
+- **Macrophage level 3 has only two perks.** Bedside Manner was removed on the user's wish. `Progress.pick` ignores saved picks that no longer exist, so perks can be taken out safely.
 - **Perks in the lab:** `G` / `B`, then CELL. Every level is open there and nothing is saved.
 - **Testing Lab:** a petri dish 300 studs wide on a scientist's bench. `G` / `B` opens a menu with three tabs. ENEMIES: pick kinds and an amount (1, 5, 10, 20) or a sample wave of any organ, bed and wave number; at most 40 at once. CELL: class, perks, gun, ultimate. CARDS: every adaptation, strongest first. Switches: STANDING STILL (default) or ALIVE, CAN'T DIE, NO COOLDOWNS. They count for everyone in that lab. The only way out is holding the leave button for a second. The menu says so too: picked enemies have twice their usual health (`Tuning.Lab.Health`); a sample wave has the real numbers. Everything adjustable is in `Tuning.Lab`.
 - **Combat HUD:**
@@ -199,7 +202,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - Lobby: Beep `79663410255395`, Chime `77261442177365`, Ventilator `106014462352099`, Room hum `124400784521951`. From above the arena: Alarm `90291887976077`, Charge `122859532632060`, Shock `127992178018396`. Own heartbeat `82457526383421`. Defeat: Flatline `84664650169570`
 - Guns: Macrophage `87615039417429`, Neutrophil `124619454588365`, B-Cell `88380476225135`, NKT `110712166520716`, Mortar `101666682668426`, Spray `108465010929478`, Repeater `82676430165757`, Double Barrel `108240217792208`
 - Hit `85104445466635`, Weakpoint `127804572967614`, Kill `89848463272041`, Whoosh `78432040715013`, Land `106423285688749`, Reload `70969558609542`, Hook `124077584601916`, Footstep `127180965396646`
-- **Pickups and buffs:** all 40 cues are one upload, `72465160156977`. `src/shared/CueTimes.luau` (written by `make_sfx.py`) says where each lies in it, `Sfx.cue` plays one, `Chips.SOUND` says when. To change one: edit `CUES`, run the script, upload `cues.wav`, put the new id in `Sfx.IDS.cues`.
+- **Pickups and buffs:** all 41 cues are one upload, `139613269379520`. `src/shared/CueTimes.luau` (written by `make_sfx.py`) says where each lies in it, `Sfx.cue` plays one, `Chips.SOUND` says when. To change one: edit `CUES`, run the script, upload `cues.wav`, put the new id in `Sfx.IDS.cues`.
 - Organ damage: Heart `89344777619476`, Lungs `127469869554392`, Liver `128100524990138`
 
 ---
@@ -233,7 +236,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Decided:** B-Cell kill scaling is additive (`+5%` per `10` kills, capped at `100%`), resets every run, and ignores Testing Lab kills.
 - **Decided:** phones are a target platform. Touch controls were checked in Studio's iPhone 17 Pro simulator, not yet on a real phone.
 - **Open for the user:** how heavy the velocity movement should feel (`GroundAccel`, `GroundStop`), and how long a dash's speed lasts (`GroundDrag`, `AirDrag`, `OverDrag`).
-- **Not checked:** the reworked adaptation cards, the 24 perks, the 8 mutations, the 4 level 9 guns and the 12 ultimates in a real wave or with a second player. Tests play each one against lab dummies.
+- **Not checked:** the reworked adaptation cards, the 23 perks, the 8 mutations, the 4 level 9 guns and the 12 ultimates in a real wave or with a second player. Tests play each one against lab dummies.
 - **First guesses to test:** every perk and mutation number (`Tuning.Perks`), the card numbers in `CombatMath`, `Adaptations.WEIGHT`, everything in `Tuning.Climb` (wall pairs, gap, heights, shelves), `Tuning.Waves`, `Tuning.Sound.Guns`, level costs, `TEAM_SHARE`, `SMALL` and `LARGE` (`Progression.luau`), the three difficulties (`Difficulty.luau`) and each organ's `tough` (`Stages.luau`).
 - **Open options for the user** (all in `Tuning.luau`): auto-fire on by default, aim or slide as hold instead of tap, button size, everything in `Tuning.Movement`, `Tuning.Feel` (set parts to 0 for motion sickness) and `Tuning.Arena`, and the strength of each visual layer (`Tuning.Visuals`: grade, bloom, vein glow and pulse, light shafts, amount of detail).
 - **Not checked:** the five new enemies in a full match or with a second player; their numbers are first guesses (`WaveState.ENEMIES`, `Tuning.Enemies`, each stage's `mix`).
@@ -359,6 +362,9 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Turn the `Travel.read` trick off before tests, commits and saves.** It breaks the server tests, and saving with it on would send every player to the lab.
 - **An invisible wall reads as a bug.** Whatever stops the player has to be visible at that height.
 - **Many short sounds fit in one upload.** `AudioPlayer.PlaybackRegion` plays a piece of a file and stops at its end. It loads at once and needs one moderation check instead of forty.
+- **Freeze an effect to judge it.** A beam lives 0.4 s and a screenshot takes longer. In Play, clone its parts into a folder on `DescendantAdded` and look at the copy. That showed at once that the first beam covered the crosshair.
+- **Big effects at the gun start a few studs ahead of the player's own camera** (`draw.beam`). Others see them whole.
+- **Tests of a changed rule can die of old age.** Two new tests failed only because the test player had been killed or the target stood outside the dish. Refill `hum.Health` and keep `Tuning.Lab.Ahead` inside the radius.
 - **Nothing see-through shows behind the `Glass` material.** The dish uses transparent `SmoothPlastic`, or the flasks behind it would vanish.
 
 ## 10. Thematic Decisions
@@ -384,6 +390,10 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **A press always answers.** An ability that finds nothing says so in two words under the crosshair (`G.cue`), otherwise it feels broken. Clonal Strike did nothing silently when nobody was near the crosshair, and the user took it for not working.
 - **Big moments come in three beats: gather, throw, land.** Clonal Strike spins one antibody per marked species in front of the gun while the key is held, throws them in wide arcs, and stabs its targets nearest first with one deep hit each. A row of hits is heard and felt; ten at once is only noise. The damage waits for the antibody, so what you see is what happens.
 - **Reward the next kill, never the wait.** The player should always want to finish this enemy and get to the next. No perk, card or ultimate may pay for keeping an enemy alive, held or merely wounded (the user's rule after the first NKT perks did). Payoffs trigger on the kill, and bigger the faster it comes.
+- **No perk may take the challenge away.** The user removed Bedside Manner for that. Strength is welcome when it has to be earned: by kills, aim, movement or a price in health.
+- **Power without a cap needs a price and a clock.** Second Wind stacks for ever, but it drains life faster and falls apart as soon as the kills or the health run out. It never kills.
+- **Abilities should work together:** acid on a trap, a bounce that leaves two spikes, a grapple that opens the next fight. Prefer this over a bigger number.
+- **The one beam of light is Cytokine Echo.** The user asked for it; everything else stays matter.
 - **A good card should feel like luck.** Commons are plainly weaker or have a price, rares change the fight. The badge names the strength (rose, cyan, gold), not a category.
 - **Height is grown, not built:** shelves wind up the pillars like bracket fungus, and walls stand in pairs like folds of tissue.
 - **Movement is momentum:** the player keeps speed by chaining dash, slide, jump and wall. Only something solid may take it at once. No slam, no stamina bar.

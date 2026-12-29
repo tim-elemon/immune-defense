@@ -9,21 +9,38 @@ local CYAN = Color3.fromRGB(92, 212, 232)
 local Kit = {}
 
 local function setGiant(player: Player, data: any, stacks: number)
+	local grown = stacks - (data.kit.giant or 0)
 	data.kit.giant = stacks
 	local character = player.Character
-	if character then
+	local hum = character and character:FindFirstChildOfClass("Humanoid")
+	if character and hum then
 		character:ScaleTo(1 + stacks * P.GiantGrowth)
+		hum.MaxHealth += grown * P.GiantHealth
+		hum.Health = math.min(hum.MaxHealth, hum.Health + math.max(0, grown) * P.GiantHealth)
 	end
 end
 
+-- Another class or perk: back to the usual size.
+function Kit.reset(_: any, player: Player, data: any)
+	if data.kit.giant then
+		setGiant(player, data, 0)
+	end
+end
+
+-- Studs further than usual that enemies notice this player.
+function Kit.aggro(_: any, _: Player, data: any): number
+	return (data.kit.giant or 0) * P.GiantAggro
+end
+
 -- Feverish enemies stay slow and burn for as long as it lasts.
-local function fever(G: any, player: Player, now: number)
-	for _, enemy in G.enemies do
+local function fever(G: any, player: Player, dt: number, now: number)
+	for _, enemy in table.clone(G.enemies) do
 		enemy.slowUntil = math.max(enemy.slowUntil, now + 0.3)
 		enemy.slowFactor = math.min(enemy.slowFactor, P.FeverSlow)
-		enemy.burnStacks = math.max(enemy.burnStacks, P.FeverBurn)
+		enemy.burnStacks = math.max(enemy.burnStacks, 1)
 		enemy.burnUntil = math.max(enemy.burnUntil, now + 0.3)
 		enemy.burnBy = player
+		G.hurt(enemy, P.FeverBurn * dt, player, now)
 	end
 end
 
@@ -57,8 +74,31 @@ function Kit.ultimate(G: any, player: Player, data: any, _: Vector3, _: Vector3,
 		G.fx("chain", near[i].basePos, at, GOLD)
 		G.hurt(near[i], near[i].hp, player, now)
 	end
-	G.cue(player, `ATE {data.kit.belly} · SHOOT TO SPIT`)
+	G.cue(player, `ATE {data.kit.belly} · PRESS AGAIN TO SPIT`)
 	return P.SwallowWait
+end
+
+-- The ultimate's key while it recovers. Swallow: everything eaten comes back out.
+function Kit.recast(G: any, player: Player, data: any, origin: Vector3, dir: Vector3): boolean
+	local belly = data.kit.belly
+	if not belly then
+		return false
+	end
+	data.kit.belly = nil
+	G.throw(
+		player,
+		"MortarGlob",
+		GOLD,
+		4,
+		origin + dir * 3,
+		dir * 160,
+		40,
+		4,
+		function(pos: Vector3)
+			G.blast(pos, P.SwallowRadius, belly * P.SwallowDamage, GOLD, player)
+		end
+	)
+	return true
 end
 
 function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
@@ -89,7 +129,7 @@ function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
 		end
 	end
 	if G.ulting(data, "fever", now) then
-		fever(G, player, now)
+		fever(G, player, dt, now)
 	end
 	for _, zone in G.zones do
 		if zone.owner ~= player then
@@ -120,52 +160,34 @@ function Kit.switched(_: any, _: Player, data: any)
 	data.kit.fresh = data.perks.combo_chamber
 end
 
-function Kit.fire(G: any, player: Player, data: any, mode: any, _: number, dir: Vector3)
+function Kit.fire(G: any, player: Player, data: any, mode: any)
 	if mode.id == "Cytokine" then
 		data.kit.echo = (data.kit.echo or 0) + 1
 	end
 	if data.kit.fresh then
 		G.flash(player, "combo_chamber")
 	end
-	data.kit.double, data.kit.fresh = data.kit.fresh, false
-	local belly = data.kit.belly
-	if belly then
-		-- Swallow: everything eaten comes back out with the next shot.
-		data.kit.belly = nil
-		local from = G.rootOf(player).Position + Vector3.new(0, 1.5, 0) + dir * 3
-		G.throw(player, "MortarGlob", GOLD, 4, from, dir * 160, 40, 4, function(pos: Vector3)
-			G.blast(pos, P.SwallowRadius, belly * P.SwallowDamage, GOLD, player)
-		end)
-	end
+	data.kit.combo, data.kit.fresh = data.kit.fresh, false
 end
 
 function Kit.hit(_: any, _: Player, data: any, _: any, hit: any)
-	local times = (if data.kit.double then 2 else 1) * (1 + (data.kit.giant or 0) * P.GiantDamage)
-	hit.damage = math.floor(hit.damage * times + 0.5)
-	hit.heal *= if data.kit.double then 2 else 1
-	hit.slowDuration *= if data.kit.double then 2 else 1
+	local combo = if data.kit.combo then P.ComboTimes else 1
+	hit.damage = math.floor(hit.damage * combo * (1 + (data.kit.giant or 0) * P.GiantDamage) + 0.5)
+	hit.heal *= combo
+	hit.slowDuration *= combo
 end
 
 function Kit.landed(G: any, player: Player, data: any, mode: any, pos: Vector3)
-	if mode.id ~= "Repair" then
+	if mode.id ~= "Repair" or not data.perks.tissue_graft then
 		return
 	end
-	local organ = G.organ()
-	if organ and (pos - organ.Position).Magnitude <= P.OrganReach then
-		if data.perks.bedside_manner then
-			WaveState.healOrgan(G.state, P.OrganHeal * (if data.kit.double then 2 else 1))
-			G.feedback(player, "heal")
-			G.flash(player, "bedside_manner")
+	for _, zone in G.zones do
+		if zone.owner == player and (zone.pos - pos).Magnitude < zone.radius then
+			return -- one is here already
 		end
-	elseif data.perks.tissue_graft then
-		for _, zone in G.zones do
-			if zone.owner == player and (zone.pos - pos).Magnitude < P.GraftRadius then
-				return -- one is here already
-			end
-		end
-		G.zone("TissueGraft", player, pos, P.GraftRadius, P.GraftTime, P.Grafts)
-		G.flash(player, "tissue_graft")
 	end
+	G.zone("TissueGraft", player, pos, P.GraftRadius, P.GraftTime, P.Grafts)
+	G.flash(player, "tissue_graft")
 end
 
 -- Rallying Ligands. True when the beacon takes its place.
@@ -187,7 +209,7 @@ function Kit.bolt(G: any, player: Player, data: any, pos: Vector3): boolean
 		or not data.aimSince
 		or data.ammoMode ~= "Repair"
 		or to.Magnitude > P.ShieldReach
-		or to.Unit:Dot(root.CFrame.LookVector) < 0.3
+		or to.Unit:Dot(root.CFrame.LookVector) < P.ShieldView
 	then
 		return false
 	end

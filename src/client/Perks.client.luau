@@ -131,7 +131,7 @@ RunService.RenderStepped:Connect(function()
 				ring(weak, match)
 			end
 			local hurt = perks.chemotaxis and enemy:GetAttribute("Hurt") == true
-			local wanted = enemy:GetAttribute("WantedBy") == me.UserId
+			local wanted = perks.most_wanted and enemy:GetAttribute(`Wanted{me.UserId}`) == true
 			local edible = perks.engulf and enemy:GetAttribute("Edible") == true
 			glow(
 				enemy,
@@ -158,8 +158,9 @@ RunService.RenderStepped:Connect(function()
 			end
 		end
 	end
-	local windy = Workspace:GetServerTimeNow() < ((me:GetAttribute("WindUntil") or 0) :: number)
-	Movement.perkMult = (if chasing then P.ChemoSpeed else 1) * (if windy then P.WindSpeed else 1)
+	-- Trap Jump and Second Wind.
+	local boost = (me:GetAttribute("Boost") or 1) :: number
+	Movement.perkMult = (if chasing then P.ChemoSpeed else 1) * boost
 
 	if perks.trap_jump and root and fighting and os.clock() - launchedAt > 0.8 then
 		local folder = Workspace:FindFirstChild("ImmuneActiveFx")
@@ -171,6 +172,7 @@ RunService.RenderStepped:Connect(function()
 					< (trap :: BasePart).Size.X * 0.3
 			then
 				launchedAt = os.clock()
+				movedRemote:FireServer("trapjump")
 				Movement.launch(
 					Movement.velocity * Vector3.new(1, 0, 1) + Vector3.yAxis * P.TrapJumpUp
 				)

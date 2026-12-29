@@ -1,5 +1,7 @@
 --!strict
--- What the Neutrophil's perks and mutations do. Chemotaxis and Trap Jump live on the client (Perks.client.luau).
+-- What the Neutrophil's perks and mutations do. The run of Chemotaxis and the launch of Trap Jump live on the client
+-- (Perks.client.luau). The "Boost" attribute multiplies speed, fire rate, reload and damage on both sides.
+local Workspace = game:GetService("Workspace")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local CombatMath = require(Shared:WaitForChild("CombatMath"))
 local P = require(Shared:WaitForChild("Tuning")).Perks
@@ -46,16 +48,45 @@ function Kit.ability(G: any, player: Player, data: any, origin: Vector3, dir: Ve
 	return true
 end
 
+-- Acid Spray: the traps it reaches eat what they hold from now on.
+local function acidify(
+	G: any,
+	player: Player,
+	mode: any,
+	origin: Vector3,
+	dir: Vector3,
+	reach: number
+)
+	for _, trap in G.traps do
+		local to = trap.pos - origin
+		local wide = if to.Magnitude > trap.radius
+			then math.asin(trap.radius / to.Magnitude)
+			else math.pi
+		if
+			trap.owner == player
+			and not trap.acid
+			and to.Magnitude - trap.radius <= reach
+			and math.acos(math.clamp(to.Unit:Dot(dir), -1, 1)) <= mode.cone + wide
+		then
+			trap.acid = true
+			trap.part:SetAttribute("Acid", true)
+		end
+	end
+end
+
 function Kit.shot(
 	G: any,
 	player: Player,
 	data: any,
-	_: any,
+	mode: any,
 	origin: Vector3,
 	dir: Vector3,
 	stop: Vector3
 ): boolean
 	local reach = (stop - origin).Magnitude + 3
+	if mode.cone then
+		acidify(G, player, mode, origin, dir, reach)
+	end
 	local index = data.perks.live_wire and aimedTrap(G, player, origin, dir, reach, P.WireCore)
 	if index then
 		G.blast(takeTrap(G, index), P.WireRadius, P.WireDamage, GOLD, player)
@@ -75,18 +106,67 @@ function Kit.dry(G: any, player: Player, data: any): boolean
 	return true
 end
 
-function Kit.moved(_: any, _: Player, data: any, kind: string)
+-- Everything a trap does over time to what it holds, in HP a second.
+function Kit.trapHurt(_: any, _: Player, data: any, trap: any): number
+	return (if data.perks.recycle then P.RecycleHurt else 0) + (if trap.acid then P.AcidHurt else 0)
+end
+
+function Kit.hit(_: any, player: Player, data: any, _: any, hit: any, enemy: any)
+	local weakened = data.perks.chemotaxis and enemy.hp < enemy.maxHp / 2
+	hit.damage = math.floor(
+		hit.damage * (player:GetAttribute("Boost") or 1) * (if weakened then P.ChemoDamage else 1)
+			+ 0.5
+	)
+end
+
+function Kit.moved(G: any, player: Player, data: any, kind: string)
+	local root = G.rootOf(player)
+	if kind == "trapjump" and data.perks.trap_jump and root then
+		for _, trap in G.traps do
+			if
+				trap.owner == player
+				and (trap.pos - root.Position).Magnitude <= trap.radius + 15
+			then
+				data.kit.jumpUntil = Workspace:GetServerTimeNow() + P.TrapJumpTime
+			end
+		end
+	end
 	data.kit.checked = if kind == "slide"
 		then {}
 		elseif kind == "slideEnd" then nil
 		else data.kit.checked
 end
 
--- How much of the life drain applies.
+local function lowOnHealth(player: Player): boolean
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	return not hum or hum.Health <= hum.MaxHealth * P.WindLow
+end
+
+-- How much of the life drain applies. What Second Wind adds never takes the last of your health.
 function Kit.drain(G: any, player: Player, data: any, now: number): number
-	return if now < (player:GetAttribute("WindUntil") or 0) or G.ulting(data, "overdrive", now)
-		then 0
-		else 1
+	if G.ulting(data, "overdrive", now) then
+		return 0
+	end
+	return 1 + (if lowOnHealth(player) then 0 else (data.kit.wind or 0) * P.WindDrain)
+end
+
+-- Second Wind falls quickly without kills, or without the health to pay for it.
+local function windStep(player: Player, data: any, now: number)
+	local wind = data.kit.wind or 0
+	if not data.owned.second_wind then
+		wind = 0
+	elseif
+		wind > 0
+		and now >= (data.kit.windFadeAt or 0)
+		and (now > data.kit.windUntil or lowOnHealth(player))
+	then
+		wind -= math.ceil(wind * P.WindLoss)
+		data.kit.windFadeAt = now + P.WindFade
+	end
+	data.kit.wind = wind
+	local jumping = now < (data.kit.jumpUntil or 0)
+	local boost = (1 + wind * P.WindBoost) * (if jumping then P.TrapJumpBoost else 1)
+	player:SetAttribute("Boost", math.round(boost * 100) / 100)
 end
 
 -- Overdrive: it hurts, but it cannot kill.
@@ -185,6 +265,7 @@ function Kit.step(G: any, player: Player, data: any, dt: number, now: number)
 	if not root then
 		return
 	end
+	windStep(player, data, now)
 	local checked = data.kit.checked
 	if checked and data.perks.body_check then
 		for _, enemy in table.clone(G.enemies) do
@@ -207,7 +288,8 @@ end
 
 function Kit.kill(G: any, player: Player, data: any, enemy: any, now: number, weak: boolean?)
 	if data.owned.second_wind then
-		player:SetAttribute("WindUntil", now + P.WindTime)
+		data.kit.wind = (data.kit.wind or 0) + 1
+		data.kit.windUntil = now + P.WindHold
 	end
 	if weak and data.owned.swarm_signal then
 		release(G, player, enemy.basePos, P.CellTime, 1)

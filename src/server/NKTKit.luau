@@ -8,7 +8,7 @@ local Kit = {}
 
 -- A hit on its way to the player. True when a skin takes it.
 function Kit.guard(G: any, player: Player, data: any, _: number, now: number): boolean
-	if G.ulting(data, "execution", now) then
+	if G.ulting(data, "execution", now) or G.ulting(data, "death_grip", now) then
 		return true
 	end
 	if (data.kit.skins or 0) == 0 then
@@ -24,15 +24,13 @@ function Kit.fire(_: any, _: Player, data: any, _: any, _: number, dir: Vector3)
 	data.kit.aim = dir
 end
 
--- Throw: the body flies on, at the enemy closest to where the player aims.
-local function throwBody(G: any, player: Player, data: any, enemy: any)
-	local dir = data.kit.aim or G.rootOf(player).CFrame.LookVector
-	local best = 0.8
+-- Throw: the body flies at the closest enemy and bursts. Whoever that kills is thrown on in turn.
+local function throwBody(G: any, player: Player, enemy: any, aim: Vector3)
+	local dir, nearest = aim, P.ThrowReach
 	for _, other in G.enemies do
 		local to = other.basePos - enemy.basePos
-		local line = if to.Magnitude > 1 then to.Unit:Dot(data.kit.aim or dir) else 0
-		if to.Magnitude <= P.ThrowReach and line > best then
-			best, dir = line, to.Unit
+		if to.Magnitude > 1 and to.Magnitude < nearest then
+			nearest, dir = to.Magnitude, to.Unit
 		end
 	end
 	G.throw(
@@ -45,7 +43,11 @@ local function throwBody(G: any, player: Player, data: any, enemy: any)
 		0,
 		P.ThrowTime,
 		function(pos: Vector3)
-			G.blast(pos, P.ThrowRadius, P.ThrowDamage, RED, player)
+			local dead = G.blast(pos, P.ThrowRadius, P.ThrowDamage, RED, player)
+			if dead and #G.enemies > 0 then
+				throwBody(G, player, dead, dir)
+				G.flash(player, "throw")
+			end
 		end
 	)
 end
@@ -93,7 +95,7 @@ function Kit.ultimate(G: any, player: Player, data: any, _: Vector3, _: Vector3,
 		G.hook(enemy, player, side, now, (i - 1) // 7)
 		enemy.rootUntil = math.max(enemy.rootUntil, now + P.GripStun)
 	end
-	return P.GripWait
+	return P.GripWait, P.GripGuard
 end
 
 -- Execution: strike whoever was reached, then fly at the next one.
@@ -182,7 +184,7 @@ function Kit.kill(G: any, player: Player, data: any, enemy: any, now: number)
 		data.kit.skins = math.min(P.Skins, (data.kit.skins or 0) + 1)
 	end
 	if data.perks.throw then
-		throwBody(G, player, data, enemy)
+		throwBody(G, player, enemy, data.kit.aim or root.CFrame.LookVector)
 		G.flash(player, "throw")
 	end
 	if data.owned.chain_hook then

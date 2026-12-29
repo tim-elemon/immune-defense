@@ -9,7 +9,6 @@ export type TargetState = {
 	slowed: boolean?,
 	tagged: boolean?,
 	weakpoint: boolean?,
-	shotNumber: number?,
 }
 
 export type HitResult = {
@@ -20,15 +19,12 @@ export type HitResult = {
 	slowFactor: number,
 	rootDuration: number,
 	splashRadius: number,
-	puddleDuration: number,
 	triageDamage: number,
 	detonatedMark: boolean,
 	appliedTag: boolean,
 	burnStacks: number,
 	selfHealSip: number,
 	pullCdTrim: number,
-	echoRipple: boolean,
-	echoDamage: number,
 }
 
 local CombatMath = {}
@@ -44,6 +40,9 @@ CombatMath.TRAP_STUN_DURATION = 2.8
 CombatMath.TRAP_LIFETIME = 14
 CombatMath.TRAP_MAX_ACTIVE = 2
 CombatMath.TRAP_OVERCHARGE_DAMAGE = 26
+CombatMath.TRAP_OVERCHARGE_GROWTH = 0.5 -- of that, more for every leap
+CombatMath.TRAP_OVERCHARGE_MOST = 6 -- enemies one shock runs through
+CombatMath.TRAP_ANCHOR_SIZE = 1.5 -- times the usual radius with NETosis Anchor
 CombatMath.TRAP_SLOW_DURATION = 3.5
 CombatMath.NET_HP_COST = 18
 CombatMath.NET_DEBOUNCE = 0.35
@@ -52,7 +51,9 @@ CombatMath.RALLY_DURATION = 6.0
 CombatMath.RALLY_FIRE_MULT = 1.45
 CombatMath.RALLY_SPEED_MULT = 1.32
 CombatMath.RALLY_RELOAD_MULT = 1.55
-CombatMath.RALLY_SURGE_MAG_FRAC = 0.35
+CombatMath.SURGE_RADIUS = 34
+CombatMath.SURGE_DAMAGE = 40
+CombatMath.SURGE_SHOVE = 20
 CombatMath.RALLY_KILL_EXTEND = 1.0
 CombatMath.PULL_RANGE = 42
 CombatMath.PULL_HALF_ANGLE_COS = 0.65
@@ -60,10 +61,12 @@ CombatMath.PULL_VORTEX_DAMAGE = 22
 CombatMath.PULL_VORTEX_REFUND = 4
 CombatMath.PUDDLE_DURATION = 6.0
 CombatMath.MUCUS_NET_RADIUS = 11
-CombatMath.TRIAGE_DAMAGE = 16
-CombatMath.TRIAGE_RADIUS = 15
+CombatMath.TRIAGE_DAMAGE = 40
+CombatMath.TRIAGE_RADIUS = 24
 CombatMath.MARK_BONUS_DAMAGE = 22
-CombatMath.ECHO_RIPPLE_DAMAGE = 18
+CombatMath.ECHO_EVERY = 3
+CombatMath.ECHO_DAMAGE = 45 -- on top of the usual hit, to everything in the beam
+CombatMath.ECHO_WIDTH = 5 -- studs from its middle to its edge
 -- What Antigen Reclaim's pickup gives, how close you must be, and how long it lies there.
 CombatMath.ANTIGEN_HEAL = 25
 CombatMath.ANTIGEN_CD_TRIM = 4
@@ -74,8 +77,8 @@ CombatMath.PIN_REACH = 60
 CombatMath.PIN_DRAG_SPEED = 90
 CombatMath.OXIDATIVE_DAMAGE = 28
 CombatMath.OXIDATIVE_RADIUS = 13
-CombatMath.CASCADE_DAMAGE = 26
-CombatMath.CASCADE_RADIUS = 22
+CombatMath.CASCADE_DAMAGE = 45
+CombatMath.CASCADE_RADIUS = 32
 CombatMath.CASCADE_MAX_DEPTH = 3
 CombatMath.CHAIN_COUNT = 2
 CombatMath.CHAIN_SLOW_DURATION = 3.0
@@ -115,6 +118,7 @@ CombatMath.BCELL_CLONAL_SLOW_DURATION = 3.0
 CombatMath.BCELL_CLONAL_SLOW_FACTOR = 0.50
 CombatMath.BCELL_CROSSLINK_BONUS = 42
 CombatMath.BCELL_GERMINAL_CD_TRIM = 2.5
+CombatMath.BCELL_RECALL_KILLS = 3
 
 function CombatMath.getBCellAbilityFrac(kills: number): number
 	local steps = math.floor(math.max(0, kills) / CombatMath.BCELL_KILLS_PER_STEP)
@@ -149,14 +153,23 @@ CombatMath.NKT_HOOK_HOLD = 0.8 -- seconds it stays stunned there
 CombatMath.NKT_TETHER_HEAL = 30 -- for a hooked kill made at once; half as much at half the time
 CombatMath.NKT_BARB_PER_STUD = 0.5
 CombatMath.NKT_BARB_MAX = 60
-CombatMath.NKT_REEL_CUT = 45
+CombatMath.NKT_REEL_CUT = 75
+CombatMath.NKT_REEL_SLOW = 3
+CombatMath.NKT_REEL_SLOW_FACTOR = 0.5
+-- Flying all the way to terrain throws hooks at the closest enemies. A hop of a few studs does not count.
+CombatMath.NKT_BURST_HOOKS = 3
+CombatMath.NKT_BURST_REACH = 60
+CombatMath.NKT_BURST_FLIGHT = 25
 CombatMath.NKT_REEL_WIDTH = 13
 CombatMath.NKT_LASH_RADIUS = 18
 CombatMath.NKT_POINT_BLANK_DIST = 24
 CombatMath.NKT_HOOK_RELOAD_SHELLS = 2
 CombatMath.NKT_SLAM_RADIUS = 18
 CombatMath.NKT_SLAM_DAMAGE = 38
-CombatMath.NKT_SHRAPNEL_RADIUS = 18
+CombatMath.NKT_FURY_CHAINS = 3
+CombatMath.NKT_FURY_REACH = 40
+CombatMath.NKT_FURY_FRAC = 0.7 -- of the whole shell
+CombatMath.NKT_SHRAPNEL_RADIUS = 28
 CombatMath.NKT_SHRAPNEL_DAMAGE = 40
 CombatMath.NKT_SHRAPNEL_COST = 4
 CombatMath.NKT_SAVAGE_WINDOW = 2 -- seconds after a slide, wall jump or hook
@@ -183,15 +196,12 @@ function CombatMath.resolveHit(
 		slowFactor = 1,
 		rootDuration = 0,
 		splashRadius = mode.splashRadius,
-		puddleDuration = 0,
 		triageDamage = 0,
 		detonatedMark = false,
 		appliedTag = false,
 		burnStacks = 0,
 		selfHealSip = 0,
 		pullCdTrim = 0,
-		echoRipple = false,
-		echoDamage = 0,
 	}
 
 	if target.kind == "enemy" then
@@ -215,18 +225,6 @@ function CombatMath.resolveHit(
 			result.slowFactor = mode.slowFactor
 			if mode.id == "Cytokine" and owned.sticky_pseudopods then
 				result.rootDuration = CombatMath.ROOT_DURATION
-			end
-			if mode.id == "Cytokine" and owned.mucus_trap then
-				result.puddleDuration = CombatMath.PUDDLE_DURATION
-			end
-			if
-				mode.id == "Cytokine"
-				and owned.cytokine_echo
-				and target.shotNumber
-				and (target.shotNumber % 3 == 0)
-			then
-				result.echoRipple = true
-				result.echoDamage = CombatMath.ECHO_RIPPLE_DAMAGE
 			end
 		end
 		if mode.id == "Phagocyte" then

@@ -193,7 +193,7 @@ function FxKit.lash(from: Vector3, to: Vector3, color: Color3, width: number, li
 end
 
 -- The streak of a shot: a pale core in a coloured glow.
-function FxKit.tracer(from: Vector3, to: Vector3, color: Color3, width: number)
+function FxKit.tracer(from: Vector3, to: Vector3, color: Color3, width: number, life: number?)
 	local length = (to - from).Magnitude
 	if length < 2 then
 		return
@@ -206,11 +206,11 @@ function FxKit.tracer(from: Vector3, to: Vector3, color: Color3, width: number)
 		streak.Size = Vector3.new(width * layer[1], width * layer[1], length)
 		streak.CFrame = CFrame.lookAt((from + to) / 2, to)
 		streak.Parent = folder
-		TweenService:Create(streak, TweenInfo.new(0.11, Enum.EasingStyle.Quad), {
+		TweenService:Create(streak, TweenInfo.new(life or 0.11, Enum.EasingStyle.Quad), {
 			Size = Vector3.new(0.01, 0.01, length),
 			Transparency = 1,
 		}):Play()
-		Debris:AddItem(streak, 0.12)
+		Debris:AddItem(streak, (life or 0.11) + 0.01)
 	end
 end
 
