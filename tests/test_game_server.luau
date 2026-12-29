@@ -994,6 +994,7 @@ assert(wanted)
 root().Position = body(wanted).Position + Vector3.new(0, 0, 40)
 send("UseAbility", root().Position, -Vector3.zAxis)
 send("UseAbility", root().Position, -Vector3.zAxis, true)
+step(1.5)
 assert(remaining("AbilityReadyAt") > 5)
 for _ = 1, 8 do
 	if wanted.Parent then
@@ -1024,6 +1025,13 @@ local function strikeKinds(card)
 	assert(remaining("AbilityReadyAt") <= 0, "marking is free")
 	send("UseAbility", root().Position, Vector3.zAxis, true)
 	assert(remaining("AbilityReadyAt") > 15 and player:GetAttribute("Marks") == "")
+	assert(hpBar(dummies[4]) == 1, "the antibodies are still in the air")
+	send("UseAbility", root().Position, Vector3.zAxis, true)
+	assert(cue == "NOTHING MARKED")
+	for _ = 1, 15 do
+		step(0.1)
+	end
+	assert(string.find(cue, "STRUCK"))
 	local struck = 0
 	for _, enemy in dummies do
 		struck += if hpBar(enemy) < 0.76 then 1 else 0

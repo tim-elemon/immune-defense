@@ -73,8 +73,33 @@ function Kit.ability(
 		)
 		return true
 	end
-	local killed = 0
-	for _, enemy in struck do
+	-- They fly out together and land one after the other, the closest first.
+	table.sort(struck, function(a, b)
+		return (a.basePos - origin).Magnitude < (b.basePos - origin).Magnitude
+	end)
+	local gap = math.min(P.StrikeGap, P.StrikeSpan / #struck)
+	local flight = { ready = now + Classes.BCELL.ability.cooldown, all = #struck, killed = 0 }
+	local models = {}
+	for i, enemy in struck do
+		flight[i] = { enemy = enemy, at = now + P.StrikeFly + (i - 1) * gap }
+		models[i] = enemy.model
+	end
+	data.kit.flight = flight
+	data.abilityReadyAt = flight.ready
+	data.kit.marks = {}
+	player:SetAttribute("Marks", "")
+	G.fx("volley", player, models, gap)
+	return true
+end
+
+-- The antibodies of a Clonal Strike that have arrived by now.
+local function landStrikes(G: any, player: Player, data: any, now: number)
+	local flight = data.kit.flight
+	while flight[1] and now >= flight[1].at do
+		local enemy = table.remove(flight, 1).enemy
+		if not table.find(G.enemies, enemy) then
+			continue -- somebody else killed it first
+		end
 		G.fx("strike", enemy.primary.Position)
 		if data.owned.clonal_echo then
 			enemy.slowUntil = math.max(enemy.slowUntil, now + CombatMath.BCELL_CLONAL_SLOW_DURATION)
@@ -85,17 +110,21 @@ function Kit.ability(
 			enemy.crosslinkUntil = now + 8
 		end
 		local share = CombatMath.getBCellAbilityFrac(data.kills)
-		if G.hurt(enemy, math.ceil(enemy.maxHp * share), player, now) then
-			killed += 1
-		end
+		local dead = G.hurt(enemy, math.ceil(enemy.maxHp * share), player, now)
+		flight.killed += if dead then 1 else 0
+		G.feedback(player, if dead then "kill" else "weakpoint")
 	end
-	-- After the kills, so one of the Most Wanted cannot hand the strike back while it is still going on.
-	data.abilityReadyAt = now + Classes.BCELL.ability.cooldown
-	data.kit.marks = {}
-	player:SetAttribute("Marks", "")
-	G.feedback(player, if killed > 0 then "kill" else "weakpoint")
-	G.cue(player, `STRUCK {#struck}` .. (if killed > 0 then ` · KILLED {killed}` else ""))
-	return true
+	if #flight == 0 then
+		data.kit.flight = nil
+		-- After the kills, so one of the Most Wanted cannot hand the strike back while it is still going on.
+		data.abilityReadyAt = flight.ready
+		G.sync(player, data)
+		G.cue(
+			player,
+			`STRUCK {flight.all}`
+				.. (if flight.killed > 0 then ` · KILLED {flight.killed}` else "")
+		)
+	end
 end
 
 function Kit.fire(_: any, _: Player, data: any, _: any, now: number)
@@ -251,6 +280,9 @@ function Kit.landed(G: any, player: Player, data: any, _: any, pos: Vector3)
 end
 
 function Kit.step(G: any, player: Player, data: any, _: number, now: number)
+	if data.kit.flight then
+		landStrikes(G, player, data, now)
+	end
 	for _, enemy in if G.ulting(data, "perfect_match", now) then G.enemies else {} do
 		enemy.slowUntil = math.max(enemy.slowUntil, now + 0.3)
 		enemy.slowFactor = math.min(enemy.slowFactor, P.MatchSlow)

@@ -11,6 +11,7 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 local Classes = require(Shared:WaitForChild("Classes"))
 local Perks = require(Shared:WaitForChild("Tuning")).Perks
 local FxKit = require(script.Parent:WaitForChild("FxKit"))
+local GunFeel = require(script.Parent:WaitForChild("GunFeel"))
 local Movement = require(script.Parent:WaitForChild("Movement"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
 local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
@@ -22,6 +23,27 @@ local GREEN = Color3.fromRGB(120, 226, 130)
 local CYAN = Color3.fromRGB(96, 220, 232)
 local ROPE = Color3.fromRGB(255, 148, 138)
 local CLAW_SPEED = 700
+
+local function tail(part: BasePart, color: Color3, width: number, rate: number)
+	local a, b = Instance.new("Attachment"), Instance.new("Attachment")
+	a.Position, b.Position = Vector3.new(0, width / 2, 0), Vector3.new(0, -width / 2, 0)
+	a.Parent, b.Parent = part, part
+	local trail = Instance.new("Trail")
+	trail.Attachment0, trail.Attachment1 = a, b
+	trail.Color = ColorSequence.new(color)
+	trail.Transparency = NumberSequence.new(0.35, 1)
+	trail.WidthScale = NumberSequence.new(1, 0)
+	trail.Lifetime = 0.28
+	trail.FaceCamera = true
+	trail.LightInfluence = 0.2
+	trail.Parent = part
+	local drips = FxKit.splatEmitter(color, 0.8)
+	drips.Rate = rate
+	drips.Lifetime = NumberRange.new(0.25, 0.45)
+	drips.Speed = NumberRange.new(1, 5)
+	drips.Acceleration = Vector3.new(0, -20, 0)
+	drips.Parent = part
+end
 
 local draw: { [string]: (...any) -> () } = {}
 
@@ -73,33 +95,60 @@ function draw.chain(from: Vector3, to: Vector3, color: Color3)
 	FxKit.lash(from, to, color, 0.9, 0.38)
 end
 
--- Clonal Strike: one giant antibody stabs down into every marked enemy.
-function draw.strike(target: Vector3)
-	local body = FxKit.ghost(Enum.PartType.Block)
-	body.Transparency = 1
-	body.Size = Vector3.one
-	body.Position = target + Vector3.new(0, 46, 0)
-	local function arm(x0: number, y0: number, x1: number, y1: number, width: number)
-		local a, b = Instance.new("Attachment"), Instance.new("Attachment")
-		a.Position, b.Position = Vector3.new(x0, y0, 0), Vector3.new(x1, y1, 0)
-		a.Parent, b.Parent = body, body
-		FxKit.strand(a, b, BLUE, width).Brightness = 4
+-- Clonal Strike: antibodies burst out of the thrower's hand, swing wide and stab one marked enemy each.
+function draw.volley(owner: Player, targets: { Model }, gap: number)
+	local root = owner.Character and owner.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
 	end
-	arm(0, 6, 0, 13, 1.7)
-	arm(0, 6.4, -3.4, 0, 1.5)
-	arm(0, 6.4, 3.4, 0, 1.5)
-	body.Parent = FxKit.folder
-	local fall = TweenService:Create(
-		body,
-		TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-		{ Position = target }
-	)
-	fall.Completed:Once(function()
-		draw.blast(target, 7.5, BLUE)
-		task.wait(0.22)
-		body:Destroy()
-	end)
-	fall:Play()
+	local camera = Workspace.CurrentCamera
+	local look = if owner == me then camera.CFrame else root.CFrame
+	local from = (look * CFrame.new(0, -0.6, -4)).Position
+	FxKit.ring(from, BLUE, 7, 0.3)
+	FxKit.light(from, BLUE, 26, 0.3)
+	if owner == me then
+		Sfx.play("strike_cast", 0.9)
+		GunFeel.kick({ recoilKick = 0.5, recoilPitch = 0.035 }, 0)
+	end
+	for i, target in targets do
+		local body = target.PrimaryPart
+		local antibody = FxKit.prop("antibody", BLUE, 1.7)
+		if not body or not antibody then
+			continue
+		end
+		-- They fan out like the ribs of a hand, so ten of them do not look like one.
+		local turn = (i - 0.5) / #targets * math.pi * 2
+		local swing = look:VectorToWorldSpace(Vector3.new(math.cos(turn), math.sin(turn), 0))
+		local bend = from + look.LookVector * 12 + swing * 14
+		local goal, born, flight = body.Position, time(), Perks.StrikeFly + (i - 1) * gap
+		tail(antibody, BLUE, 0.9, 0)
+		antibody.Position = from
+		antibody.Parent = FxKit.folder
+		local follow: RBXScriptConnection
+		follow = RunService.RenderStepped:Connect(function()
+			local age = time() - born
+			if age > flight + 0.12 then
+				follow:Disconnect()
+				antibody:Destroy()
+				return
+			end
+			goal = if body.Parent then body.Position else goal
+			local along = math.min(1, age / flight) ^ 1.6
+			local a, b = from:Lerp(bend, along), bend:Lerp(goal, along)
+			local at, way = a:Lerp(b, along), b - a
+			if way.Magnitude > 0.1 then
+				antibody.CFrame = CFrame.lookAt(at, at + way) * CFrame.Angles(0, 0, turn + age * 14)
+			end
+		end)
+	end
+end
+
+-- One of them gets there.
+function draw.strike(target: Vector3)
+	Sfx.play("strike_hit", 0.7)
+	FxKit.ring(target, Color3.new(1, 1, 1), 5, 0.16)
+	draw.blast(target, 7.5, BLUE)
+	FxKit.gibs("antibody", target, BLUE, 5, 0.4, 30)
 end
 
 -- Engulf: what is left of an enemy goes down in one gulp.
@@ -444,27 +493,6 @@ local function shell(zone: BasePart, color: Color3)
 	ball.Size = zone.Size
 	ball.CFrame = zone.CFrame
 	ball.Parent = zone
-end
-
-local function tail(part: BasePart, color: Color3, width: number, rate: number)
-	local a, b = Instance.new("Attachment"), Instance.new("Attachment")
-	a.Position, b.Position = Vector3.new(0, width / 2, 0), Vector3.new(0, -width / 2, 0)
-	a.Parent, b.Parent = part, part
-	local trail = Instance.new("Trail")
-	trail.Attachment0, trail.Attachment1 = a, b
-	trail.Color = ColorSequence.new(color)
-	trail.Transparency = NumberSequence.new(0.35, 1)
-	trail.WidthScale = NumberSequence.new(1, 0)
-	trail.Lifetime = 0.28
-	trail.FaceCamera = true
-	trail.LightInfluence = 0.2
-	trail.Parent = part
-	local drips = FxKit.splatEmitter(color, 0.8)
-	drips.Rate = rate
-	drips.Lifetime = NumberRange.new(0.25, 0.45)
-	drips.Speed = NumberRange.new(1, 5)
-	drips.Acceleration = Vector3.new(0, -20, 0)
-	drips.Parent = part
 end
 
 -- Great Net: a spider's web draped over the floor, which moves, so every knot is laid on it again each frame.

@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local P = require(Shared:WaitForChild("Tuning")).Perks
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local WaveState = require(Shared:WaitForChild("WaveState"))
+local FxKit = require(script.Parent:WaitForChild("FxKit"))
 local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 
 local C = UiStyle.COLORS
@@ -150,9 +151,41 @@ action.Released:Connect(function()
 	heldSince = nil
 end)
 
+-- While the ability is held one antibody for every marked species spins up in front of the gun.
+local gathered: { BasePart } = {}
+local function gather(share: number)
+	local count = 0
+	for _ in if share > 0 then marked else {} do
+		count += 1
+	end
+	while #gathered > count do
+		(table.remove(gathered) :: BasePart):Destroy()
+	end
+	local cf = (Workspace.CurrentCamera :: Camera).CFrame
+	for i = 1, count do
+		local antibody = gathered[i]
+		if not antibody then
+			local new = FxKit.prop("antibody", C.Accent, 0.3)
+			if not new then
+				return
+			end
+			antibody = new
+			antibody.Parent = FxKit.folder
+			gathered[i] = antibody
+		end
+		local turn = i / count * math.pi * 2 + share * share * 7
+		local far = 1.9 - 1.1 * share
+		antibody.CFrame = cf
+			* CFrame.new(math.cos(turn) * far, math.sin(turn) * far - 0.3, -4 + share)
+			* CFrame.Angles(0, 0, turn - math.pi / 2)
+			* CFrame.Angles(math.pi / 2, 0, 0) -- flat to the eye, arms outward
+	end
+end
+
 RunService.RenderStepped:Connect(function()
 	local time = if heldSince and free() then os.clock() - heldSince else 0
 	bar.Visible = time > 0.1 -- a tap never shows it
+	gather(if time > 0.1 and time < P.HoldTime then time / P.HoldTime else 0)
 	fill.Size = UDim2.fromScale(math.min(1, time / P.HoldTime), 1)
 	if time >= P.HoldTime then
 		use(true)

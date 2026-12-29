@@ -223,6 +223,8 @@ function FxKit.prop(name: string, color: Color3, size: number): BasePart?
 	local skin = part:FindFirstChildOfClass("SurfaceAppearance")
 	if skin then
 		skin.Color = color
+	else
+		part.Color = color
 	end
 	part.Size *= size
 	part.Anchored = true
