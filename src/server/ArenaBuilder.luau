@@ -1,7 +1,6 @@
 --!strict
 
 local MaterialService = game:GetService("MaterialService")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -10,6 +9,7 @@ local Flesh = require(Shared:WaitForChild("Flesh"))
 local OrganMotion = require(Shared:WaitForChild("OrganMotion"))
 local Stages = require(Shared:WaitForChild("Stages"))
 local Tuning = require(Shared:WaitForChild("Tuning"))
+local LabBuilder = require(script.Parent:WaitForChild("LabBuilder"))
 local LobbyBuilder = require(script.Parent:WaitForChild("LobbyBuilder"))
 
 export type CoverObstacle = {
@@ -27,7 +27,6 @@ export type SpawnPoint = {
 export type BuildCallbacks = {
 	onOpenMenu: (player: Player, kind: "class" | "stage" | "loadout", classId: string?) -> (),
 	onPickClass: (player: Player, classId: string) -> (),
-	onReturnLobby: (player: Player) -> (),
 }
 
 export type BuiltWorld = {
@@ -37,6 +36,7 @@ export type BuiltWorld = {
 	spawnPoints: { SpawnPoint },
 	wallHeight: number,
 	labCenter: Vector3,
+	labRadius: number,
 	beds: { LobbyBuilder.Bed }, -- only in the lobby
 }
 
@@ -45,9 +45,6 @@ local ArenaBuilder = {}
 function ArenaBuilder.getVariationIndex(waveIndex: number): number
 	return ((math.max(1, waveIndex) - 1) % 4) + 1
 end
-
-local LAB_CENTER = Vector3.new(460, 0, 420)
-local LAB_SPAWN_POS = Vector3.new(460, 4, 456)
 
 -- The silhouettes below keep their shape, but no wall is closer to the organ than about MIN_RADIUS.
 local MIN_RADIUS = 190
@@ -313,44 +310,6 @@ local function addAmbientMotes(parent: Instance, center: Vector3, radius: number
 	em.Parent = emitterPart
 end
 
-local function addPadSurfaceText(pad: BasePart, text: string, maxDist: number)
-	local sg = Instance.new("SurfaceGui")
-	sg.Face = Enum.NormalId.Top
-	sg.MaxDistance = maxDist
-	sg.Parent = pad
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundTransparency = 1
-	lbl.TextColor3 = Color3.fromRGB(248, 240, 228)
-	lbl.TextScaled = true
-	lbl.Font = Enum.Font.FredokaOne
-	lbl.Rotation = 90
-	lbl.Text = text
-	lbl.Parent = sg
-end
-
-local function addSurfacePlaque(
-	part: BasePart,
-	face: Enum.NormalId,
-	text: string,
-	bgColor: Color3?,
-	textColor: Color3?
-)
-	local sg = Instance.new("SurfaceGui")
-	sg.Face = face
-	sg.MaxDistance = 80
-	sg.Parent = part
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundColor3 = bgColor or Color3.fromRGB(24, 34, 42)
-	lbl.TextColor3 = textColor or Color3.fromRGB(236, 246, 250)
-	lbl.Font = Enum.Font.FredokaOne
-	lbl.TextScaled = true
-	lbl.Text = text
-	lbl.Parent = sg
-end
-
--- Small living detail, built by the BioDetail generator from these attributes.
 local function addProceduralDetail(
 	arena: Folder,
 	stageId: string,
@@ -1057,140 +1016,6 @@ local function placeOrganObjective(
 	return organ
 end
 
--- Simple stylized R6-like medical researcher NPC with lab coat & ProximityPrompt.
--- Build the Testing Lab as a giant illuminated walk-in glass test tube chamber.
-local function buildTestTubeLab(arena: Folder, callbacks: BuildCallbacks)
-	makeCylinder(
-		arena,
-		"LabFloor",
-		2.5,
-		138,
-		CFrame.new(LAB_CENTER + Vector3.new(0, -1.25, 0)),
-		Color3.fromRGB(106, 134, 148),
-		"__none__",
-		Enum.Material.SmoothPlastic,
-		true
-	)
-	makeCylinder(
-		arena,
-		"LabRimBase",
-		3.5,
-		144,
-		CFrame.new(LAB_CENTER + Vector3.new(0, -1.85, 0)),
-		Color3.fromRGB(92, 112, 126),
-		"__none__",
-		Enum.Material.Metal,
-		true
-	).Transparency =
-		0.05
-	-- Translucent curved glass tube walls with a soft clinical outer backdrop cylinder.
-	local outer = Instance.new("Part")
-	outer.Name = "LabExteriorBackdrop"
-	outer.Shape = Enum.PartType.Cylinder
-	outer.Size = Vector3.new(52, 162, 162)
-	outer.CFrame = CFrame.new(LAB_CENTER + Vector3.new(0, 24, 0)) * CFrame.Angles(0, 0, math.pi / 2)
-	outer.Anchored = true
-	outer.CanCollide = false
-	outer.CanQuery = false
-	outer.Material = Enum.Material.SmoothPlastic
-	outer.Color = Color3.fromRGB(48, 76, 88)
-	outer.Parent = arena
-	local segs = 28
-	for i = 0, segs - 1 do
-		local a = (i / segs) * math.pi * 2
-		local x = LAB_CENTER.X + math.cos(a) * 66
-		local z = LAB_CENTER.Z + math.sin(a) * 66
-		local wall = makeCylinder(
-			arena,
-			`LabTubeWall_{i}`,
-			42,
-			18,
-			CFrame.new(x, 21, z),
-			Color3.fromRGB(118, 214, 232),
-			"__none__",
-			Enum.Material.Glass,
-			true
-		)
-		wall.Transparency = 0.72
-	end
-	local lid = makeCylinder(
-		arena,
-		"LabCap",
-		4,
-		142,
-		CFrame.new(LAB_CENTER + Vector3.new(0, 44, 0)),
-		Color3.fromRGB(96, 116, 130),
-		"__none__",
-		Enum.Material.Metal,
-		false
-	)
-	local lamp = makeBlob(
-		arena,
-		"LabLight",
-		Vector3.new(18, 4, 18),
-		CFrame.new(LAB_CENTER + Vector3.new(0, 40, 0)),
-		Color3.fromRGB(204, 242, 252),
-		"__none__",
-		Enum.Material.Neon,
-		false
-	)
-	local pl = Instance.new("PointLight")
-	pl.Color = Color3.fromRGB(204, 238, 250)
-	pl.Brightness = 1.45
-	pl.Range = 135
-	pl.Parent = lamp
-	local _ = lid
-
-	-- Walk-in return-to-Hub mini glass tube exit.
-	local exitPos = LAB_CENTER + Vector3.new(0, 0, 50)
-	local exitBase = makeCylinder(
-		arena,
-		"LabExitPad",
-		1.2,
-		13,
-		CFrame.new(exitPos + Vector3.new(0, 0.6, 0)),
-		Color3.fromRGB(92, 222, 134),
-		"__none__",
-		Enum.Material.Neon,
-		true
-	)
-	exitBase.Transparency = 0.25
-	addPadSurfaceText(exitBase, "LOBBY", 90)
-	exitBase.Touched:Connect(function(hit)
-		local plr = Players:GetPlayerFromCharacter(hit.Parent)
-		if plr then
-			callbacks.onReturnLobby(plr)
-		end
-	end)
-
-	local allyModel = Instance.new("Model")
-	allyModel.Name = "AllyDummy"
-	allyModel:SetAttribute("IsAllyDummy", true)
-	local allyRoot = makeBlob(
-		allyModel,
-		"HumanoidRootPart",
-		Vector3.new(4.2, 4.2, 4.2),
-		CFrame.new(LAB_CENTER + Vector3.new(-24, 2.2, 2)),
-		Color3.fromRGB(92, 222, 134),
-		"__none__",
-		Enum.Material.SmoothPlastic,
-		true
-	)
-	local allyHum = Instance.new("Humanoid")
-	allyHum.MaxHealth = 100
-	allyHum.Health = 50
-	allyHum.Parent = allyModel
-	allyModel.PrimaryPart = allyRoot
-	allyModel.Parent = arena
-	addSurfacePlaque(
-		allyRoot,
-		Enum.NormalId.Back,
-		"ALLY",
-		Color3.fromRGB(28, 72, 48),
-		Color3.fromRGB(220, 255, 232)
-	)
-end
-
 function ArenaBuilder.buildWorld(
 	kind: string,
 	stageId: string,
@@ -1224,15 +1049,16 @@ function ArenaBuilder.buildWorld(
 		if kind == "lobby" then
 			beds = LobbyBuilder.build(arena, callbacks)
 		else
-			buildTestTubeLab(arena, callbacks)
+			obstacles, spawnPoints = LabBuilder.build(arena)
 		end
 		return {
-			spawnPos = if kind == "lobby" then LobbyBuilder.SPAWN_POS else LAB_SPAWN_POS,
+			spawnPos = if kind == "lobby" then LobbyBuilder.SPAWN_POS else LabBuilder.SPAWN_POS,
 			organPart = nil :: any,
 			obstacles = obstacles,
 			spawnPoints = spawnPoints,
 			wallHeight = wallHeight,
-			labCenter = LAB_CENTER,
+			labCenter = LabBuilder.CENTER,
+			labRadius = LabBuilder.RADIUS,
 			beds = beds,
 		}
 	end
@@ -1329,7 +1155,8 @@ function ArenaBuilder.buildWorld(
 		obstacles = obstacles,
 		spawnPoints = spawnPoints,
 		wallHeight = wallHeight,
-		labCenter = LAB_CENTER,
+		labCenter = LabBuilder.CENTER,
+		labRadius = LabBuilder.RADIUS,
 		beds = {},
 	}
 end

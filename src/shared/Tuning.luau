@@ -86,6 +86,17 @@ Tuning.Lobby = {
 	ReportTime = 12, -- how long the final report stays before everyone goes back to the lobby
 }
 
+-- The testing lab.
+Tuning.Lab = {
+	Most = 40, -- enemies at once
+	Amounts = { 1, 5, 10, 20 }, -- how many one press of SPAWN brings
+	Health = 2, -- times their usual health, so there is something to shoot at; a sample wave is as strong as the real one
+	Ahead = 40, -- studs in front of you where the first one stands
+	Gap = 14, -- studs between them
+	LeaveHold = 1, -- seconds to hold LEAVE THE LAB
+	Watch = 1, -- how much the scientist follows you and sways; 0 holds them still
+}
+
 Tuning.Sound = {
 	Volume = 1,
 	Guns = 1, -- your own shots against everything else

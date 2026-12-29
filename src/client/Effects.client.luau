@@ -137,7 +137,8 @@ function draw.volley(owner: Player, targets: { Model }, gap: number)
 			local a, b = from:Lerp(bend, along), bend:Lerp(goal, along)
 			local at, way = a:Lerp(b, along), b - a
 			if way.Magnitude > 0.1 then
-				antibody.CFrame = CFrame.lookAt(at, at + way) * CFrame.Angles(0, 0, turn + age * 14)
+				-- The importer turned it around: its arms are at the back.
+				antibody.CFrame = CFrame.lookAt(at, at - way) * CFrame.Angles(0, 0, turn + age * 14)
 			end
 		end)
 	end

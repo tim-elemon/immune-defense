@@ -78,10 +78,14 @@ Studio & Git notes:
 | `src/server/Travel.luau`, `src/client/Travel.client.luau` | Trips between servers: teleports with retries, what an arriving player carries, the black screen |
 | `src/server/LobbyBuilder.luau`, `src/client/Lobby.client.luau` | The lobby: the server places the room and props, each client makes it live (heart traces and beeps, breathing patients, turning cells, ventilators, room hum, chime) |
 | `src/shared/Boarding.luau`, `src/shared/Patients.luau` | Who boards a bed and when; random patients with illnesses that match the enemies of their organ (both tested in Lune) |
-| `src/shared/Remotes.luau` | `ImmuneDefenseRemotes` folder (`FireShot`, `SwitchAmmo`, `Reload`, `UseAbility`, `UseUltimate`, `PickAdaptation`, `OfferAdaptations`, `ShotFeedback`, `SelectClass`, `LabSetClass`, `LabToggleAdaptation`, `LabSpawnDummy`, `ReturnToHub`, `OpenHubMenu`, `Travel`, `Fx`, `OrganHit`, `Moved`: the client reports its dashes, slides and wall jumps, which some cards react to) |
-| `src/server/ArenaBuilder.luau` | `buildWorld(kind, stageId, …)` builds only what this server is for: lobby (through `LobbyBuilder`), Testing Lab chamber, or one organ arena (roof and floor slabs, continuous overlapping flesh, bulging walls, spawn tunnels, bubbles) |
+| `src/shared/Remotes.luau` | `ImmuneDefenseRemotes` folder (`FireShot`, `SwitchAmmo`, `Reload`, `UseAbility`, `UseUltimate`, `PickAdaptation`, `OfferAdaptations`, `ShotFeedback`, `SelectClass`, `Lab` (every lab request: an action name, then its values), `ReturnToHub`, `OpenHubMenu`, `Travel`, `Fx`, `OrganHit`, `Moved`: the client reports its dashes, slides and wall jumps, which some cards react to) |
+| `src/server/ArenaBuilder.luau` | `buildWorld(kind, stageId, …)` builds only what this server is for: lobby (through `LobbyBuilder`), the Testing Lab (through `LabBuilder`), or one organ arena (roof and floor slabs, continuous overlapping flesh, bulging walls, spawn tunnels, bubbles) |
 | `src/server/GameServer.server.luau` | Authoritative combat, multi-pellet shotgun path, `fx(kind, …)` events for the clients to draw, trap and projectile parts in `Workspace.ImmuneActiveFx`, 3D swimming enemy AI, anti-stuck failsafe, `NETosisTrap`, `Rallying Ligands`, `Clonal Strike`, `Grappling Hook`, 10s post-adaptation shift wait, `OrganHit` broadcasts |
-| `src/client/InputAndHud.client.luau` | FPS viewmodels + ADS/scope + peristaltic reload, input actions, hand-drawn HUD (`Cell Integrity:`, `156×156` ability sphincter, edge-docked 11-bullet belt, inked hotbar, `[V]` owned-adaptations inspector), Hub NPC menus (`Dr. Ryan` 4-card class picker, `Dr. Bernstein` stage/diagnostic picker), Lab menu (`[G / B]`) |
+| `src/client/InputAndHud.client.luau` | FPS viewmodels + ADS/scope + peristaltic reload, input actions, hand-drawn HUD (`Cell Integrity:`, `156×156` ability sphincter, edge-docked 11-bullet belt, inked hotbar, `[V]` owned-adaptations inspector), Hub NPC menus (`Dr. Ryan` 4-card class picker, `Dr. Bernstein` stage/diagnostic picker) |
+| `src/server/LabBuilder.luau` | The petri dish, its invisible fence and lid, the room round it, the colours of the sculpted scene (`LOOKS`) and the wounded ally |
+| `src/server/Lab.luau` | What the lab menu may ask for: class, cards, spawning, sample waves, clearing and the three switches. Checks everything the client sends |
+| `src/client/LabMenu.client.luau` | The menu at the side of the screen (`G` / `B`), open while the local attribute `LabOpen` is set |
+| `src/client/LabScene.client.luau` | The scientist: head and eyes follow you, breathing, blinking. Runs on each client only |
 | `src/client/ClonalStrike.client.luau` | The B-Cell's tap and hold, the blue marks on enemies and the mark slots. Rules in `BCellKit.ability`, numbers in `Tuning.Perks` (`Marks`, `MarkView`, `HoldTime`). A bud shares its parent's mark (`kin` in `WaveState`) |
 | `src/shared/Chips.luau`, `src/server/Status.luau`, `src/client/Chips.client.luau` | The status chips above the ability. **A new card or perk needs three things**: a picture and word in `Chips.LOOK`, an entry in `Status.SHOW` if it has progress or a duration, and `G.flash(player, id)` where it triggers. Cards missing from `LOOK` read ALWAYS ON in the `[V]` list. Size and number in `Tuning.Chips` |
 | `src/client/TouchControls.client.luau` | Phone/tablet buttons. Drives the same `InputAction`s as the keyboard through scriptable `InputBinding`s, moves HUD pieces out from under the thumbs, optional auto-fire |
@@ -140,8 +144,8 @@ Studio & Git notes:
 - **Illnesses are flavour only.** Every match in an organ uses all of that organ's enemies.
 - **Living HUD:** `UiStyle.squirm` leans and squeezes the hand-drawn pieces by 1 to 2 degrees and about 2 percent, more when the cell is hurt. `Tuning.Feel.Squirm` scales it, and Roblox's Reduce Motion setting turns it off. The ammo belt only sways, because rotated parts are not clipped.
 - **Next drawings:** `docs/ui-art-list.md` lists every UI piece the user will draw, with file names and canvas sizes. Wire them in as they arrive.
-- **Perks in the lab:** `G` / `B`, then PERKS. Every level is open there and nothing is saved.
-- **Testing Lab:** Switch between all 4 classes (`MACRO`, `NEUTRO`, `B-CELL`, `NKT`) and toggle adaptations via **`G` / `B`**.
+- **Perks in the lab:** `G` / `B`, then CELL. Every level is open there and nothing is saved.
+- **Testing Lab:** a petri dish 300 studs wide on a scientist's bench. `G` / `B` opens a menu with three tabs. ENEMIES: pick kinds and an amount (1, 5, 10, 20) or a sample wave of any organ, bed and wave number; at most 40 at once. CELL: class, perks, gun, ultimate. CARDS: every adaptation, strongest first. Switches: STANDING STILL (default) or ALIVE, CAN'T DIE, NO COOLDOWNS. They count for everyone in that lab. The only way out is holding the leave button for a second. Picked enemies have twice their usual health (`Tuning.Lab.Health`); a sample wave has the real numbers. Everything adjustable is in `Tuning.Lab`.
 - **Combat HUD:**
   - Top-center minimal pill (organ HP bar, pathogen count; shows `SHIFTING ARENA · [V] ADAPTATIONS` + countdown during the `10s` post-adaptation shift wait).
   - Bottom-left borderless **`Cell Integrity:`** sprite (`118×118`, `cellhealthy` shown **only at max HP**, `cellslightlydamaged` for `< 100%`) + **`156×156`** hand-drawn sphincter ability icon (`abilityready` / `abilitydown`).
@@ -216,7 +220,7 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 3. **Hitbox lookups use `findEnemyAncestor(inst)`** (not `FindFirstAncestorOfClass("Model")`), because Sculta models nest inside a `Visual` child model.
 4. **Collidable terrain hills use native `Enum.PartType.Ball`** (not `SpecialMesh(Sphere)` on blocks, which create invisible 90° ledges).
 5. **Arenas are sealed by solid `880×28×880` `DomeCapCenter` + `880×18×880` `ArenaFloorCap`** with tall upright `OrgWall_*` cylinders (zero sky gaps, zero wall-tilt snagging).
-6. **Lab `AllyDummy` sits on `LabFloor` (`Y = 0`)** with `LabRimBase` lowered to `Y = -1.85` (top `-0.10`) so it never clips into the base.
+6. **The lab's invisible fence** has a lower part that rays hit and an upper part with `CanQuery = false`, so nobody can wall jump or hook on to nothing. Keep it that way when you change the dish.
 7. **Always reset `CameraType = Custom` & `CameraSubject = ownHum`** when alive (prevents stuck organ-spectate camera).
 8. **Pre-existing asset warning:** Studio console occasionally logs `102286707305265` (`No asset content representation found`); this predates Milestones 12–14.
 
@@ -345,6 +349,12 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **White props burn out under a light of their own.** The lobby gets its brightness from ambient and nine ceiling lamps; the surgical lamps only add a hint.
 
 ---
+- **The importer turns a sculpture half a circle:** Sculta (x, y, z) arrives as Roblox (-x, z, y). It also gives identical meshes the name of the first one, so rename them after import (`giant_neck`, `eye_left`, `eye_right`).
+- **A big scene is one sculpture.** The dish, tools, microscope and scientist are one file, so their sizes and gaps are right by construction. `lab_scene.sculta` has 1 unit = 10 studs.
+- **Far scenery and streaming:** walls beyond the streaming distance never arrive. A model that has to be visible from everywhere needs `ModelStreamingMode = Persistent`.
+- **Judge a giant from the floor.** The scientist looked fine from the side, but from the dish the head was above the screen. It had to come down and forward.
+- **Look at Studio after a trip.** Leaving the lab in Play loads the saved version, and the next Play can still run it. If a feature seems to be gone, check that before you search for a bug.
+- **Turn the `Travel.read` trick off before tests, commits and saves.** It breaks the server tests, and saving with it on would send every player to the lab.
 
 ## 10. Thematic Decisions
 
@@ -377,3 +387,4 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Everything is faceted** (the user's wish): arenas, enemies, guns, props in the hub, and the pieces and sprites of every hit, blast and death. No round, airbrushed shapes. An enemy has 330 to 870 triangles, a gun 1,000 to 2,000.
 - **Each pathogen has one colour, one silhouette and one trick.** You should know from afar what to do about it: thin out, keep away, sidestep, finish both halves. The glowing knot of DNA inside is the weak point.
 - **Effects are matter, not light:** flat shards, angular rings, chunks and DNA strands. A kill bursts the cell and throws its nucleoid out. No neon lines or plain spheres.
+- **The Testing Lab is an experiment, and you are in the dish.** The arena is agar with colonies for cover, the light is the lens of a microscope, and somebody far bigger is watching. Organs are warm and wet; the lab is pale, dry and clean, so that enemies and effects stand out.

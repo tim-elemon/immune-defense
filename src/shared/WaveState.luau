@@ -396,6 +396,30 @@ function WaveState.enterTesting(state: State)
 	state.adaptationTimer = 0
 end
 
+-- Every enemy of a wave in the order they come, the species taking turns. `crowd` multiplies the list.
+function WaveState.lineUp(waveDef: WaveDef, crowd: number): { string }
+	local line = {}
+	local counts: { { enemyId: string, left: number } } = {}
+	local total = 0
+	for _, entry in waveDef.spawns do
+		local scaled = math.max(1, math.round(entry.count * crowd))
+		table.insert(counts, { enemyId = entry.enemyId, left = scaled })
+		total += scaled
+	end
+	while total > 0 do
+		for _, c in counts do
+			if c.left > 0 then
+				for _ = 1, WaveState.ENEMIES[c.enemyId].pack or 1 do
+					table.insert(line, c.enemyId)
+				end
+				c.left -= 1
+				total -= 1
+			end
+		end
+	end
+	return line
+end
+
 function WaveState.startNextWave(state: State, squadSize: number): boolean
 	if state.phase == "Victory" or state.phase == "Defeat" then
 		return false
@@ -424,27 +448,8 @@ function WaveState.startNextWave(state: State, squadSize: number): boolean
 	)
 	state.pendingPicks = {}
 	state.adaptationTimer = 0
-	state.remainingSpawns = {}
 	state.activeEnemies = 0
-
-	local counts: { { enemyId: string, left: number } } = {}
-	local total = 0
-	for _, entry in waveDef.spawns do
-		local scaled = math.max(1, math.round(entry.count * crowd))
-		table.insert(counts, { enemyId = entry.enemyId, left = scaled })
-		total += scaled
-	end
-	while total > 0 do
-		for _, c in counts do
-			if c.left > 0 then
-				for _ = 1, WaveState.ENEMIES[c.enemyId].pack or 1 do
-					table.insert(state.remainingSpawns, c.enemyId)
-				end
-				c.left -= 1
-				total -= 1
-			end
-		end
-	end
+	state.remainingSpawns = WaveState.lineUp(waveDef, crowd)
 	return true
 end
 

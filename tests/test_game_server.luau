@@ -182,6 +182,7 @@ end
 -- Starts a server the way Roblox would: joinData is what the squad's teleport carried, nil for the lobby.
 local function boot(joinData, count, forged)
 	count = count or 1
+	Tuning.Lab.Gap = 22
 	workspace = newInst("Workspace")
 	function Inst.GetServerTimeNow()
 		return SERVER_EPOCH + clock
@@ -252,12 +253,13 @@ local function boot(joinData, count, forged)
 				}
 				else {}
 			return {
-				organPart = organ,
+				organPart = if kind == "lab" then nil else organ,
 				obstacles = {},
 				spawnPoints = {},
 				wallHeight = 120,
 				spawnPos = if kind == "lab" then Vector3.new(0, 0, 40) else Vector3.zero,
 				labCenter = Vector3.zero,
+				labRadius = 150,
 				beds = beds,
 			}
 		end,
@@ -286,6 +288,7 @@ local function boot(joinData, count, forged)
 		Chips = Chips,
 		Classes = Classes,
 		CombatMath = CombatMath,
+		Difficulty = Difficulty,
 		Progression = Progression,
 		Flesh = {
 			floorOffset = function()
@@ -375,7 +378,6 @@ local function boot(joinData, count, forged)
 		time = function()
 			return clock
 		end,
-		-- Fixed rolls stack every lab dummy on one spot, inside each other's blast radius.
 		math = setmetatable({
 			random = function(low)
 				return low or 0.5
@@ -424,7 +426,7 @@ local function boot(joinData, count, forged)
 	do
 		env[name] = roblox[name]
 	end
-	local own = { "Progress", "Travel", "Status" }
+	local own = { "Progress", "Travel", "Status", "Lab" }
 	for _, def in Classes.ROSTER do
 		table.insert(own, `{def.id}Kit`)
 	end
@@ -438,6 +440,7 @@ local function boot(joinData, count, forged)
 		debugName = "GameServer",
 		environment = env,
 	})()
+	Tuning.Lab.Gap = 0 -- what a test adds stands on one spot, inside each other's blast radius
 end
 
 local function step(dt)
@@ -507,10 +510,10 @@ boot({ kind = "lab", stageId = "heart", squad = 1 })
 for _, enemy in liveEnemies() do
 	enemy.Parent = nil
 end
-send("LabToggleAdaptation", "complement_cascade")
+send("Lab", "card", "complement_cascade")
 send("SwitchAmmo", "Cytokine")
 for _ = 1, 4 do
-	send("LabSpawnDummy", "EColi")
+	send("Lab", "spawn", { "EColi" }, 1)
 end
 local pack = liveEnemies()
 assert(#pack == 4)
@@ -524,7 +527,7 @@ end
 assert(#liveEnemies() == 0, "pack should be dead")
 
 -- Kill scaling ignores the lab and counts in a run.
-send("LabSetClass", "BCell")
+send("Lab", "class", "BCell")
 assert(player:GetAttribute("BCellKills") == 0, "lab kills must not feed B-Cell scaling")
 offerIds = { "evasive_reload" }
 startMatch("BCell")
@@ -560,11 +563,11 @@ assert(hum.Health < hpBefore, "expected a melee hit")
 local function lab(class, card, ...)
 	spawnPos = Vector3.new(300, 0, 300)
 	boot({ kind = "lab", stageId = "heart", squad = 1 })
-	send("LabSetClass", class)
-	send("LabToggleAdaptation", card)
+	send("Lab", "class", class)
+	send("Lab", "card", card)
 	local list = liveEnemies()
 	for _, name in { ... } do
-		send("LabSpawnDummy", name)
+		send("Lab", "spawn", { name }, 1)
 		table.insert(list, liveEnemies()[#liveEnemies()])
 	end
 	return list
@@ -673,7 +676,7 @@ local trapAt = body(list[4]).Position
 char:FindFirstChild("HumanoidRootPart").Position = trapAt + Vector3.new(0, 0, 10)
 killWith(body(list[4]))
 assert(not list[5]:GetAttribute("IsRooted"), "no web, nothing to spread")
-send("LabSpawnDummy", "EColi")
+send("Lab", "spawn", { "EColi" }, 1)
 send("UseAbility", Vector3.zero, -Vector3.zAxis)
 step(0.1)
 step(0.1)
@@ -692,7 +695,7 @@ list = lab("BCell", "memory_recall", "Streptococcus")
 local strep = Classes.getMode("BCell", "Antibody")
 assert(WaveState.ENEMIES.Streptococcus.hp * 2 <= strep.damage * 2, "this test needs one-shot kills")
 assert(shootWeakUntil(list[4]) == 1)
-send("LabSpawnDummy", "Streptococcus")
+send("Lab", "spawn", { "Streptococcus" }, 1)
 assert(shootWeakUntil(liveEnemies()[1]) == 1)
 assert(player:GetAttribute("Ammo") == 6, "two weak point kills in a row refill the magazine")
 
@@ -859,7 +862,7 @@ while melted < P.StormKills do
 	shoot(body(list[2]))
 	if not list[2].Parent then
 		melted += 1
-		send("LabSpawnDummy", "Streptococcus")
+		send("Lab", "spawn", { "Streptococcus" }, 1)
 		list[2] = liveEnemies()[#liveEnemies()]
 	end
 end
@@ -1014,7 +1017,7 @@ local function strikeKinds(card)
 	assert(cue == "NO TARGET")
 	-- Four species: beyond the limit the oldest mark gives way. The bud shares the mark of the yeast.
 	for _, name in { "Candida", "CandidaBud" } do
-		send("LabSpawnDummy", name)
+		send("Lab", "spawn", { name }, 1)
 		table.insert(dummies, liveEnemies()[#liveEnemies()])
 	end
 	for i = 1, 4 do
@@ -1042,7 +1045,7 @@ assert(strikeKinds("clonal_echo") == 4, "three species and the bud")
 assert(strikeKinds("isotype_switch") == 5, "a fourth mark")
 send("UseAbility", root().Position, (body(liveEnemies()[1]).Position - root().Position).Unit)
 assert(player:GetAttribute("Marks") ~= "")
-send("LabSetClass", "NKT")
+send("Lab", "class", "NKT")
 assert(player:GetAttribute("Marks") == "")
 
 list = perkLab("NKT", 5, "twin_hooks")
@@ -1052,7 +1055,11 @@ step(3)
 hookFrom(list[2], 40)
 assert(remaining("AbilityReadyAt") > 0, "both hooks are used up")
 
-list = perkLab("NKT", 5, "throw", "Streptococcus")
+list = perkLab("NKT", 5, "throw")
+Tuning.Lab.Ahead = -40 -- on the player's side of the others, which are 40 studs ahead of it
+send("Lab", "spawn", { "Streptococcus" }, 1)
+Tuning.Lab.Ahead = 40
+list[4] = liveEnemies()[4]
 hookKill(list[4], 0)
 local thrown = workspace:FindFirstChild("ImmuneActiveFx"):FindFirstChild("Corpse")
 local from = thrown.Position
@@ -1146,7 +1153,7 @@ assert(hpBar(list[2]) == sprayed, "not out of range, and not behind the player")
 
 list = perkLab("NKT", 9, "nkt_double")
 assert(player:GetAttribute("MaxAmmo") == 2)
-send("LabSetClass", "BCell")
+send("Lab", "class", "BCell")
 assert(player:GetAttribute("Gun") == "", "another class has its own gun")
 
 -- Level 10. Each ultimate does its one thing, and then has to recover.
@@ -1195,7 +1202,7 @@ assert(
 		and chip("swallow") == eaten
 		and select(2, string.gsub(player:GetAttribute("Chips"), "swallow", "")) == 1
 )
-send("LabSpawnDummy", "Klebsiella")
+send("Lab", "spawn", { "Klebsiella" }, 1)
 local victim = liveEnemies()[#liveEnemies()]
 step(1)
 shootFrom(body(victim).Position + Vector3.new(0, 1, 30), -Vector3.zAxis)
@@ -1297,7 +1304,7 @@ print("test_game_server ok")
 -- NKT hook: a hooked enemy must end up at the player's face, terrain must reel the player to the hit point,
 -- and a miss must not cost the cooldown.
 boot({ kind = "lab", stageId = "heart", squad = 1 })
-send("LabSetClass", "NKT")
+send("Lab", "class", "NKT")
 local dummy = liveEnemies()[1]
 local playerRoot = char:FindFirstChild("HumanoidRootPart")
 local function gap()
@@ -1837,3 +1844,88 @@ local _, share, words =
 	Chips.show(Chips.read(Chips.write("a", { have = 0, need = 6, ends = 10 })).a, 7)
 assert(share == 0.5 and words == "3", "a wait fills up")
 print("test_game_server perks ok")
+
+-- The testing lab's menu.
+list = lab("Macrophage", "none")
+local L = Tuning.Lab
+L.Gap = 14
+send("Lab", "spawn", { "EColi", "Candida", "nonsense" }, 10)
+assert(#liveEnemies() == 13, "ten in all, whatever the number of species")
+local kinds = {}
+for i, one in liveEnemies() do
+	kinds[one.Name] = (kinds[one.Name] or 0) + 1
+	for j, other in liveEnemies() do
+		assert(i == j or apart(one, other) > 9, "they must not stand in each other")
+	end
+end
+assert(kinds.EColi == 6 and kinds.Candida == 5 and kinds.Staphylococcus == 1)
+for _, bad in { 0, -5, 7, 1e9, 0 / 0, "10" } do
+	send("Lab", "spawn", { "EColi" }, bad)
+end
+send("Lab", "spawn", { "nonsense" }, 10)
+send("Lab", "spawn", "EColi", 10)
+send("Lab", "wave", "heart", "easy", 99)
+send("Lab", "nonsense")
+send("Lab")
+assert(#liveEnemies() == 13, "bad requests must do nothing")
+send("Lab", "spawn", { "EColi" }, 20)
+send("Lab", "spawn", { "EColi" }, 20)
+assert(#liveEnemies() == L.Most and string.find(cue, "NO ROOM"))
+send("Lab", "clear")
+assert(#liveEnemies() == 0)
+send("Lab", "wave", "liver", "hard", 6)
+assert(#liveEnemies() > 10 and #liveEnemies() <= L.Most)
+kinds = {}
+for _, one in liveEnemies() do
+	kinds[one.Name] = true
+end
+assert(next(kinds, (next(kinds))), "a sample wave is mixed")
+
+-- Still ones stay, live ones come and bite, and there is no organ to swim for.
+send("Lab", "clear")
+root().Position = Vector3.zero
+spawnPos = Vector3.new(0, 10, -60)
+send("Lab", "spawn", { "EColi" }, 1)
+local one = liveEnemies()[1]
+local stood = body(one).Position
+run(2)
+assert((body(one).Position - stood).Magnitude < 3 and hum.Health == 100)
+send("Lab", "switch", "LabAlive", true)
+send("Lab", "spawn", { "Trypanosoma", "Influenza" }, 5)
+assert(workspace:GetAttribute("LabAlive") == true)
+run(12)
+assert(hum.Health < 100, "live enemies must attack")
+hum.Health = 0
+run(4)
+send("Lab", "switch", "LabAlive", false)
+send("Lab", "switch", "open", 1)
+send("Lab", "clear")
+
+-- Nobody dies when told not to, and cooldowns can be switched off.
+list = perkLab("BCell", 10, "antibody_storm")
+send("Lab", "switch", "LabUndying", true)
+for _ = 1, 12 do
+	step(1)
+	shoot(weak(list[1]))
+end
+step(0.1)
+assert(list[1].Parent and hpBar(list[1]) > 0, "it heals back to full instead of dying")
+send("Lab", "switch", "LabUndying", false)
+killWith(body(list[1]))
+send("UseUltimate", root().Position, -Vector3.zAxis)
+assert(remaining("UltReadyAt") > 0)
+send("Lab", "switch", "LabFast", true)
+step(0.1)
+assert(remaining("UltReadyAt") <= 0)
+send("Lab", "card", "crosslink_shot")
+send("Lab", "noCards")
+assert(player:GetAttribute("OwnedAdaptationIds") == "")
+
+-- None of it works in a match.
+startMatch("Macrophage")
+send("Lab", "switch", "LabUndying", true)
+send("Lab", "clear")
+send("Lab", "card", "giant_cell")
+assert(player:GetAttribute("OwnedAdaptationIds") ~= "giant_cell")
+assert(workspace:GetAttribute("LabUndying") ~= true)
+print("test_game_server lab ok")

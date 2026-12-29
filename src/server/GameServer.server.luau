@@ -22,6 +22,7 @@ local ArenaBuilder = require(script.Parent:WaitForChild("ArenaBuilder"))
 local Progress = require(script.Parent:WaitForChild("Progress"))
 local Travel = require(script.Parent:WaitForChild("Travel"))
 local Status = require(script.Parent:WaitForChild("Status"))
+local Lab = require(script.Parent:WaitForChild("Lab"))
 
 -- One behaviour file per class. A new class needs its entry in Classes and Progression and a file here.
 local Kits: { [string]: any } = {}
@@ -859,13 +860,16 @@ local function playerSpots(): { Vector3 }
 	return spots
 end
 
-local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean?)
+-- `isDummy`: it lives in the lab and counts for nothing. `real`: with the health it has in a match.
+local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean?, real: boolean?)
 	local def = WaveState.ENEMIES[enemyId]
 	if not def then
 		return
 	end
 	local level = state.level
-	local hp = if isDummy then def.hp * 2 else math.round(def.hp * level.health)
+	local hp = if isDummy and not real
+		then def.hp * Tuning.Lab.Health
+		else math.round(def.hp * level.health)
 	local scale = def.sizeScale or 2.2
 	local spawnPos = customPos
 	if not spawnPos then
@@ -891,7 +895,9 @@ local function spawnEnemy(enemyId: string, customPos: Vector3?, isDummy: boolean
 	local weakOffset = Vector3.new(0, def.weak[1], -def.weak[2]) * scale
 	local weakSize = Vector3.one * def.weak[3] * scale
 
-	local lookTarget = if isDummy then world.spawnPos else world.organPart.Position
+	local lookTarget = if isDummy
+		then playerSpots()[1] or world.spawnPos
+		else world.organPart.Position
 	local baseCf = CFrame.lookAt(spawnPos, lookTarget)
 	body.CFrame = baseCf
 	body.Parent = model
@@ -1194,7 +1200,7 @@ local function hurtEnemy(enemy: EnemyEntity, damage: number, by: Player?, now: n
 	end
 	enemy.hp = math.max(0, enemy.hp - damage)
 	updateHealthBar(enemy, now)
-	if enemy.hp > 0 then
+	if Lab.spares(enemy) or enemy.hp > 0 then
 		return false
 	end
 	destroyEnemyAt(index)
@@ -1379,7 +1385,7 @@ local function applyEnemyDamage(
 	enemy.hp = math.max(0, enemy.hp - hit.damage)
 	updateHealthBar(enemy, now)
 
-	if enemy.hp <= 0 then
+	if not Lab.spares(enemy) and enemy.hp <= 0 then
 		destroyEnemyAt(index)
 		applyKillRewards(owner, enemy, now, hit.weakpoint)
 		local data = ownerData
@@ -1629,6 +1635,7 @@ G.enemies, G.playerData, G.traps, G.zones = enemies, playerData, traps, zones
 G.fx, G.rootOf, G.glob, G.folder, G.zone = fx, rootOf, makeGlob, getActiveFxFolder, addZone
 G.heal, G.hurt, G.blast, G.putBack, G.land = heal, hurtEnemy, applyAreaBlast, putBack, landHit
 G.sync, G.hook, G.state, G.throw = syncPlayerAmmo, hookEnemy, state, throwGlob
+G.spawn, G.setClass, G.showOwned = spawnEnemy, setPlayerClass, updateOwnedAttribute
 function G.organ(): BasePart?
 	return world.organPart
 end
@@ -1695,11 +1702,6 @@ local function openServer(first: Player)
 			remotes.OpenHubMenu:FireClient(player, menu, classId)
 		end,
 		onPickClass = setPlayerClass,
-		onReturnLobby = function(player)
-			if not Travel.leaving[player] then
-				travel({ player }, "lobby", this.stageId)
-			end
-		end,
 	})
 	copyFlesh()
 	if this.kind == "match" then
@@ -1707,9 +1709,7 @@ local function openServer(first: Player)
 		betweenWaveTimer = Lobby.ArriveWait
 	elseif this.kind == "lab" then
 		WaveState.enterTesting(state)
-		spawnEnemy("EColi", world.labCenter + Vector3.new(-22, 6.2, -20), true)
-		spawnEnemy("Staphylococcus", world.labCenter + Vector3.new(0, 6.8, -22), true)
-		spawnEnemy("Streptococcus", world.labCenter + Vector3.new(24, 6.2, -20), true)
+		Lab.open(G, world)
 	end
 	syncAttributes()
 end
@@ -1953,7 +1953,7 @@ remotes.UseAbility.OnServerEvent:Connect(function(player, origin, dir, held)
 			data.magAmmo[data.ammoMode] =
 				math.min(mode.magSize, (data.magAmmo[data.ammoMode] or 0) + addAmmo)
 			for _, enemy in enemies do
-				if not enemy.isDummy then
+				if Lab.LabAlive or not enemy.isDummy then
 					local away = enemy.basePos - root.Position
 					if away.Magnitude > 0.1 and away.Magnitude <= 20 then
 						enemy.basePos += away.Unit * 10
@@ -2135,36 +2135,9 @@ remotes.RerollAdaptations.OnServerEvent:Connect(function(player)
 	end
 end)
 
-remotes.LabSetClass.OnServerEvent:Connect(function(player, classId)
-	if state.phase == "Testing" and typeof(classId) == "string" then
-		setPlayerClass(player, classId)
-		local data = playerData[player]
-		if data then
-			table.clear(data.owned)
-			updateOwnedAttribute(player, data)
-		end
-	end
-end)
-
-remotes.LabToggleAdaptation.OnServerEvent:Connect(function(player, adaptId)
-	local data = playerData[player]
-	if not data or state.phase ~= "Testing" or typeof(adaptId) ~= "string" then
-		return
-	end
-	if not Adaptations.getById(adaptId) then
-		return
-	end
-	data.owned[adaptId] = if data.owned[adaptId] then nil else true
-	updateOwnedAttribute(player, data)
-end)
-
-remotes.LabSpawnDummy.OnServerEvent:Connect(function(_, enemyId)
-	if state.phase ~= "Testing" or typeof(enemyId) ~= "string" then
-		return
-	end
-	if WaveState.ENEMIES[enemyId] then
-		local jitter = Vector3.new(math.random(-24, 24), math.random(6, 12), math.random(-28, -8))
-		spawnEnemy(enemyId, world.labCenter + jitter, true)
+remotes.Lab.OnServerEvent:Connect(function(player, ...)
+	if state.phase == "Testing" then
+		Lab.request(G, player, ...)
 	end
 end)
 
@@ -2882,7 +2855,11 @@ RunService.Heartbeat:Connect(function(dt)
 					break
 				end
 			end
-			if not hit and (nextPos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
+			if
+				not hit
+				and world.organPart
+				and (nextPos - world.organPart.Position).Magnitude <= ORGAN_RADIUS
+			then
 				WaveState.damageOrgan(state, ep.organDamage, ep.enemyId)
 				remotes.OrganHit:FireAllClients(state.stageId)
 				fx("blast", nextPos, 3.5, ep.part.Color)
@@ -2927,7 +2904,7 @@ RunService.Heartbeat:Connect(function(dt)
 							continue
 						end
 					end
-					if owned.netosis_anchor and not enemy.isDummy then
+					if owned.netosis_anchor and (Lab.LabAlive or not enemy.isDummy) then
 						local toCenter = trap.pos - enemy.basePos
 						if toCenter.Magnitude > 1.5 then
 							enemy.basePos += toCenter.Unit * math.min(toCenter.Magnitude, 8 * dt)
@@ -3010,6 +2987,9 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
+	Lab.step(G, now)
+	-- What they swim for when no player is near.
+	local home = if world.organPart then world.organPart.Position else world.labCenter
 	for i = #enemies, 1, -1 do
 		local enemy = enemies[i]
 		if not enemy then
@@ -3040,7 +3020,7 @@ RunService.Heartbeat:Connect(function(dt)
 				enemy.dragTo = nil
 			end
 		end
-		if held or enemy.isDummy then
+		if held or (enemy.isDummy and not Lab.LabAlive) then
 			local rooted = held or enemy.rootUntil > now
 			enemy.swimPhase += dt * (if enemy.isRod then 4.2 else 2.6) * (if rooted
 				then 2.8
@@ -3056,9 +3036,9 @@ RunService.Heartbeat:Connect(function(dt)
 			ePos.Z,
 			aliveCoords,
 			CombatMath.AGGRO_RANGE,
-			enemy.def.sees
+			if enemy.isDummy then 1e4 else enemy.def.sees -- the lab has no organ to go for
 		)
-		local targetPos = world.organPart.Position
+		local targetPos = home
 		local targetPlayer: Player? = nil
 		if targetKind == "player" and targetIdx then
 			targetPlayer = alivePlayers[targetIdx]
@@ -3152,11 +3132,20 @@ RunService.Heartbeat:Connect(function(dt)
 				enemy.steerSign = nextSign
 				local moveDir = Vector3.new(sx, sy, sz)
 				local nextPos = ePos + moveDir * speed * dt
-				local minY = ArenaBuilder.getFloorY(state.stageId, nextPos.X, nextPos.Z)
-					+ Flesh.floorOffset(state.stageId, nextPos.X, nextPos.Z, now)
-					+ 3.6 * enemy.scale
+				local floor = if enemy.isDummy
+					then home.Y
+					else ArenaBuilder.getFloorY(state.stageId, nextPos.X, nextPos.Z)
+						+ Flesh.floorOffset(state.stageId, nextPos.X, nextPos.Z, now)
+				local minY = floor + 3.6 * enemy.scale
 				local maxY = world.wallHeight - 10
 				nextPos = Vector3.new(nextPos.X, math.clamp(nextPos.Y, minY, maxY), nextPos.Z)
+				if enemy.isDummy then -- the glass of the dish
+					local out = Vector3.new(nextPos.X - home.X, 0, nextPos.Z - home.Z)
+					nextPos -= out * math.max(
+						0,
+						1 - (world.labRadius - 6) / math.max(1, out.Magnitude)
+					)
+				end
 
 				-- Full 3D look rotation so pathogens visibly dive from ceiling or rise from floor burrows.
 				local desiredCf = CFrame.lookAt(nextPos, nextPos + moveDir)
@@ -3172,7 +3161,7 @@ RunService.Heartbeat:Connect(function(dt)
 						if enemy.stuckCount == 1 then
 							enemy.basePos = nextPos + Vector3.new(0, 10, 0)
 						elseif enemy.stuckCount == 2 then
-							local toOrg = world.organPart.Position - nextPos
+							local toOrg = home - nextPos
 							if toOrg.Magnitude > 1 then
 								local side = Vector3.new(-toOrg.Z, 0, toOrg.X).Unit
 									* enemy.steerSign
@@ -3236,7 +3225,10 @@ RunService.Heartbeat:Connect(function(dt)
 					hurtPlayer(targetPlayer, hum, enemy.playerDamage, now)
 				end
 			end
-		elseif (enemy.basePos - world.organPart.Position).Magnitude <= ORGAN_RADIUS then
+		elseif
+			world.organPart
+			and (enemy.basePos - world.organPart.Position).Magnitude <= ORGAN_RADIUS
+		then
 			WaveState.damageOrgan(state, enemy.organDamage, enemy.enemyId)
 			remotes.OrganHit:FireAllClients(state.stageId)
 			destroyEnemyAt(i, true)

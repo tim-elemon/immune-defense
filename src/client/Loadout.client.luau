@@ -17,7 +17,6 @@ local me = Players.LocalPlayer
 local playerGui = me:WaitForChild("PlayerGui")
 local chooseRemote = Remotes.waitFor("ChoosePerk")
 local selectRemote = Remotes.waitFor("SelectClass")
-local labRemote = Remotes.waitFor("LabSetClass")
 
 local rgb = Color3.fromRGB
 local GLASS, RAISED = rgb(8, 20, 26), rgb(18, 42, 52)
@@ -187,8 +186,7 @@ end)
 local become = button(panel, 704, 456, 244, 42)
 become.Activated:Connect(function()
 	if view then
-		local inLab = Workspace:GetAttribute("Phase") == "Testing"
-		(if inLab then labRemote else selectRemote):FireServer(view)
+		selectRemote:FireServer(view)
 		me:SetAttribute("LoadoutOpen", nil)
 	end
 end)

@@ -178,7 +178,7 @@ local function gather(share: number)
 		antibody.CFrame = cf
 			* CFrame.new(math.cos(turn) * far, math.sin(turn) * far - 0.3, -4 + share)
 			* CFrame.Angles(0, 0, turn - math.pi / 2)
-			* CFrame.Angles(math.pi / 2, 0, 0) -- flat to the eye, arms outward
+			* CFrame.Angles(-math.pi / 2, 0, 0) -- flat to the eye, arms outward
 	end
 end
 

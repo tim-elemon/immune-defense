@@ -37,9 +37,6 @@ local abilityRemote = Remotes.waitFor("UseAbility")
 local pickRemote = Remotes.waitFor("PickAdaptation")
 local offerRemote = Remotes.waitFor("OfferAdaptations")
 local feedbackRemote = Remotes.waitFor("ShotFeedback")
-local labClassRemote = Remotes.waitFor("LabSetClass")
-local labToggleRemote = Remotes.waitFor("LabToggleAdaptation")
-local labDummyRemote = Remotes.waitFor("LabSpawnDummy")
 local returnHubRemote = Remotes.waitFor("ReturnToHub")
 local openMenuRemote = Remotes.waitFor("OpenHubMenu")
 local selectClassRemote = Remotes.waitFor("SelectClass")
@@ -856,180 +853,6 @@ for i = 1, 3 do
 	table.insert(cardDescs, desc)
 end
 
--- TESTING LAB DRAWER ([TAB / B]).
-local labFrame = UiStyle.glassPanel(
-	screenGui,
-	UDim2.fromOffset(590, 470),
-	UDim2.new(0.5, -295, 0.5, -235),
-	18,
-	C.FleshBorder
-)
-UiStyle.addDroplets(labFrame, 5)
-labFrame.BackgroundTransparency = 0.08
-labFrame.Visible = false
-labFrame.ZIndex = 4
-
-local labTitle = Instance.new("TextLabel")
-labTitle.Size = UDim2.new(1, -120, 0, 28)
-labTitle.Position = UDim2.fromOffset(20, 14)
-labTitle.BackgroundTransparency = 1
-labTitle.TextColor3 = C.Text
-labTitle.Font = UiStyle.FONT_TITLE
-labTitle.TextSize = 18
-labTitle.TextXAlignment = Enum.TextXAlignment.Left
-labTitle.Text = "TESTING LAB"
-labTitle.ZIndex = 5
-labTitle.Parent = labFrame
-
-local labKeyHint = Instance.new("TextButton")
-labKeyHint.Size = UDim2.fromOffset(120, 38)
-labKeyHint.Position = UDim2.new(1, -132, 0, 8)
-labKeyHint.BackgroundColor3 = C.FleshShadow
-labKeyHint.TextColor3 = C.Text
-labKeyHint.Font = UiStyle.FONT_TITLE
-labKeyHint.TextSize = 11
-labKeyHint.Text = `{UiStyle.keyHint("[G / B] ")}CLOSE`
-labKeyHint.ZIndex = 5
-labKeyHint.Parent = labFrame
-UiStyle.corner(labKeyHint, 8)
-
-local labClassBtnM = Instance.new("TextButton")
-labClassBtnM.Size = UDim2.fromOffset(92, 34)
-labClassBtnM.Position = UDim2.fromOffset(18, 52)
-labClassBtnM.BackgroundColor3 = Color3.fromRGB(48, 128, 158)
-labClassBtnM.TextColor3 = C.Text
-labClassBtnM.Font = UiStyle.FONT_TITLE
-labClassBtnM.TextSize = 10
-labClassBtnM.Text = "MACRO"
-labClassBtnM.Modal = true
-labClassBtnM.ZIndex = 5
-labClassBtnM.Parent = labFrame
-UiStyle.corner(labClassBtnM, 10)
-labClassBtnM.Activated:Connect(function()
-	labClassRemote:FireServer("Macrophage")
-end)
-
-local labClassBtnN = Instance.new("TextButton")
-labClassBtnN.Size = UDim2.fromOffset(92, 34)
-labClassBtnN.Position = UDim2.fromOffset(116, 52)
-labClassBtnN.BackgroundColor3 = Color3.fromRGB(168, 106, 36)
-labClassBtnN.TextColor3 = C.Text
-labClassBtnN.Font = UiStyle.FONT_TITLE
-labClassBtnN.TextSize = 10
-labClassBtnN.Text = "NEUTRO"
-labClassBtnN.ZIndex = 5
-labClassBtnN.Parent = labFrame
-UiStyle.corner(labClassBtnN, 10)
-labClassBtnN.Activated:Connect(function()
-	labClassRemote:FireServer("Neutrophil")
-end)
-
-local labClassBtnB = Instance.new("TextButton")
-labClassBtnB.Size = UDim2.fromOffset(76, 34)
-labClassBtnB.Position = UDim2.fromOffset(214, 52)
-labClassBtnB.BackgroundColor3 = Color3.fromRGB(58, 108, 188)
-labClassBtnB.TextColor3 = C.Text
-labClassBtnB.Font = UiStyle.FONT_TITLE
-labClassBtnB.TextSize = 10
-labClassBtnB.Text = "B-CELL"
-labClassBtnB.ZIndex = 5
-labClassBtnB.Parent = labFrame
-UiStyle.corner(labClassBtnB, 10)
-labClassBtnB.Activated:Connect(function()
-	labClassRemote:FireServer("BCell")
-end)
-
-local labClassBtnK = Instance.new("TextButton")
-labClassBtnK.Size = UDim2.fromOffset(72, 34)
-labClassBtnK.Position = UDim2.fromOffset(296, 52)
-labClassBtnK.BackgroundColor3 = Color3.fromRGB(168, 42, 62)
-labClassBtnK.TextColor3 = C.Text
-labClassBtnK.Font = UiStyle.FONT_TITLE
-labClassBtnK.TextSize = 10
-labClassBtnK.Text = "NKT"
-labClassBtnK.ZIndex = 5
-labClassBtnK.Parent = labFrame
-UiStyle.corner(labClassBtnK, 10)
-labClassBtnK.Activated:Connect(function()
-	labClassRemote:FireServer("NKT")
-end)
-
-local labCountBadge = Instance.new("TextLabel")
-labCountBadge.Size = UDim2.fromOffset(194, 34)
-labCountBadge.Position = UDim2.fromOffset(376, 52)
-labCountBadge.BackgroundColor3 = C.FleshShadow
-labCountBadge.TextColor3 = C.Gold
-labCountBadge.Font = UiStyle.FONT_TITLE
-labCountBadge.TextSize = 12
-labCountBadge.Text = "0 ACTIVE ADAPTATIONS"
-labCountBadge.ZIndex = 5
-labCountBadge.Parent = labFrame
-UiStyle.corner(labCountBadge, 10)
-
-local spawnRow = Instance.new("Frame")
-spawnRow.Size = UDim2.new(1, -40, 0, 66)
-spawnRow.Position = UDim2.fromOffset(20, 96)
-spawnRow.BackgroundTransparency = 1
-spawnRow.ZIndex = 5
-spawnRow.Parent = labFrame
-
-local spawnLayout = Instance.new("UIListLayout")
-spawnLayout.FillDirection = Enum.FillDirection.Horizontal
-spawnLayout.Padding = UDim.new(0, 6)
-spawnLayout.Parent = spawnRow
-
-spawnLayout.Wraps = true
-spawnLayout.SortOrder = Enum.SortOrder.LayoutOrder
-
-for id, def in SharedWaves.ENEMIES do
-	local sb = Instance.new("TextButton")
-	sb.LayoutOrder = string.byte(id) * 256 + string.byte(id, 2) -- a table has no order of its own
-	sb.Size = UDim2.fromOffset(86, 30)
-	sb.BackgroundColor3 = C.FleshShadow
-	sb.TextColor3 = C.Text
-	sb.Font = UiStyle.FONT_TITLE
-	sb.TextSize = 10
-	sb.TextTruncate = Enum.TextTruncate.AtEnd
-	sb.Text = def.label
-	sb.ZIndex = 5
-	sb.Parent = spawnRow
-	UiStyle.corner(sb, 8)
-	UiStyle.stroke(sb, C.RoseSheen, 1.2, 0.35)
-	sb.Activated:Connect(function()
-		labDummyRemote:FireServer(id)
-	end)
-end
-
-local labScroll = Instance.new("ScrollingFrame")
-labScroll.Size = UDim2.new(1, -40, 1, -232)
-labScroll.Position = UDim2.fromOffset(20, 172)
-labScroll.BackgroundColor3 = Color3.fromRGB(16, 10, 14)
-labScroll.BackgroundTransparency = 0.2
-labScroll.BorderSizePixel = 0
-labScroll.CanvasSize = UDim2.new(0, 0, 0, 620)
-labScroll.ScrollBarThickness = 5
-labScroll.ZIndex = 5
-labScroll.Parent = labFrame
-UiStyle.corner(labScroll, 12)
-
-local labHubBtn = Instance.new("TextButton")
-labHubBtn.Size = UDim2.fromOffset(220, 38)
-labHubBtn.AnchorPoint = Vector2.new(0.5, 1)
-labHubBtn.Position = UDim2.new(0.5, 0, 1, -14)
-labHubBtn.BackgroundColor3 = C.FleshBorder
-labHubBtn.TextColor3 = C.Text
-labHubBtn.Font = UiStyle.FONT_TITLE
-labHubBtn.TextSize = 14
-labHubBtn.Text = "RETURN TO LOBBY"
-labHubBtn.ZIndex = 5
-labHubBtn.Parent = labFrame
-UiStyle.corner(labHubBtn, 19)
-UiStyle.stroke(labHubBtn, C.Ink, 1.5, 0.2)
-labHubBtn.Activated:Connect(function()
-	labFrame.Visible = false
-	returnHubRemote:FireServer()
-end)
-
 local function parseOwnedSet(): { [string]: boolean }
 	local set: { [string]: boolean } = {}
 	local raw = tostring(player:GetAttribute("OwnedAdaptationIds") or "")
@@ -1037,62 +860,6 @@ local function parseOwnedSet(): { [string]: boolean }
 		set[id] = true
 	end
 	return set
-end
-
-local function rebuildLabList()
-	for _, ch in labScroll:GetChildren() do
-		ch:Destroy()
-	end
-	local classId = tostring(player:GetAttribute("ClassId") or "Macrophage")
-	local list = Adaptations.getForClass(classId)
-	local owned = parseOwnedSet()
-	local activeCount = 0
-	for _, item in list do
-		if owned[item.id] then
-			activeCount += 1
-		end
-	end
-	labCountBadge.Text = `{activeCount} ACTIVE ADAPTATIONS`
-	labScroll.CanvasSize = UDim2.new(0, 0, 0, #list * 48 + 10)
-	for i, item in list do
-		local has = owned[item.id] == true
-		local tag, tagColor = UiStyle.strengthBadge(item.strength)
-		local b = Instance.new("TextButton")
-		b.Size = UDim2.new(1, -18, 0, 42)
-		b.Position = UDim2.fromOffset(8, (i - 1) * 48 + 6)
-		b.BackgroundColor3 = if has then Color3.fromRGB(36, 72, 48) else Color3.fromRGB(32, 18, 24)
-		b.TextColor3 = C.Text
-		b.Font = UiStyle.FONT_TITLE
-		b.TextSize = 12
-		b.TextXAlignment = Enum.TextXAlignment.Left
-		b.TextWrapped = true
-		b.Text = `    [{if has then "ON" else "OFF"}]  {item.name}  —  {item.description}`
-		b.ZIndex = 6
-		b.Parent = labScroll
-		UiStyle.corner(b, 10)
-		UiStyle.stroke(
-			b,
-			if has then C.Health else tagColor,
-			if has then 1.8 else 1.2,
-			if has then 0.15 else 0.55
-		)
-		b.Activated:Connect(function()
-			labToggleRemote:FireServer(item.id)
-		end)
-		b:SetAttribute("TraitTag", tag)
-	end
-end
-
-do
-	local perksBtn = labKeyHint:Clone()
-	perksBtn.Position = UDim2.new(1, -262, 0, 8)
-	perksBtn.Text = "PERKS"
-	perksBtn.TextColor3 = C.Gold
-	perksBtn.Parent = labFrame
-	perksBtn.Activated:Connect(function()
-		labFrame.Visible = false
-		player:SetAttribute("LoadoutOpen", player:GetAttribute("ClassId"))
-	end)
 end
 
 -- VICTORY / FATALITY REPORT CARD (biological medical framing).
@@ -1665,7 +1432,7 @@ deployHint.ZIndex = 6
 deployHint.Parent = stageMenu
 
 -- Tapping outside a menu closes it. Active panels keep taps on their own background from counting.
-for _, panel in { classMenu, stageMenu, labFrame, ownedModal } do
+for _, panel in { classMenu, stageMenu, ownedModal } do
 	panel.Active = true
 	modalUnlock.Activated:Connect(function()
 		panel.Visible = false
@@ -1674,10 +1441,7 @@ for _, panel in { classMenu, stageMenu, labFrame, ownedModal } do
 end
 modalUnlock.Activated:Connect(function()
 	player:SetAttribute("LoadoutOpen", nil)
-end)
-labKeyHint.Activated:Connect(function()
-	labFrame.Visible = false
-	syncCameraLock()
+	player:SetAttribute("LabOpen", nil)
 end)
 cmClose.Activated:Connect(function()
 	classMenu.Visible = false
@@ -1691,7 +1455,7 @@ end)
 local function isModalOpen(): boolean
 	local phase = Workspace:GetAttribute("Phase") or "Hub"
 	return (phase == "Adaptation" and adaptGroup.Visible)
-		or (phase == "Testing" and labFrame.Visible)
+		or (phase == "Testing" and player:GetAttribute("LabOpen") == true)
 		or (phase == "Hub" and (classMenu.Visible or stageMenu.Visible))
 		or player:GetAttribute("LoadoutOpen") ~= nil
 		or ownedModal.Visible
@@ -1824,7 +1588,13 @@ syncCameraLock = function()
 	)
 
 	modalUnlock.Visible = modalOpen
-	UiStyle.tween(modalBlur, UiStyle.FAST_TWEEN, { Size = if modalOpen then 12 else 0 })
+	-- The lab menu stands at the side, so that you see what it does.
+	modalUnlock.BackgroundTransparency = if player:GetAttribute("LabOpen") then 1 else 0.5
+	UiStyle.tween(
+		modalBlur,
+		UiStyle.FAST_TWEEN,
+		{ Size = if modalOpen and not player:GetAttribute("LabOpen") then 12 else 0 }
+	)
 
 	-- Zero top/bottom HUD chrome in Hub, and minimal text during combat.
 	topPill.Visible = not inHub and not modalOpen
@@ -1836,9 +1606,6 @@ syncCameraLock = function()
 	if modalOpen or dead or inHub then
 		rallyChip.Visible = false
 		adaptSidebar.Visible = false
-	end
-	if phase ~= "Testing" then
-		labFrame.Visible = false
 	end
 	if not inHub then
 		classMenu.Visible = false
@@ -1976,10 +1743,6 @@ local function refreshHud()
 		local ratio = math.clamp(ammo / maxAmmo, 0, 1)
 		local shown = if ratio <= 0 then 0 else math.ceil(ratio * #AMMO_TOP_FRACS - 1e-4)
 		setAmmoBulletsVisible(shown)
-	end
-
-	if phase == "Testing" and labFrame.Visible then
-		rebuildLabList()
 	end
 
 	-- Refresh left-side active adaptations sidebar.
@@ -2158,11 +1921,7 @@ Movement.onEvent = function(kind, strength)
 end
 labMenuAction.Pressed:Connect(function()
 	if Workspace:GetAttribute("Phase") == "Testing" and not isDeadState() then
-		labFrame.Visible = not labFrame.Visible
-		if labFrame.Visible then
-			rebuildLabList()
-		end
-		syncCameraLock()
+		player:SetAttribute("LabOpen", if player:GetAttribute("LabOpen") then nil else true)
 	end
 end)
 
@@ -2231,9 +1990,11 @@ offerRemote.OnClientEvent:Connect(function(picks)
 	syncCameraLock()
 end)
 
-player:GetAttributeChangedSignal("LoadoutOpen"):Connect(function()
-	syncCameraLock()
-end)
+for _, name in { "LoadoutOpen", "LabOpen" } do
+	player:GetAttributeChangedSignal(name):Connect(function()
+		syncCameraLock()
+	end)
+end
 for _, attr in
 	{
 		"ClassId",
