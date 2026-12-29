@@ -376,7 +376,8 @@ function Rules.hurt(G: any, player: Player, harm: number)
 end
 
 ----------------------------------------------------------------------------------------------------------------------
--- Tumor: cells that sit still and divide. Only the first ones are worth DNA.
+-- Tumor: cells that sit still and divide. When the last one dies it comes back elsewhere, so that one volley cannot end
+-- it. Only the cells it seeds are worth DNA, not the ones they divide into.
 local SIT = Vector3.yAxis * 3.2 -- of their middle above the ground
 local function grow(G: any, spot: Spot, worth: number, now: number)
 	local cell = G.extra("TumorCell", spot.home.Position + lift(G, spot, now) + SIT, worth)
@@ -384,14 +385,17 @@ local function grow(G: any, spot: Spot, worth: number, now: number)
 	mark(cell.primary, "") -- so many that names would hide everything
 	cell.divideAt = now + T.Divide * (0.8 + 0.4 * math.random())
 end
+local function seed(G: any, r: Run, now: number)
+	for _ = 1, amount(G, T.Seeds, T.SeedsPerExtra) + r.spread * T.SpreadMore do
+		grow(G, ground(G, r.spots, 70, 135, 45), 1, now)
+	end
+end
 rules.tumor = {
 	time = T.TumorTime,
 	start = function(G, r, now)
 		r.most = math.min(T.TumorCap, amount(G, T.TumorMost, T.TumorMostPerExtra))
-		local spots = {}
-		for _ = 1, amount(G, T.Seeds, T.SeedsPerExtra) do
-			grow(G, ground(G, spots, 70, 135, 45), 1, now)
-		end
+		r.spots, r.spread = {}, 0
+		seed(G, r, now)
 	end,
 	step = function(G, r, _, now)
 		local cells = {}
@@ -436,9 +440,20 @@ rules.tumor = {
 				end
 			end
 		end
-		r.task = `{count} tumor cells, too many at {r.most}`
+		local left = T.Spreads - r.spread
+		r.task = `{count} of {r.most} tumor cells`
+			.. (if left > 0 then ` · will spread {left}x` else " · the last ones")
 		if count == 0 then
-			return true
+			if left <= 0 then
+				return true
+			end
+			r.spread += 1
+			table.clear(r.spots)
+			seed(G, r, now)
+			for player in G.playerData do
+				G.cue(player, "THE TUMOR HAS SPREAD")
+			end
+			return nil
 		end
 		return if count >= r.most then false else nil
 	end,

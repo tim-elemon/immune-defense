@@ -1769,6 +1769,12 @@ function G.cast(from: Vector3, ray: Vector3, player: Player): RaycastResult?
 	end
 	return castWorld(from, ray, ignore)
 end
+-- The enemy that a ray from this player hits first.
+function G.enemyAt(from: Vector3, ray: Vector3, player: Player): EnemyEntity?
+	local hit = castWorld(from, ray, aimIgnores(player.Character))
+	local model = hit and findEnemyAncestor(hit.Instance)
+	return if model then enemies[findEnemyIndexByModel(model) or 0] else nil
+end
 -- What the objectives need. A surface comes with the direction it faces.
 function G.surface(from: Vector3, ray: Vector3): (Vector3?, Vector3?, BasePart?)
 	local ignore = aimIgnores(nil)
@@ -1976,7 +1982,8 @@ local function onPlayerReady(player: Player)
 					d.respawnAt = Workspace:GetServerTimeNow() + 1.5
 				end
 				d.isDead = true
-				d.kit, d.aimSince, d.ultUntil = {}, nil, 0
+				-- The marks stay: the player still sees them.
+				d.kit, d.aimSince, d.ultUntil = { marks = d.kit.marks }, nil, 0
 				d.reloadingUntil = 0
 				syncPlayerAmmo(player, d)
 				syncPlayerLife(player, d)

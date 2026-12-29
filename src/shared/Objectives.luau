@@ -19,7 +19,7 @@ Objectives.LIST = {
 		name = "OXYGEN RUN",
 		goal = "Carry red blood cells from the arteries to the organ",
 	},
-	{ id = "tumor", name = "TUMOR", goal = "Kill every tumor cell before they fill the room" },
+	{ id = "tumor", name = "TUMOR", goal = "Kill every tumor cell, also where it spreads to" },
 } :: { Def }
 
 function Objectives.getById(id: string): Def?

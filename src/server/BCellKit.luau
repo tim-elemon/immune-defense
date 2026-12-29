@@ -14,13 +14,16 @@ local function speciesOf(enemyId: string): string
 	return WaveState.ENEMIES[enemyId].kin or enemyId
 end
 
--- Marks the species closest to the crosshair. Once more takes the mark off; a new one beyond the limit replaces the oldest.
+-- Marks the species under the crosshair, or else the closest one to it. Once more takes the mark off; a new one beyond the limit replaces the oldest.
 local function mark(G: any, player: Player, data: any, origin: Vector3, dir: Vector3)
-	local target, best = nil, P.MarkView
-	for _, enemy in G.enemies do
-		local line = (enemy.primary.Position - origin).Unit:Dot(dir)
-		if line > best then
-			target, best = enemy, line
+	local target, best = G.enemyAt(origin, dir * 400, player), P.MarkView
+	for _, enemy in if target then {} else G.enemies do
+		local to = enemy.primary.Position - origin
+		local along = to:Dot(dir)
+		-- From its edge: up close the middle of a big one can be far from where you aim at it.
+		local off = ((to - dir * along).Magnitude - enemy.scale * 1.5) / along
+		if along > 0 and off < best then
+			target, best = enemy, off
 		end
 	end
 	if not target then

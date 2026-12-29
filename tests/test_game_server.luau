@@ -1368,6 +1368,13 @@ local function strikeKinds(card)
 	assert(remaining("AbilityReadyAt") <= 0 and cue == "NOTHING MARKED")
 	send("UseAbility", root().Position, Vector3.yAxis)
 	assert(cue == "NO TARGET")
+	-- Aiming at any part of an enemy counts, however far its middle is from the crosshair.
+	rayTarget = weak(dummies[1])
+	send("UseAbility", root().Position, Vector3.yAxis)
+	assert(player:GetAttribute("Marks") == dummies[1].Name)
+	send("UseAbility", root().Position, Vector3.yAxis)
+	rayTarget = nil
+	assert(player:GetAttribute("Marks") == "", "a second tap takes it off")
 	-- Four species: beyond the limit the oldest mark gives way. The bud shares the mark of the yeast.
 	for _, name in { "Candida", "CandidaBud" } do
 		send("Lab", "spawn", { name }, 1)
@@ -1398,6 +1405,17 @@ assert(strikeKinds("clonal_echo") == 4, "three species and the bud")
 assert(strikeKinds("isotype_switch") == 5, "a fourth mark")
 send("UseAbility", root().Position, (body(liveEnemies()[1]).Position - root().Position).Unit)
 assert(player:GetAttribute("Marks") ~= "")
+-- The marks on the screen outlive the player, so they must still count.
+player.CharacterAdded.fire(char)
+hum.Health = 0
+hum.Died.fire()
+player.LoadCharacter = function() end
+step(2)
+hum.Health = 100
+step(20)
+send("UseAbility", root().Position, Vector3.zAxis, true)
+assert(player:GetAttribute("Marks") == "" and remaining("AbilityReadyAt") > 15, cue)
+send("UseAbility", root().Position, (body(liveEnemies()[1]).Position - root().Position).Unit)
 send("Lab", "class", "NKT")
 assert(player:GetAttribute("Marks") == "")
 
@@ -2359,13 +2377,19 @@ end
 assert(result() == "won")
 
 -- Tumor: it divides, only the first cells pay, all dead wins, too many loses.
+TO.Divide = 1000 -- so that only the spreading adds cells
 objective("tumor")
-assert(#named("TumorCell") == TO.Seeds)
 paid = dna()
-for _, cell in named("TumorCell") do
-	killWith(weak(cell))
+for spread = 0, TO.Spreads do
+	assert(result() == "", "killing them all at once must not end it")
+	local cells = named("TumorCell")
+	assert(#cells == TO.Seeds + spread * TO.SpreadMore, `{#cells} cells after spreading {spread}x`)
+	for _, cell in cells do
+		killWith(weak(cell))
+	end
+	step(0.1)
 end
-step(0.1)
+TO.Divide = 14
 assert(dna() > paid and result() == "won")
 
 -- The stand-in for random() always says the middle, so a cell can only divide to one side.

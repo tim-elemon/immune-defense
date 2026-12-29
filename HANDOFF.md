@@ -133,7 +133,7 @@ Studio & Git notes:
   - **Second Front:** a lymph node with its own health. Every second enemy goes for it (`enemy.front`). Lasting 70 s wins.
   - **Hemorrhage:** wounds in floor, walls and ceiling bleed the organ. Hold `E`, or shoot them: Repair needs 3 shots, any other gun `WoundShut` damage. The ceiling only bleeds if somebody's gun reaches 150 studs.
   - **Oxygen Run:** carry red cells from three arteries to the organ. No ability while carrying, a hard hit or death drops the cell.
-  - **Tumor:** `TumorCell`s sit still and divide every 14 s. Kill all before there are `TumorMost`. Only the first ones pay.
+  - **Tumor:** `TumorCell`s sit still and divide every 14 s. Kill all before there are `TumorMost`. When the last one dies it comes back elsewhere, `Spreads` times and larger each time, because one Clonal Strike or three sniper shots ended it within 3 s. Only the cells it seeds pay.
   - **A new objective** needs an entry in `Objectives.LIST`, one in `rules`, and its props in `Assets.ObjectiveProps`. Things on the ground use `ground`/`floorAt`, on walls and ceiling `surface`; both keep them on the moving flesh.
 - **A new enemy** needs: an entry in `WaveState.ENEMIES` and a fatality report, a line in a stage's `mix`, an illness in `Patients.ILLNESSES`, a tube in `LobbyBuilder.SPECIMENS`, and its model. The lab buttons and the stage menu follow by themselves.
 - Passive organ regen: `1 HP/s` during a wave. Medical defeat screen reports the killing-blow pathogen.
@@ -408,6 +408,8 @@ All maps are baked from the colour maps by `assets/textures/bake_pbr.py`. Maps c
 - **Each organ moves by its own rhythm:** the heart thumps, the lungs breathe, the liver crawls. Glow and motion share the same beat.
 - **Comfort is part of the ward:** the switches sit at the bed, in the lobby's medical style, and never cost DNA or difficulty.
 - **A card shows that it works.** Dim: waiting, filling ring: progress, lit: working, flash: just triggered. Never more than six at once, in a fixed order, and no text in the middle of the screen except two words after a press.
+- **Aiming at any part of an enemy counts.** Clonal Strike used to measure the angle to the *middle* of an enemy, but the core sits 3 to 5 studs in front of it, so close enemies could not be marked from the side. Ray first (`G.enemyAt`), nearest one second.
+- **What the screen shows must be what the server knows.** Dying cleared the marks on the server but not on the screen, and the next strike did nothing. When a death resets `data.kit`, check which attributes it leaves behind.
 - **A press always answers.** An ability that finds nothing says so in two words under the crosshair (`G.cue`), otherwise it feels broken. Clonal Strike did nothing silently when nobody was near the crosshair, and the user took it for not working.
 - **Big moments come in three beats: gather, throw, land.** Clonal Strike spins one antibody per marked species in front of the gun while the key is held, throws them in wide arcs, and stabs its targets nearest first with one deep hit each. A row of hits is heard and felt; ten at once is only noise. The damage waits for the antibody, so what you see is what happens.
 - **Reward the next kill, never the wait.** The player should always want to finish this enemy and get to the next. No perk, card or ultimate may pay for keeping an enemy alive, held or merely wounded (the user's rule after the first NKT perks did). Payoffs trigger on the kill, and bigger the faster it comes.

@@ -198,6 +198,8 @@ Tuning.Objectives = {
 	TumorTime = 90,
 	Seeds = 3, -- *
 	SeedsPerExtra = 1,
+	Spreads = 2, -- times it comes back somewhere else after the last cell died
+	SpreadMore = 1, -- cells more each time
 	Divide = 14, -- between two divisions of one cell; alone the room is full after three of them
 	TumorMost = 16, -- * cells at once lose it
 	TumorMostPerExtra = 5,
@@ -303,7 +305,7 @@ Tuning.Perks = {
 	CellTime = 6,
 	-- B-Cell
 	Marks = 3, -- species Clonal Strike can hold
-	MarkView = 0.97, -- cosine of how far from the crosshair an enemy can be marked
+	MarkView = 0.25, -- studs an enemy may be off the crosshair for every stud it is away, and still be marked
 	HoldTime = 0.4, -- hold the ability this long to detonate
 	StrikeFly = 0.32, -- seconds until the first antibody lands
 	StrikeGap = 0.07, -- and from one to the next
