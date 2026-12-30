@@ -35,7 +35,8 @@ gui.ResetOnSpawn = false
 gui.DisplayOrder = -2 -- behind the HUD and what being hurt looks like
 gui.Parent = me:WaitForChild("PlayerGui")
 
-local holder = Instance.new("Frame")
+local holder = Instance.new("Frame") -- also carries what sits in the drawing: the cell and the ultimate
+holder.Name = "Flesh"
 holder.AnchorPoint = Vector2.new(0.5, 0.5)
 holder.Position = UDim2.fromScale(0.5, 0.5)
 holder.BackgroundTransparency = 1
@@ -77,7 +78,9 @@ local function fit()
 		share *= B.Thin
 	end
 	rest = (Vector2.one / 2 - DRAWN * share) / (Vector2.one / 2 - DRAWN)
-	gui.Enabled = B.Show > 0
+	for _, image in images do
+		image.Visible = B.Show > 0
+	end
 end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(fit)
 me:GetAttributeChangedSignal("ComfortBorder"):Connect(fit)

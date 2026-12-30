@@ -17,7 +17,7 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 
 | # | What | Files | Canvas | What I do with it |
 |---|---|---|---|---|
-| 0 | **Screen border** (yours, in the game) | `borderleft.png`, `borderright.png` | 960 x 1080 each | Shown whole and stretched to the screen, in its own colours with a hint of your class. The iris, tongue and tentacles move: after changing the drawing I run `cut_border.py` and upload again. The round window at the top right is still empty |
+| 0 | **Screen border** (yours, in the game) | `borderleft.png`, `borderright.png` | 960 x 1080 each | Shown whole and stretched to the screen, in its own colours with a hint of your class. The iris, tongue and tentacles move: after changing the drawing I run `cut_border.py` and upload again. Your cell sits in the round window, the ultimate between the teeth |
 | 1 | **Patient monitor** | `organbar_frame.png` flesh frame with an open channel, and a calm spot at the right end for the pulse number | 1560 x 200 | Sits top centre and squirms, harder as the organ weakens. I draw the live heart trace in the channel |
 | | | `organbar_fill.png` blood or tissue filling the whole channel | 1560 x 200 | Cut off from the right as health drops; tinted pale, then dark red |
 | | | `organbar_damage.png` cracks and wounds over the whole bar | 1560 x 200 | Fades in as health is lost |
@@ -43,7 +43,7 @@ Everything below is still built from plain boxes, bars and fonts. Draw what you 
 | 13b | **Patient alert** | `patient_alert.png` | 1160 x 130 | Under the monitor: PATIENT CRITICAL, CARDIAC ARREST; beats with the pulse |
 | 14 | **Key caps** | `keycap.png` | 96 x 80 | Behind F, 1, 2 and 3 |
 | 14b | **Status chips** | `chip_<card>.png`, for example `chip_engulf.png`; as many or few as you like | 128 x 128 | Round, in the row above the ability. Emoji stand in for them now; the names are in `src/shared/Chips.luau` |
-| 14c | **Ultimate button** (new) | `ultimate_ready.png`, `ultimate_down.png`, the round sister of the ability button, calm in the middle | 256 x 256 | Right of the ability. It fills from the bottom while it recovers and glows gold while the ultimate runs |
+| 14c | **Ultimate button** (new) | `ultimate_ready.png`, `ultimate_down.png`, the round sister of the ability button, calm in the middle | 256 x 256 | Between the teeth of the border. It fills from the bottom while it recovers and glows gold while the ultimate runs |
 | 14d | **Ultimate pictures** (new) | `ult_<name>.png`, for example `ult_fever.png`; twelve in all, as many or few as you like: fever, swallow, regenerate, great_net, swarm_call, overdrive, antibody_storm, plasma_turret, perfect_match, death_grip, rip_cord, execution | 192 x 192 | In the middle of the button |
 | 14e | **Level strip** (new) | `dna_strip.png` a small capsule, empty at the left, calm at the right | 450 x 84 | Above the cell integrity. I draw the turning DNA in it and write the level |
 | 14f | **Level up note** (new) | `levelup.png` | 1290 x 186 | Drops in from the top when a class gains a level |

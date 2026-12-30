@@ -83,7 +83,7 @@ UiStyle.EDGE = math.round(
 -- The group at the lower left stands past the face in the border, or as close to it as the ammo tiles in the middle allow.
 local wide = camera.ViewportSize.X
 	/ math.clamp(math.min(camera.ViewportSize.X / 1000, camera.ViewportSize.Y / 530), 0.4, 1)
-UiStyle.PAST_FACE = math.max(22 + UiStyle.EDGE, math.min(wide * 0.137, wide / 2 - 560))
+UiStyle.PAST_FACE = math.max(22 + UiStyle.EDGE, math.min(wide * 0.137, wide / 2 - 336))
 
 UiStyle.FAST_TWEEN = TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 UiStyle.POP_TWEEN = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)

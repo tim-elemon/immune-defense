@@ -225,10 +225,14 @@ end)
 -- HUD pieces that would sit under the thumbs on a touch screen, with their touch layout.
 local vitals = hud:WaitForChild("Vitals") :: GuiObject
 local abilityCard = vitals:WaitForChild("AbilityCard") :: GuiObject
-local ultDisc = vitals:WaitForChild("UltimateDisc") :: GuiObject
+local ultDisc = player
+	:WaitForChild("PlayerGui")
+	:WaitForChild("ScreenBorder")
+	:WaitForChild("Flesh")
+	:WaitForChild("UltimateDisc") :: GuiObject
 local touchLayout: { [GuiObject]: { [string]: any } } = {
 	[vitals] = { Position = UDim2.fromOffset(12, 58) },
-	[vitals:WaitForChild("Chips") :: GuiObject] = { Position = UDim2.fromOffset(4, 222) },
+	[vitals:WaitForChild("Chips") :: GuiObject] = { Position = UDim2.fromOffset(4, 72) },
 	[abilityCard] = {
 		Parent = abilityButton,
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -237,13 +241,12 @@ local touchLayout: { [GuiObject]: { [string]: any } } = {
 	},
 	[ultDisc] = {
 		Parent = ultButton,
-		Position = UDim2.fromScale(0, 0),
+		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(1, 1),
 	},
-	[ultDisc:WaitForChild("UltName") :: GuiObject] = { Visible = false },
 	[abilityCard:WaitForChild("Key") :: GuiObject] = { Visible = false },
 	[abilityCard:WaitForChild("AbilityName") :: GuiObject] = { Visible = false },
-	[hud:WaitForChild("AmmoBeltHud") :: GuiObject] = { Position = UDim2.new(1, -110, 0, 6) },
+	[hud:WaitForChild("AmmoBeltHud") :: GuiObject] = { Position = UDim2.new(1, -262, 0, 26) },
 	[hud:WaitForChild("AdaptSidebar") :: GuiObject] = { Position = UDim2.fromOffset(150, 88) },
 }
 local desktopLayout: { [GuiObject]: { [string]: any } } = {}

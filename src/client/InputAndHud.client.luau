@@ -275,7 +275,7 @@ rallyText.Parent = rallyChip
 local SharedStages = require(Shared:WaitForChild("Stages"))
 local SharedWaves = require(Shared:WaitForChild("WaveState"))
 
--- BOTTOM LEFT: Borderless, numberless, barless floating "Cell Integrity:" sprite + [F] Ability.
+-- BOTTOM LEFT: level, status chips and [F] Ability.
 local combatLeft = Instance.new("Frame")
 combatLeft.Name = "Vitals"
 combatLeft.Size = UDim2.fromOffset(316, 176)
@@ -284,31 +284,31 @@ combatLeft.BackgroundTransparency = 1
 combatLeft.Visible = false
 combatLeft.Parent = screenGui
 
-local integrityTitle = Instance.new("TextLabel")
-integrityTitle.Size = UDim2.fromOffset(118, 20)
-integrityTitle.Position = UDim2.fromOffset(5, 26)
-integrityTitle.BackgroundTransparency = 1
-integrityTitle.TextColor3 = C.Text
-integrityTitle.TextStrokeColor3 = C.Ink
-integrityTitle.TextStrokeTransparency = 0.25
-integrityTitle.Font = UiStyle.FONT_TITLE
-integrityTitle.TextSize = 14
-integrityTitle.Text = "Cell Integrity:"
-integrityTitle.Parent = combatLeft
+-- The cell floats in the round window of the border, and breathes along with it.
+local cellWindow = Instance.new("Frame")
+cellWindow.Name = "CellIntegrity"
+cellWindow.AnchorPoint = Vector2.new(0.5, 0.5)
+cellWindow.Position = UDim2.fromScale(1706 / 1920, 133 / 1080)
+cellWindow.Size = UDim2.fromScale(0.165, 0.165)
+cellWindow.SizeConstraint = Enum.SizeConstraint.RelativeYY
+cellWindow.BackgroundTransparency = 1
+cellWindow.Visible = false
+cellWindow.Parent =
+	player:WaitForChild("PlayerGui"):WaitForChild("ScreenBorder"):WaitForChild("Flesh")
 
 local cellIcon = Instance.new("ImageLabel")
 cellIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-cellIcon.Position = UDim2.fromOffset(64, 108)
+cellIcon.Position = UDim2.fromScale(0.5, 0.5)
 cellIcon.BackgroundTransparency = 1
 cellIcon.ScaleType = Enum.ScaleType.Stretch
 cellIcon.Image = UiStyle.CELL_HEALTHY_IMAGE
-cellIcon.Parent = combatLeft
+cellIcon.Parent = cellWindow
 
 -- Hand-drawn organic sphincter ability indicator (abilityready.png / abilitydown.png).
 local abilityCard = Instance.new("Frame")
 abilityCard.Name = "AbilityCard"
 abilityCard.Size = UDim2.fromOffset(156, 156)
-abilityCard.Position = UDim2.fromOffset(134, 14)
+abilityCard.Position = UDim2.fromOffset(0, 14)
 abilityCard.BackgroundTransparency = 1
 abilityCard.Parent = combatLeft
 
@@ -475,7 +475,9 @@ local function rebuildHotbar(classId: string, activeModeId: string)
 	local gap = 10
 	local totalW = count * slotW + math.max(0, count - 1) * gap
 	hotbarFrame.Size = UDim2.fromOffset(totalW, 108)
-	hotbarFrame.Position = UDim2.new(0.5, -totalW / 2, 1, -124 - EDGE)
+	-- Above the two hands of the border; on a phone also left of the DASH button.
+	local middle = if UserInputService.PreferredInput == Enum.PreferredInput.Touch then 0.4 else 0.5
+	hotbarFrame.Position = UDim2.new(middle, -totalW / 2, 0.88, -108)
 
 	for i, modeId in def.modeOrder do
 		local mode =
@@ -1606,6 +1608,7 @@ syncCameraLock = function()
 	-- Zero top/bottom HUD chrome in Hub, and minimal text during combat.
 	topPill.Visible = not inHub and not modalOpen
 	combatLeft.Visible = not inHub and not modalOpen and not dead
+	cellWindow.Visible = combatLeft.Visible
 	hotbarFrame.Visible = not inHub and not modalOpen and not dead
 	keyStrip.Visible = false
 	ammoCard.Visible = not inHub and not modalOpen and not dead
@@ -2126,9 +2129,8 @@ RunService.RenderStepped:Connect(function(dt)
 		local r = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
 		cellIcon.Image = UiStyle.cellImageForRatio(r)
 		local pulse = if r <= 0.25 then 1 + math.sin(now * 10) * 0.08 else 1
-		-- The drawing is 364 x 379; 118 pixels tall in this 316 x 176 corner. The worse it feels, the more it writhes.
-		local tall = 118 * pulse
-		UiStyle.squirm(cellIcon, tall * 0.96 / 316, tall / 176, 1, 1 + (1 - r) * 1.2)
+		-- The drawing is 364 x 379. The worse it feels, the more it writhes.
+		UiStyle.squirm(cellIcon, 0.96 * pulse, pulse, 1, 1 + (1 - r) * 1.2)
 	end
 
 	if hotbarFrame.Visible then

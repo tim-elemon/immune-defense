@@ -1,5 +1,5 @@
 --!strict
--- The level 10 ultimate: its key, and a disc beside the ability that fills while it recovers. What it does is up to the
+-- The level 10 ultimate: its key, and a disc between the teeth of the border that fills while it recovers. What it does is up to the
 -- server, in the class's kit.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,7 +8,6 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Classes = require(Shared:WaitForChild("Classes"))
-local Progression = require(Shared:WaitForChild("Progression"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local GunFeel = require(script.Parent:WaitForChild("GunFeel"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
@@ -17,6 +16,7 @@ local UiStyle = require(script.Parent:WaitForChild("UiStyle"))
 local C = UiStyle.COLORS
 local me = Players.LocalPlayer
 local hud = me:WaitForChild("PlayerGui"):WaitForChild("ImmuneHud")
+local vitals = hud:WaitForChild("Vitals") :: GuiObject -- shown exactly while you can fight
 local menuLayer = hud:WaitForChild("ModalCursorUnlock") :: GuiObject
 
 local action = Instance.new("InputAction")
@@ -48,12 +48,16 @@ end)
 
 local disc = Instance.new("Frame")
 disc.Name = "UltimateDisc"
-disc.Position = UDim2.fromOffset(296, 66)
-disc.Size = UDim2.fromOffset(78, 78)
+disc.AnchorPoint = Vector2.new(0.5, 0.5)
+disc.Position = UDim2.fromScale(121 / 1920, 916 / 1080)
+disc.Size = UDim2.fromScale(0.082, 0.082)
+disc.SizeConstraint = Enum.SizeConstraint.RelativeYY
 disc.BackgroundColor3 = Color3.new(1, 1, 1)
 disc.Visible = false
-disc.Parent = hud:WaitForChild("Vitals")
-UiStyle.corner(disc, 39)
+disc.Parent = me:WaitForChild("PlayerGui"):WaitForChild("ScreenBorder"):WaitForChild("Flesh")
+local round = Instance.new("UICorner")
+round.CornerRadius = UDim.new(0.5, 0)
+round.Parent = disc
 local rim = UiStyle.stroke(disc, C.FleshBorder, 3, 0.05)
 local fill = Instance.new("UIGradient")
 fill.Rotation = -90 -- from the bottom up
@@ -72,9 +76,8 @@ local function text(size: UDim2, position: UDim2, textSize: number): TextLabel
 	label.Parent = disc
 	return label
 end
-local count = text(UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 22)
-local name = text(UDim2.fromOffset(120, 16), UDim2.new(0.5, 0, 1, 16), 11)
-name.Name = "UltName"
+local count = text(UDim2.fromScale(0.86, 0.4), UDim2.fromScale(0.5, 0.5), 22)
+count.TextScaled = true
 local key = text(UDim2.fromOffset(26, 22), UDim2.new(0.5, 0, 0, -8), 13)
 key.BackgroundTransparency = 0
 key.BackgroundColor3 = C.Gold
@@ -82,17 +85,11 @@ key.TextColor3 = C.Ink
 key.TextStrokeTransparency = 1
 UiStyle.corner(key, 7)
 
-local tint = C.Gold
+local tint, owned = C.Gold, false
 local function refresh()
 	local id = tostring(me:GetAttribute("Ultimate") or "")
 	local classId = tostring(me:GetAttribute("ClassId"))
-	disc.Visible = id ~= ""
-	local track = Progression.TRACKS[classId]
-	for _, choice in if track then track.choices[10] else {} do
-		if choice.id == id then
-			name.Text = string.upper(choice.name)
-		end
-	end
+	owned = id ~= ""
 	local def = Classes.getClass(classId)
 	if def then
 		local c = def.modes[def.modeOrder[1]].color
@@ -112,6 +109,7 @@ me:GetAttributeChangedSignal("UltReadyAt"):Connect(function()
 end)
 
 RunService.RenderStepped:Connect(function()
+	disc.Visible = owned and vitals.Visible
 	if not disc.Visible then
 		return
 	end
