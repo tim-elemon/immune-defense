@@ -421,7 +421,8 @@ local function grow(G: any, spot: Spot, worth: number, now: number)
 	local cell = G.extra("TumorCell", spot.home.Position + lift(G, spot, now) + SIT, worth)
 	cell.home = spot
 	mark(cell.primary, "") -- so many that names would hide everything
-	cell.divideAt = now + T.Divide * (0.8 + 0.4 * math.random())
+	cell.divideAt = now
+		+ (if worth > 0 then T.DivideFirst else T.Divide) * (0.8 + 0.4 * math.random())
 end
 local function seed(G: any, r: Run, now: number)
 	for _ = 1, amount(G, T.Seeds, T.SeedsPerExtra) + r.spread * T.SpreadMore do
@@ -476,6 +477,7 @@ rules.tumor = {
 					grow(G, floorAt(G, at.X, at.Z), 0, now)
 					cell.divideAt = now + T.Divide * (0.8 + 0.4 * math.random())
 					G.fx("soundAt", "tumor_split", at)
+					G.fx("blast", at + SIT, 6, cell.color)
 					break
 				end
 			end
@@ -507,6 +509,7 @@ local BASES = {
 	{ id = "T", partner = "A", color = Color3.fromRGB(255, 120, 70) },
 	{ id = "G", partner = "C", color = Color3.fromRGB(110, 240, 170) },
 }
+local URACIL = { id = "U", partner = "A", color = Color3.fromRGB(226, 110, 255) } -- what RNA has instead of T
 -- The prop of a base without anything on it, glowing.
 local function glowing(G: any, r: Run, scale: number, color: Color3): BasePart
 	local part = build(G, "base", scale, false)
@@ -521,7 +524,8 @@ local function ask(r: Run, now: number)
 	r.readyAt = now + 0.4 -- a second press of the same key is not a mistake
 	r.strand:SetAttribute("Label", `WHAT GOES WITH {r.wants.id}?`)
 	r.sample.Color = r.wants.color
-	r.task = `{r.filled} of {r.all} gaps filled · what goes with {r.wants.id}?`
+	r.task =
+		`{if r.rna then "RNA copy" else "DNA"}: {r.filled} of {r.all} · what goes with {r.wants.id}?`
 end
 local function splice(G: any, r: Run, player: Player, base: any, pad: BasePart)
 	local now = Workspace:GetServerTimeNow()
@@ -546,13 +550,21 @@ rules.gene_splice = {
 	time = T.SpliceTime,
 	start = function(G, r, now)
 		r.all, r.filled = amount(G, T.Gaps, T.GapsPerExtra), 0
+		r.rna = math.random() < T.RnaChance
 		local spot = ground(G, {}, 60, 110, 0, T.PadsApart + 8)
 		r.strand = place(G, r, "strand", 4.2, true, spot).part
 		mark(r.strand, "")
+		if r.rna then
+			r.strand.Color = Color3.fromRGB(255, 150, 210)
+			for player in G.playerData do
+				G.cue(player, "RNA COPY: A GOES WITH U")
+			end
+		end
 		-- The base it asks about glows on top of it.
 		r.sample = glowing(G, r, 2.2, BASES[1].color)
 		r.sample.Position = r.strand.Position + Vector3.yAxis * (r.strand.Size.Y / 2 + 2)
 		for i, base in BASES do
+			base = if r.rna and base.id == "T" then URACIL else base
 			local angle = i * math.pi / 2
 			local home = spot.home.Position
 			local x = home.X + math.cos(angle) * T.PadsApart

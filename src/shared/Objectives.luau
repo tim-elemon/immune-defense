@@ -23,7 +23,7 @@ Objectives.LIST = {
 	{
 		id = "gene_splice",
 		name = "GENE SPLICE",
-		goal = "Bring the strand the partner it asks for: A with T, C with G",
+		goal = "Bring the strand its partners: C with G, A with T (in RNA: A with U)",
 	},
 	{
 		id = "nerve_relay",

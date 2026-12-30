@@ -120,12 +120,14 @@ Tuning.Patient = {
 	Captions = true, -- what the doctors say, in writing
 }
 
--- The flesh around the screen. Widths in pixels of a full-size window.
+-- The flesh around the screen.
 Tuning.Border = {
-	Width = 44, -- 0 takes it away
+	Show = 1, -- share of the drawn flesh that is on screen; 0 takes the border away
 	Thin = 0.5, -- times that, for players who choose THIN at the bed
-	Phone = 0.55,
-	ClassTint = 0.4, -- 0 is plain flesh, 1 the colour of your class
+	Phone = 1,
+	ClassTint = 0.3, -- 0 is the drawing's own colours, 1 the colour of your class
+	SwaySpeed = 6, -- pictures a second of the tongue and tentacles; 16 make a round
+	GazeRest = 2, -- seconds the eye rests on something, on average
 }
 
 -- The damage numbers.
@@ -200,7 +202,8 @@ Tuning.Objectives = {
 	SeedsPerExtra = 1,
 	Spreads = 2, -- times it comes back somewhere else after the last cell died
 	SpreadMore = 1, -- cells more each time
-	Divide = 14, -- between two divisions of one cell; alone the room is full after three of them
+	Divide = 14, -- between two divisions of one cell
+	DivideFirst = 2.5, -- a cell that has just come divides after about this long, so nobody is too fast to see it
 	TumorMost = 16, -- * cells at once lose it
 	TumorMostPerExtra = 5,
 	TumorCap = 36, -- however hard the match is; lower it if phones struggle
@@ -209,6 +212,7 @@ Tuning.Objectives = {
 	Gaps = 10, -- *
 	GapsPerExtra = 4,
 	GapSlip = 5, -- seconds a wrong base costs
+	RnaChance = 0.5, -- that the strand is copied into RNA instead, where A goes with U
 	PadsApart = 15, -- from the strand to each of the four bases
 	-- Nerve Relay
 	RelayTime = 75,

@@ -63,15 +63,27 @@ UiStyle.COLORS = {
 }
 
 -- How far the HUD keeps from the screen's edge, on top of its own margin, because of the border (Border.client.luau).
+-- The border grows with the screen. Below 530 pixels the HUD shrinks along with it (fitToScreen).
+-- shortcut: measured once, so after resizing the window the HUD sits a little off until you rejoin.
+local camera = game:GetService("Workspace").CurrentCamera
+while camera.ViewportSize.Y < 2 do
+	task.wait()
+end
 UiStyle.EDGE = math.round(
-	Tuning.Border.Width
-		* 0.7
+	math.max(camera.ViewportSize.Y, 530)
+		* 0.055
+		* Tuning.Border.Show
 		* (
 			if UserInputService.PreferredInput == Enum.PreferredInput.Touch
 				then Tuning.Border.Phone * 0.5
 				else 1
 		)
 )
+
+-- The group at the lower left stands past the face in the border, or as close to it as the ammo tiles in the middle allow.
+local wide = camera.ViewportSize.X
+	/ math.clamp(math.min(camera.ViewportSize.X / 1000, camera.ViewportSize.Y / 530), 0.4, 1)
+UiStyle.PAST_FACE = math.max(22 + UiStyle.EDGE, math.min(wide * 0.137, wide / 2 - 560))
 
 UiStyle.FAST_TWEEN = TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 UiStyle.POP_TWEEN = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)

@@ -2378,7 +2378,7 @@ end
 assert(result() == "won")
 
 -- Tumor: it divides, only the first cells pay, all dead wins, too many loses.
-TO.Divide = 1000 -- so that only the spreading adds cells
+TO.Divide, TO.DivideFirst = 1000, 1000 -- so that only the spreading adds cells
 objective("tumor")
 paid = dna()
 for spread = 0, TO.Spreads do
@@ -2390,8 +2390,17 @@ for spread = 0, TO.Spreads do
 	end
 	step(0.1)
 end
-TO.Divide = 14
+TO.Divide, TO.DivideFirst = 14, 2.5
 assert(dna() > paid and result() == "won")
+
+-- However fast you are, each cell that has just come divides before you have been to all of them.
+objective("tumor")
+step(0.1)
+local first = #named("TumorCell")
+for _ = 1, 35 do
+	step(0.1)
+end
+assert(#named("TumorCell") == first * 2, `{#named("TumorCell")} of {first}`)
 
 -- The stand-in for random() always says the middle, so a cell can only divide to one side.
 objective("tumor")
@@ -2422,32 +2431,38 @@ local function pad(base)
 	end
 	error("no such base")
 end
-objective("gene_splice")
-assert(#usables() == 4)
-local ends = workspace:GetAttribute("ObjectiveEndsAt")
-step(0.5)
-use(pad(asked())) -- itself is never its partner
-assert(
-	workspace:GetAttribute("ObjectiveEndsAt") == ends - TO.GapSlip and string.find(cue, "MUTATION")
-)
-local gaps = tonumber(string.match(workspace:GetAttribute("ObjectiveTask"), "of (%d+) gaps"))
-assert(gaps >= TO.Gaps)
-for i = 1, gaps do
-	assert(result() == "")
+for _, copy in { "DNA", "RNA copy" } do
+	TO.RnaChance = if copy == "DNA" then 0 else 1
+	GOES_WITH.A = if copy == "DNA" then "T" else "U" -- RNA has no T
+	objective("gene_splice")
+	assert(#usables() == 4)
+	local ends = workspace:GetAttribute("ObjectiveEndsAt")
 	step(0.5)
-	local before = asked()
-	use(pad(GOES_WITH[before]))
-	step(0.01)
-	if i < gaps then
-		assert(asked() ~= before, "you always have to move")
+	use(pad(if GOES_WITH[asked()] == "C" then "G" else "C"))
+	assert(
+		workspace:GetAttribute("ObjectiveEndsAt") == ends - TO.GapSlip
+			and string.find(cue, "MUTATION")
+	)
+	local gaps =
+		tonumber(string.match(workspace:GetAttribute("ObjectiveTask"), `^{copy}: 0 of (%d+)`))
+	assert(gaps >= TO.Gaps)
+	for i = 1, gaps do
+		assert(result() == "")
+		step(0.5)
+		local before = asked()
 		use(pad(GOES_WITH[before]))
-		assert(
-			workspace:GetAttribute("ObjectiveEndsAt") == ends - TO.GapSlip,
-			"a double press is no mistake"
-		)
+		step(0.01)
+		if i < gaps then
+			assert(asked() ~= before, "you always have to move")
+			use(pad(GOES_WITH[before]))
+			assert(
+				workspace:GetAttribute("ObjectiveEndsAt") == ends - TO.GapSlip,
+				"a double press is no mistake"
+			)
+		end
 	end
+	assert(result() == "won")
 end
-assert(result() == "won")
 
 -- Nerve Relay: the signal goes on when the next nerve is reached in time, and falls back when it is not.
 math.randomseed(3)
